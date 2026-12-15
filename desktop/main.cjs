@@ -199,7 +199,7 @@ ipcMain.handle('atlas:next:vector-pdf',(event,pages)=>nativeFileAction(event,asy
 
 function launch() {
   window = new BrowserWindow({
-    title:'ATLAS', width:1460, height:960, minWidth:840, minHeight:580, backgroundColor:'#151a1d',
+    title:'ATLAS', width:1460, height:960, minWidth:840, minHeight:580, backgroundColor:'#111318',
     autoHideMenuBar:true,
     webPreferences:{ preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,
       webSecurity:true,allowRunningInsecureContent:false,webviewTag:false },

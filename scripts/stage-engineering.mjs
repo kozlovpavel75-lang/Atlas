@@ -1,7 +1,7 @@
 import {cp,mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {rolldown} from 'rolldown';
-export const VERSION='1.0.0-dev.27';
+export const VERSION='1.0.0-dev.28';
 export const GUIDE='ENGINEERING_WINDOWS.uk.md';
 export const PACKAGE_DOCS=[GUIDE,'USER_GUIDE_1.0.uk.md','ARCHITECTURE_1.0.uk.md','REQUIREMENTS_1.0.uk.md','ACCEPTANCE_1.0.uk.md','THIRD_PARTY.md','THIRD_PARTY_NOTICES.txt'];
 // The new studio uses native ESM + Node built-ins only, not the legacy Vite dist.

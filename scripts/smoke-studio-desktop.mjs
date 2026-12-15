@@ -220,6 +220,18 @@ try {
   await window.locator('.chart-picker').waitFor({state:'hidden'});
   check('module-specific chart picker opens directly from the canvas');
 
+  const viewMenu=window.locator('.view-settings summary');
+  const theme=window.getByRole('combobox',{name:'Тема інтерфейсу'});
+  const paper=()=>window.locator('#canvas').evaluate(canvas=>getComputedStyle(canvas).backgroundColor);
+  const brassPaper=await paper();
+  await viewMenu.click();
+  await theme.selectOption('contrast');
+  equal(await paper(),'rgb(255, 255, 255)');
+  await theme.selectOption('brass');
+  equal(await paper(),brassPaper);
+  await viewMenu.click();
+  check('workspace palette and high-contrast theme switch in Electron');
+
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);
   deepEqual(requests, []);

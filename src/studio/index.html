@@ -33,7 +33,7 @@ input[type=text]{width:100%}
 .hint{font-size:12px;line-height:1.45}
 </style></head><body>
 <header class="topbar">
-  <strong class="brand"><i aria-hidden="true"></i>ATLAS</strong>
+  <strong class="brand"><span class="brand-mark" aria-hidden="true"></span>ATLAS</strong>
   <details id="nativeOptions" class="top-menu" name="atlas-top-menu">
     <summary>Файл</summary>
     <div>
@@ -52,8 +52,8 @@ input[type=text]{width:100%}
   <div class="document-title"><span id="documentState" role="img"></span><span class="title" id="title"></span></div>
   <select id="module" aria-label="Модуль" hidden></select>
   <div class="top-actions">
-    <button id="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати">↶</button>
-    <button id="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити">↷</button>
+    <button id="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати"></button>
+    <button id="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити"></button>
     <button id="nativeSave" title="Ctrl+S" hidden>Зберегти</button>
     <details id="outputMenu" class="top-menu" name="atlas-top-menu">
       <summary>Експорт</summary>
@@ -61,7 +61,7 @@ input[type=text]{width:100%}
     </details>
   </div>
 </header>
-<div class="sheetbar"><nav id="tabs" aria-label="Аркуші"></nav><button id="addSheet">+ Аркуш</button></div>
+<div class="sheetbar"><nav id="tabs" aria-label="Аркуші"></nav><button id="addSheet">Аркуш</button></div>
 <div class="workspace"><aside class="panel"><div id="drawingTools"><input id="newLabel" type="text" class="full" value="" placeholder="Назва для наступної фігури" aria-label="Назва нового об’єкта"><details id="snapOptions"><summary>Прив’язка і сітка</summary><label class="field"><span>Сітка</span><input id="grid" type="checkbox"></label><label class="field"><span>Розумні напрямні</span><input id="guides" type="checkbox" checked></label></details></div><details id="layerTools"><summary>Шари</summary><div id="layers"></div><button id="addLayer" class="full">+ Шар</button></details><details id="entityTools"><summary>Спільні сутності</summary><button id="entity" class="full">+ Створити сутність</button><select id="entities" class="full" aria-label="Спільна сутність"></select><button id="entityView" class="full">Додати представлення</button><button id="detach" class="full">Незалежна копія</button></details></aside><div class="stage">
   <main id="canvas" aria-label="Графічне полотно"></main>
   <div class="canvas-toolbar" role="toolbar" aria-label="Інструменти полотна">

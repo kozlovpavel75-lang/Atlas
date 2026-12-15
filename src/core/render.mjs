@@ -19,6 +19,19 @@ const kind=e=>e.shape??e.legacy?.kind??'rect';
 const center=g=>({x:g.x+g.w/2,y:g.y+g.h/2});
 function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,...extra})}/>`;}
 function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
+function connectionLabel(points,text){
+  if(!text)return '';
+  if(points.length===1)return label(points[0].x+8,points[0].y+4,text.slice(0,120),{fill:'#233b51'});
+  let segment=1,longest=-1;
+  for(let i=1;i<points.length;i++){
+    const length=Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y);
+    if(length>longest){segment=i;longest=length;}
+  }
+  const a=points[segment-1],b=points[segment],vertical=a.x===b.x;
+  return label((a.x+b.x)/2+(vertical?8:0),(a.y+b.y)/2+(vertical?4:-8),text.slice(0,120),{
+    'text-anchor':vertical?'start':'middle',fill:'#233b51',
+  });
+}
 function shape(g,k,a){if(k==='ellipse')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;if(k==='diamond')return `<polygon${attrs({points:`${g.x+g.w/2},${g.y} ${g.x+g.w},${g.y+g.h/2} ${g.x+g.w/2},${g.y+g.h} ${g.x},${g.y+g.h/2}`,...a})}/>`;if(k==='line')return `<line${attrs({x1:g.x,y1:g.y+g.h,x2:g.x+g.w,y2:g.y,...a})}/>`;return box(g,{rx:k==='round'?Math.min(20,g.h/2):0,...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});}
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,componentContext={depth:0,budget:{count:12,chars:5000000}}}={}){
@@ -66,10 +79,13 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       // Straight fallback cannot leave the bounding rectangle of its endpoints.
       if(cull&&!obstacleEntries&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
       const start=perimeter(a,groups.has(aId)?'rect':kind(items.get(aId)),center(b)),end=perimeter(b,groups.has(bId)?'rect':kind(items.get(bId)),center(a));const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);const routed=obs&&obs.length<=200?routeForEditor(start,end,obs):{ok:false};const points=routed.ok?routed.points:[start,end];if(cull&&disjoint(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y))))continue;if(!routed.ok)warnings.push('Route fallback: '+e.id);const d=points.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' '),tip=points.at(-2)??start,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI;const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null;const stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e');
-      if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!getLabel(e))){
+      const caption=getLabel(e);
+      if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
         layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':2.2})}/>`);
         continue;
-      }const mid=points[Math.floor((points.length-1)/2)],after=points[Math.min(points.length-1,Math.floor((points.length-1)/2)+1)];layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false||relation?.direction==='undirected'?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${getLabel(e)?label((mid.x+after.x)/2,(mid.y+after.y)/2-8,getLabel(e).slice(0,120),{'text-anchor':'middle',fill:'#233b51'}):''}</g>`);}
+      }
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false||relation?.direction==='undirected'?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${connectionLabel(points,caption)}</g>`);
+    }
     for(const e of shapesByLayer.get(l.id)??[]){if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next();const style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);const fraction=k==='diamond'?.5:k==='ellipse'?.7:1;const width=Math.max(1,(b.w-20)*fraction);const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));if(lines.length>cap||lines.some(s=>measure(s)>width))warnings.push('Text overflow: '+e.id);const visibleLines=lines.slice(0,cap);const clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);const title=k==='image'?'[Зображення]':null;layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${(title?[title]:visibleLines).map((s,i,all)=>label(b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);}
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
