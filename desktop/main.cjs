@@ -12,7 +12,7 @@ const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson'])
 let window
 const nextStudio=process.argv.includes('--studio-next')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -136,7 +136,7 @@ app.whenReady().then(() => {
       if (url.hostname !== 'studio' || request.method !== 'GET') return new Response(null,{status:404})
       if(nextStudio){
         const p=url.pathname
-        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
+        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||p==='/studio/link-panel.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
         if(!allowed)return new Response(null,{status:404})
         const file=path.resolve(__dirname,'../src',p.slice(1))
         return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff'}})

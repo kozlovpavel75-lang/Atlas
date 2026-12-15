@@ -1,4 +1,5 @@
 import { uuid } from './ids.mjs';
+import { validateLinkRelation } from './link.mjs';
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
 import { validateGroups } from './groups.mjs';
 import { validateAppearance, validateBackgrounds } from './appearance.mjs';
@@ -37,7 +38,7 @@ export function validateProject(p) {
     if (typeof r.label!=='string') fail('Invalid fact label');
     references(r.sourceIds,source,'source'); references(r.resourceIds,resource,'resource');
   }
-  for (const r of relation.values()) if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint');
+  for (const r of relation.values()) { if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint'); validateLinkRelation(r); }
   for (const r of event.values()) {
     references(r.participantIds,entity,'participant');
     if (!r.date || !['unknown','exact','approximate','interval'].includes(r.date.kind)) fail('Invalid date precision');
