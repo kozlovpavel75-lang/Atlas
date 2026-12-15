@@ -6,6 +6,7 @@ import {
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Shapes, Trash2, MoveUpRight, Crosshair,
 } from 'lucide-react'
 import FlowCanvas, { type FlowTool } from './FlowCanvas'
+import { arrangeGeometry, reorderLayer, type ArrangeMode, type StackDirection } from './core/arrange.mjs'
 import type { GeoTool, MapHandle } from './GeoCanvas'
 import Inspect, { Field, IconButton } from './Inspect'
 import { Language, useText } from './language'
@@ -306,13 +307,23 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
     })
     setLayerId(''); setSelected([]); setPending(null)
   }
-  function align() {
+  function align(mode: ArrangeMode = 'top') {
     if (sheet.type !== 'flow') return
-    const ids = new Set(sheet.layers.filter(l=>!l.locked).map(l=>l.id))
-    const nodes = sheet.nodes.filter(n=>selected.includes(n.id)&&ids.has(n.layerId))
+    const layers = new Set(sheet.layers.filter(l=>!l.locked&&l.visible&&l.opacity>0).map(l=>l.id))
+    const nodes = sheet.nodes.filter(n=>selected.includes(n.id)&&layers.has(n.layerId))
     if (nodes.length < 2) return
-    const y = Math.min(...nodes.map(n=>n.y)), picked = new Set(nodes.map(n=>n.id))
-    replaceSheet<Flow>(sheet.id,'flow',s=>({ ...s,nodes:s.nodes.map(n=>picked.has(n.id)?{...n,y}:n) }))
+    try {
+      const arranged=arrangeGeometry(nodes.map(n=>({id:n.id,geometry:{x:n.x,y:n.y,w:n.w,h:n.h}})),mode)
+      for(const g of arranged.values()) if(Math.abs(g.x)>100000||Math.abs(g.y)>100000) throw new Error(t('За межами полотна','Outside canvas limits'))
+      replaceSheet<Flow>(sheet.id,'flow',s=>({...s,nodes:s.nodes.map(n=>arranged.has(n.id)?{...n,...arranged.get(n.id)!}:n)}))
+    } catch(err) { error(err) }
+  }
+  function stack(direction: StackDirection) {
+    if(sheet.type!=='flow') return
+    const layers=new Set(sheet.layers.filter(l=>!l.locked&&l.visible&&l.opacity>0).map(l=>l.id))
+    const ids=sheet.nodes.filter(n=>selected.includes(n.id)&&layers.has(n.layerId)).map(n=>n.id)
+    if(!ids.length)return
+    try {const nodes=reorderLayer(sheet.nodes,ids,direction);replaceSheet<Flow>(sheet.id,'flow',s=>({...s,nodes}))}catch(err){error(err)}
   }
   async function layout() {
     if (sheet.type !== 'flow') return
@@ -482,6 +493,28 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
               aria-pressed={geoTool===key} disabled={!editable&&key!=='pan'} onClick={()=>setGeoTool(key)}>
               {icon}<span>{label}</span></button>)}
         </div>
+        {isFlow && <div className="tool-group"><h2>{t('Розташування','Arrange')}</h2>
+          <select aria-label={t('Вирівнювання','Alignment')} value="" disabled={selected.length<2}
+            onChange={e=>{if(e.target.value)align(e.target.value as ArrangeMode)}}>
+            <option value="">{t('Вирівняти…','Align…')}</option>
+            <option value="left">{t('Ліворуч','Left')}</option>
+            <option value="center">{t('Центр по горизонталі','Horizontal center')}</option>
+            <option value="right">{t('Праворуч','Right')}</option>
+            <option value="top">{t('Зверху','Top')}</option>
+            <option value="middle">{t('Центр по вертикалі','Vertical center')}</option>
+            <option value="bottom">{t('Знизу','Bottom')}</option>
+            <option value="horizontal" disabled={selected.length<3}>{t('Рівні інтервали по горизонталі','Equal horizontal gaps')}</option>
+            <option value="vertical" disabled={selected.length<3}>{t('Рівні інтервали по вертикалі','Equal vertical gaps')}</option>
+          </select>
+          <select aria-label={t('Порядок об’єктів','Object order')} value="" disabled={!selected.length}
+            onChange={e=>{if(e.target.value)stack(e.target.value as StackDirection)}}>
+            <option value="">{t('Змінити порядок…','Change order…')}</option>
+            <option value="front">{t('На передній план','Bring to front')}</option>
+            <option value="forward">{t('На один крок вперед','Bring forward')}</option>
+            <option value="backward">{t('На один крок назад','Send backward')}</option>
+            <option value="back">{t('На задній план','Send to back')}</option>
+          </select>
+        </div>}
         <div className="tool-group"><h2>{t('Імпорт','Import')}</h2>
           {isFlow ? <>
             <button type="button" className="tool" disabled={!editable||busy} onClick={()=>void chooseFile('image')}><Image />{t('Зображення','Image')}</button>
@@ -503,7 +536,7 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
           <div className="workbar-tools">
             {isFlow ? <>
               <IconButton icon={<Workflow />} label={t('Скомпонувати схему','Auto layout')} onClick={()=>void layout()} disabled={sheet.nodes.length<2} />
-              <IconButton icon={<Scaling />} label={t('Вирівняти по верхньому краю','Align top')} onClick={align} disabled={selected.length<2} />
+              <IconButton icon={<Scaling />} label={t('Вирівняти по верхньому краю','Align top')} onClick={()=>align()} disabled={selected.length<2} />
             </> : <>
               <IconButton icon={<LocateFixed />} label={t('Показати всі геодані','Fit geodata')} onClick={()=>map.current?.fit()} disabled={!count} />
               <IconButton icon={<Layers />} label={t('Легенда','Legend')} pressed={sheet.legend}

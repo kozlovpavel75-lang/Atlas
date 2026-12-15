@@ -1,9 +1,10 @@
 import { useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { visibleLayers, type Edge, type Flow, type Node, type Project } from './model'
+import { resizeGeometry, type ResizeHandle } from './core/arrange.mjs'
 
 export type FlowTool = 'select' | 'connect' | Exclude<Node['kind'], 'image'>
 type XY = { x: number; y: number }
-type Drag = { id: string; start: XY; x: number; y: number; w: number; h: number; resize: boolean }
+type Drag = { id: string; start: XY; x: number; y: number; w: number; h: number; resize: ResizeHandle | false }
 
 function textLines(label: string, width: number, limit = 8) {
   const size = Math.max(4, Math.floor(width / 8))
@@ -86,11 +87,16 @@ export default function FlowCanvas(props: Props) {
     const p = point(e)
     const x = Math.round(p.x - pending.start.x)
     const y = Math.round(p.y - pending.start.y)
-    return pending.resize
-      ? { w: Math.max(20, Math.min(10000, pending.w + x)), h: Math.max(20, Math.min(10000, pending.h + y)) }
-      : { x: Math.max(-100000, Math.min(100000, pending.x + x)), y: Math.max(-100000, Math.min(100000, pending.y + y)) }
+    if(pending.resize){
+      const initial={x:pending.x,y:pending.y,w:pending.w,h:pending.h}
+      try {
+        const g=resizeGeometry(initial,pending.resize,x,y,{aspect:e.shiftKey})
+        return Math.abs(g.x)<=100000&&Math.abs(g.y)<=100000&&g.w<=10000&&g.h<=10000?g:initial
+      }catch{return initial}
+    }
+    return { x: Math.max(-100000, Math.min(100000, pending.x + x)), y: Math.max(-100000, Math.min(100000, pending.y + y)) }
   }
-  function start(e: PointerEvent, node: Node, resize = false) {
+  function start(e: PointerEvent, node: Node, resize: ResizeHandle | false = false) {
     if (e.button !== 0) return
     e.stopPropagation()
     if (tool === 'connect') { props.link(node.id); return }
@@ -158,8 +164,12 @@ export default function FlowCanvas(props: Props) {
           {(selected.includes(node.id) || props.pending === node.id) && <g data-editor="true">
             <rect x="-4" y="-4" width={node.w + 8} height={node.h + 8} fill="none" rx="5" stroke="#158a7e" strokeDasharray="5 4" />
             {!layer.locked && tool === 'select' && selected.length === 1 &&
-              <rect x={node.w - 3} y={node.h - 3} width="10" height="10" rx="2" fill="#158a7e"
-                style={{ cursor:'nwse-resize' }} onPointerDown={e => start(e, node, true)} />}
+              ([
+                ['nw',0,0,'nwse-resize'],['n',node.w/2,0,'ns-resize'],['ne',node.w,0,'nesw-resize'],
+                ['w',0,node.h/2,'ew-resize'],['e',node.w,node.h/2,'ew-resize'],
+                ['sw',0,node.h,'nesw-resize'],['s',node.w/2,node.h,'ns-resize'],['se',node.w,node.h,'nwse-resize'],
+              ] as const).map(([handle,x,y,cursor])=><rect key={handle} x={x-5} y={y-5} width="10" height="10" rx="2" fill="#158a7e"
+                style={{cursor}} onPointerDown={e=>start(e,node,handle)} />)}
           </g>}
         </g>)}
       </g>)}
