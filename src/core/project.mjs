@@ -1,3 +1,4 @@
+import {validateMedia} from './media.mjs';
 import {validateComponent} from './components.mjs';
 import {validateInfoFree} from './info-free.mjs';
 import {validateFlowPlan} from './flow-plan.mjs';
@@ -65,6 +66,7 @@ export function validateProject(p) {
     const links=[];
     for (const e of elements.values()) {
       if (!layers.has(e.layerId)) fail('Missing layer');
+      validateMedia(e,s);
       if(e.geoMeta!==undefined){if(e.kind!=='geo')fail('GEO metadata requires geographic element');validateGeoMeta(e.geoMeta);}
       if(e.container!==undefined){if(e.kind!=='group')fail('Container requires a group');validateContainer(e.container);}
       if (e.appearance!==undefined) { if(e.kind!=='shape') fail('Appearance requires a shape'); validateAppearance(e.appearance); }

@@ -18,7 +18,7 @@ export function mountWorkspace(api){
  document.head.append(css);canvas.tabIndex=0;
  const cats=[['draw','Малювання'],['create','Створення'],['data','Дані модуля'],['review','Перевірка'],['output','Експорт / показ']];
  const sections=new Map(),nav=el('nav');nav.className='atlas-categories';nav.setAttribute('aria-label','Групи інструментів');const original=[...left.children];
- const known=[['wiz-module','create'],['parser-text','create'],['link-label','data'],['geo-name','data'],['ts-time','data'],['fp-flow','data'],['if-page','data'],['cmp-source','data'],['rv-capture','review'],['ex-format','output'],['show-mode','output']];
+ const known=[['wiz-module','create'],['parser-text','create'],['link-label','data'],['geo-name','data'],['ts-time','data'],['fp-flow','data'],['if-page','data'],['cmp-source','data'],['media-file','data'],['rv-capture','review'],['ex-format','output'],['show-mode','output']];
  for(const [k] of cats){const section=el('div');section.className='atlas-section';section.dataset.category=k;sections.set(k,section);}
  let active='draw',pro=false;
  const tabs=new Map();function select(k){if(!sections.has(k))return;if(['review','output'].includes(k)&&!pro)setMode(true);active=k;for(const [id,section] of sections){section.hidden=id!==k;tabs.get(id).setAttribute('aria-pressed',String(id===k));}left.scrollTop=0;}
