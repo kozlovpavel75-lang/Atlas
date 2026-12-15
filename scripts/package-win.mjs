@@ -13,6 +13,7 @@ const staging = await mkdtemp(path.join(tmpdir(),'atlas-package-'))
 try {
   await cp(path.join(root,'dist'), path.join(staging,'dist'), {recursive:true})
   await cp(path.join(root,'desktop'), path.join(staging,'desktop'), {recursive:true})
+  await cp(path.join(root,'src','core'), path.join(staging,'src','core'), {recursive:true})
   await mkdir(path.join(staging,'docs'))
   for (const entry of ['USER_GUIDE.uk.md','THIRD_PARTY.md','THIRD_PARTY_NOTICES.txt']) {
     await cp(path.join(root,'docs',entry),path.join(staging,'docs',entry))

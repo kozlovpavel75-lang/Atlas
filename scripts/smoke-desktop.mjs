@@ -4,6 +4,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict'
 import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { decodeEditorDocument } from '../src/core/editor-bridge.mjs'
 
 const require = createRequire(import.meta.url)
 const scratch = await mkdtemp(path.join(tmpdir(),'atlas-desktop-smoke-'))
@@ -32,7 +33,9 @@ try {
   deepEqual(isolation,{open:'function',electron:'undefined',process:'undefined'})
   await window.getByRole('button',{name:'Зберегти проєкт',exact:true}).click()
   await window.getByRole('status').filter({hasText:'Проєкт збережено'}).waitFor()
-  const data = JSON.parse(await readFile(nativeSave,'utf8'))
+  const bytes = await readFile(nativeSave)
+  equal(bytes.subarray(0,8).toString(),'ATLAS2\r\n')
+  const data = JSON.parse(await decodeEditorDocument(bytes))
   equal(data.sheets.length,2)
   equal(data.sheets[0].nodes.length,6)
   ok(!(await readdir(scratch)).some(name=>name.endsWith('.tmp')))
