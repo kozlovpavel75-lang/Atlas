@@ -34,6 +34,21 @@ strong.brand{font-size:17px;letter-spacing:.13em;color:var(--fg)}
 .hide-left>.panel:not(.right){visibility:hidden;padding:0;border:0;overflow:hidden}
 .stage{position:relative;display:flex;min-width:0;min-height:0}
 #canvas{width:100%;height:100%}
+.canvas-toolbar{position:absolute;top:12px;left:12px;z-index:3;display:flex;align-items:center;gap:5px;max-width:calc(100% - 24px);padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--chrome);box-shadow:0 3px 9px #0b1a2940}
+.canvas-toolbar span{display:flex;gap:4px;align-items:center}
+.canvas-toolbar button,.canvas-toolbar summary{padding:5px 8px;white-space:nowrap}
+.canvas-toolbar button[aria-pressed=true],.canvas-toolbar details[data-active=true] summary{color:var(--accent)}
+.canvas-toolbar details{position:relative}
+.canvas-toolbar summary{cursor:pointer}
+.canvas-toolbar details div{position:absolute;top:100%;right:0;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:4px;min-width:110px}
+.canvas-toolbar details button{width:100%;text-align:left;margin:2px 0}
+#canvasMenu{position:fixed;z-index:60;min-width:184px;max-width:260px;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 25px #04132388}
+#canvasMenu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:6px 9px}
+#canvasMenu button:hover:not(:disabled),#canvasMenu button:focus-visible{background:var(--control);border-color:var(--accent);outline:none}
+#canvasMenu [role=separator]{border-top:1px solid var(--border);margin:4px}
+#canvasLabel{position:absolute;z-index:5;width:min(240px,calc(100% - 16px));color:#152b34;background:#fff;border:2px solid #248f9f;box-shadow:0 3px 9px #09393d44}
+#resizeShape{position:absolute;z-index:2;width:12px;height:12px;padding:0;background:#fff;border:2px solid #0d8490;border-radius:2px;cursor:nwse-resize;touch-action:none}
+#canvas[data-placing=true]{cursor:crosshair}
 .canvas-actions{position:absolute;bottom:14px;right:14px}
 .workspace.inspector-open .canvas-actions{right:calc(var(--right-width,266px) + 14px)}
 .panel{background:var(--panel);border-color:var(--border);padding:12px;min-width:0}
@@ -97,8 +112,8 @@ export function mountWorkspace(api){
     'wiz-module':'create','parser-text':'create','link-label':'data','geo-name':'data','ts-time':'data',
     'fp-flow':'data','if-page':'data','cmp-source':'data','media-file':'data','rv-capture':'review','ex-format':'output','show-mode':'output',
   };
-  let sheetKey,active='draw',pro=false,leftVisible=true,rightPreference,focusRestore;
-  const compactFirst=new Set(['GEO','TIME','INFO','PLAN','LINK','STRUCTURE']);
+  let sheetKey,active='draw',pro=false,leftVisible=false,rightPreference=false,focusRestore;
+  const primaryPanel=new Set(['GEO','TIME']);
   const dataNames={GEO:'Карта',TIME:'Події',INFO:'Діаграми',PLAN:'Розміри',LINK:'Зв’язки',STRUCTURE:'Ієрархія',FLOW:'Процес',FREE:'Композиція'};
   function select(k){
     if(!groups.has(k))return;
@@ -131,8 +146,10 @@ export function mountWorkspace(api){
   const bars=el('div');bars.className='workspace-actions';
   const mode=button('Інші інструменти',()=>{pro=!pro;sync();});
   mode.id='workspaceMode';
-  const panels=button('Панель',()=>{leftVisible=!leftVisible;focusRestore=null;sync();});
+  const panels=button('Інструменти',()=>{leftVisible=!leftVisible;focusRestore=null;sync();});
+  panels.id='workspacePanels';
   const properties=button('Властивості',()=>{rightPreference=right.hidden;focusRestore=null;sync();});
+  properties.id='workspaceProperties';
   const focus=button('Полотно',()=>{
     if(focusRestore){
       [leftVisible,rightPreference]=focusRestore;
@@ -150,7 +167,7 @@ export function mountWorkspace(api){
     const o=el('option',title);o.value=id;theme.append(o);
   }
   theme.onchange=()=>{document.body.dataset.uiTheme=theme.value;};
-  options.append(panels,focus,mode,theme);
+  options.append(focus,mode,theme);
   for(const [side,title,initial] of [['left','Ширина інструментів',248],['right','Ширина властивостей',266]]){
     const l=el('label',title),r=el('input');
     r.type='range';r.min='210';r.max='330';r.value=String(initial);
@@ -171,7 +188,7 @@ export function mountWorkspace(api){
     if(section){leftVisible=true;select(section.dataset.category);}else rightPreference=true;
     sync();
     for(let p=node.parentElement;p&&p!==ws;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
-    search.close();node.scrollIntoView({block:'nearest'});node.focus();
+    search.close();node.scrollIntoView({block:'nearest'});node.focus({preventScroll:true});
   }
   function paint(){
     results.replaceChildren();
@@ -200,7 +217,7 @@ export function mountWorkspace(api){
   window.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'&&!document.querySelector('dialog[open]')){e.preventDefault();find.click();}
   });
-  bars.append(properties,find,settings);document.querySelector('.sheetbar').append(bars);
+  bars.append(panels,properties,find,settings);document.querySelector('.sheetbar').append(bars);
 
   const picker=el('dialog');picker.className='module-picker';
   const heading=el('h2');heading.id='modulePickerHeading';
@@ -232,23 +249,24 @@ export function mountWorkspace(api){
 
   function sync(){
     const sheet=api.sheet(),available=api.selection(),hasSelection=available.length>0;
-    const specialized=['GEO','TIME','INFO'].includes(sheet.module);
+    const specialized=primaryPanel.has(sheet.module);
     if(sheet.id!==sheetKey){
-      sheetKey=sheet.id;rightPreference=undefined;
-      select(compactFirst.has(sheet.module)?'data':'draw');
+      sheetKey=sheet.id;rightPreference=false;leftVisible=specialized;focusRestore=null;
+      select('data');
+      for(const section of left.querySelectorAll('details[open]'))section.open=false;
     }
-    tabs.get('draw').textContent=sheet.module==='GEO'||sheet.module==='TIME'?'Шари':'Малювання';
+    tabs.get('draw').textContent='Шари';
     tabs.get('data').textContent=dataNames[sheet.module]??'Дані модуля';
     tabs.get('review').hidden=!pro&&active!=='review';
     tabs.get('output').hidden=!pro&&active!=='output';
     mode.textContent=pro?'Менше інструментів':'Інші інструменти';
     mode.setAttribute('aria-pressed',String(pro));
     const drawings=document.getElementById('drawingTools');
-    drawings.hidden=['GEO','TIME'].includes(sheet.module);
+    drawings.hidden=specialized||!pro;
+    document.getElementById('drawingPalette').hidden=specialized;
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
-    document.getElementById('drawingTools').querySelector('.tools [data-tool="pan"]').hidden=!pro;
     document.getElementById('snapOptions').hidden=!pro;
-    const rightOpen=rightPreference??hasSelection;
+    const rightOpen=rightPreference;
     right.hidden=!rightOpen;inspector.hidden=!hasSelection&&!pro;
     noSelection.hidden=hasSelection||pro;
     inspector.children[1].hidden=!available.some(e=>e.kind==='shape')&&!pro;
@@ -262,5 +280,9 @@ export function mountWorkspace(api){
     if(search.open)paint();
   }
   sync.choose=choose;
+  sync.openPanel=id=>{
+    const control=document.getElementById(id);
+    if(control)reveal(control);
+  };
   return sync;
 }

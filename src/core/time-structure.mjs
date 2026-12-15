@@ -28,12 +28,28 @@ export function timeline(p,s,{participantId,from,to}={}){
 }
 export function temporalOverlaps(rows,limit=200){const out=[];let work=0;for(let i=0;i<rows.length;i++){if(!rows[i].bounds)continue;for(let j=i+1;j<rows.length;j++){if(++work>50000)return {pairs:out,truncated:true};if(!rows[j].bounds||rows[i].event.id===rows[j].event.id)continue;const a=Math.max(rows[i].bounds[0],rows[j].bounds[0]),b=Math.min(rows[i].bounds[1],rows[j].bounds[1]);if(a<=b){out.push([rows[i].id,rows[j].id]);if(out.length>=limit)return {pairs:out,truncated:true};}}}return {pairs:out,truncated:false};}
 const types=['direct','functional','temporary','ownership','appointment'];
-export function structureRelation(h,{revision,sheetId,layerId,from,to,type,validFrom,validTo,weight}){
-  const s=sheetOf(h,revision,sheetId,'STRUCTURE');editable(s,layerId);const a=s.elements.find(e=>e.id===from),b=s.elements.find(e=>e.id===to);if(a?.fact?.kind!=='entity'||b?.fact?.kind!=='entity'||a.fact.id===b.fact.id||!types.includes(type))fail('Invalid structure endpoints or type');
+export function structureRelationRecords(project,{layerId,from,to,type,validFrom,validTo,weight}){
+  if(from?.fact?.kind!=='entity'||to?.fact?.kind!=='entity'||from.fact.id===to.fact.id||!types.includes(type))fail('Invalid structure endpoints or type');
   if(type==='ownership'&&weight!==undefined&&(!Number.isFinite(weight)||weight<0||weight>100))fail('Invalid ownership share');
-  const labels={direct:'Пряме підпорядкування',functional:'Функціональне',temporary:'Тимчасове',ownership:'Власність',appointment:'Призначення'};const r={id:uuid(),from:a.fact.id,to:b.fact.id,type:'structure:'+type,label:labels[type],direction:'directed',confidence:'unverified',sourceIds:[],resourceIds:[],...(validFrom?{validFrom}:{}),...(validTo?{validTo}:{}),...(type==='ownership'&&weight!==undefined?{weight,weightUnit:'%'}:{})};
-  if(type==='direct'){const g=directLevels([...h.project.relations,r]);if(g.cyclic)fail('Direct hierarchy cycle');}
-  const e={id:uuid(),kind:'connector',layerId,from,to,fact:{kind:'relation',id:r.id},resourceIds:[],style:{stroke:'#315b71',opacity:1}};h.commit('STRUCTURE relation',[insert('relations',r),insert('elements',e,s.id)]);return e.id;
+  const labels={direct:'Пряме підпорядкування',functional:'Функціональне',temporary:'Тимчасове',ownership:'Власність',appointment:'Призначення'};
+  const relation={
+    id:uuid(),from:from.fact.id,to:to.fact.id,type:'structure:'+type,label:labels[type],
+    direction:'directed',confidence:'unverified',sourceIds:[],resourceIds:[],
+    ...(validFrom?{validFrom}:{}),...(validTo?{validTo}:{}),
+    ...(type==='ownership'&&weight!==undefined?{weight,weightUnit:'%'}:{}),
+  };
+  if(type==='direct'&&directLevels([...project.relations,relation]).cyclic)fail('Direct hierarchy cycle');
+  const connector={id:uuid(),kind:'connector',layerId,from:from.id,to:to.id,fact:{kind:'relation',id:relation.id},resourceIds:[],style:{stroke:'#315b71',opacity:1}};
+  return {relation,connector};
+}
+
+export function structureRelation(h,{revision,sheetId,layerId,from,to,type,validFrom,validTo,weight}){
+  const s=sheetOf(h,revision,sheetId,'STRUCTURE');
+  editable(s,layerId);
+  const a=s.elements.find(e=>e.id===from),b=s.elements.find(e=>e.id===to);
+  const {relation,connector}=structureRelationRecords(h.project,{layerId,from:a,to:b,type,validFrom,validTo,weight});
+  h.commit('STRUCTURE relation',[insert('relations',relation),insert('elements',connector,s.id)]);
+  return connector.id;
 }
 export function directLevels(relations,ids=[]){const nodes=new Set(ids),edges=relations.filter(r=>r.type==='structure:direct');for(const r of edges){nodes.add(r.from);nodes.add(r.to);}const degree=new Map([...nodes].map(id=>[id,0])),adj=new Map([...nodes].map(id=>[id,[]])),levels=new Map([...nodes].map(id=>[id,0]));for(const r of edges){degree.set(r.to,degree.get(r.to)+1);adj.get(r.from).push(r.to);}const q=[...nodes].filter(id=>degree.get(id)===0);for(let i=0;i<q.length;i++){for(const n of adj.get(q[i])){levels.set(n,Math.max(levels.get(n),levels.get(q[i])+1));degree.set(n,degree.get(n)-1);if(!degree.get(n))q.push(n);}}return {levels,cyclic:q.length!==nodes.size};}
 export function layoutStructure(h,{revision,sheetId,horizontal=false}){const s=sheetOf(h,revision,sheetId,'STRUCTURE'),nodes=s.elements.filter(e=>e.kind==='shape'&&e.fact?.kind==='entity'&&s.layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0));if(!nodes.length)return false;if(nodes.length>500)fail('Layout limit');if(nodes.some(e=>e.parentGroupId||e.pinned||s.layers.find(l=>l.id===e.layerId).locked))fail('Unlock or ungroup before structure layout');const ids=new Set(nodes.map(e=>e.id)),facts=new Map(h.project.relations.map(r=>[r.id,r]));const rel=s.elements.filter(e=>e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to)&&facts.get(e.fact?.id)?.type==='structure:direct').map(e=>({from:e.from,to:e.to,type:'structure:direct'}));const {levels,cyclic}=directLevels(rel,[...ids]);if(cyclic)fail('Direct hierarchy cycle');const count=new Map(),w=Math.max(...nodes.map(e=>e.geometry.w))+70,H=Math.max(...nodes.map(e=>e.geometry.h))+80;return h.commit('STRUCTURE layout',nodes.map(e=>{const level=levels.get(e.id),i=count.get(level)??0;count.set(level,i+1);return replace('elements',{...e,geometry:{...e.geometry,x:100+(horizontal?level:i)*w,y:100+(horizontal?i:level)*H}},s.id);}));}

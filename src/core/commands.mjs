@@ -1,6 +1,7 @@
 import { uuid } from './ids.mjs';
 import { MODULES, makeEntity, entityView } from './project.mjs';
 import { groupDescendants } from './groups.mjs';
+import { structureRelationRecords } from './time-structure.mjs';
 const fail = message => { throw new Error(message); };
 const id = () => uuid();
 const str = (v, max=200) => { if(typeof v!=='string'||!v.trim()||v.length>max)fail('Invalid text');return v; };
@@ -30,7 +31,7 @@ export function moveView(element,dx,dy){
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
   return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
 }
-const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label'],deleteViews:['sheetId','ids']});
+const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
 // filesystem paths, network operations or implicit fact creation.
 export function executeCommand(session,cmd){
@@ -47,8 +48,37 @@ export function executeCommand(session,cmd){
     if(cmd.type==='shape'){
       editable(s,cmd.layerId);if(!kinds.includes(cmd.shape))fail('Invalid shape');
       const g=shapeGeometry(cmd.geometry),style={fill:'#dbe8f0',stroke:'#315b71',ink:'#172d3f',opacity:1,...stylePatch(cmd.style)};
-      let e;if(cmd.entityId!==undefined){record(p.entities,cmd.entityId);if(cmd.label!==undefined)fail('Shared label belongs to entity');e=entityView(cmd.entityId,cmd.layerId,g,style);}else{e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};}
-      e.shape=cmd.shape;createdId=e.id;ops=[insert('elements',e,s.id)];
+      if(cmd.newEntity!==undefined&&typeof cmd.newEntity!=='boolean')fail('Invalid entity creation option');
+      if(cmd.newEntity&&cmd.entityId!==undefined)fail('Choose a new or existing entity');
+      if(cmd.parentId!==undefined&&(s.module!=='STRUCTURE'||!cmd.newEntity))fail('Subordinate requires a new structure entity');
+      let e;
+      if(cmd.newEntity){
+        const fact=makeEntity(str(cmd.label,500),'Об’єкт');
+        ops.push(insert('entities',fact));
+        e=entityView(fact.id,cmd.layerId,g,style);
+      }else if(cmd.entityId!==undefined){
+        record(p.entities,cmd.entityId);
+        if(cmd.label!==undefined)fail('Shared label belongs to entity');
+        e=entityView(cmd.entityId,cmd.layerId,g,style);
+      }else{
+        e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};
+      }
+      e.shape=cmd.shape;createdId=e.id;ops.push(insert('elements',e,s.id));
+      if(cmd.parentId!==undefined){
+        const [parent]=selected(s,[cmd.parentId]);
+        const {relation,connector}=structureRelationRecords(p,{layerId:cmd.layerId,from:parent,to:e,type:'direct'});
+        ops.push(insert('relations',relation),insert('elements',connector,s.id));
+      }
+    }else if(cmd.type==='resize'){
+      const [e]=selected(s,[cmd.elementId]);
+      if(e.kind!=='shape')fail('Select a shape');
+      const geometry=shapeGeometry({...e.geometry,w:num(cmd.w,20,1e6),h:num(cmd.h,15,1e6)});
+      ops=[replace('elements',{...e,geometry},s.id)];
+    }else if(cmd.type==='duplicate'){
+      const [e]=selected(s,[cmd.elementId]);
+      const copy=moveView(structuredClone(e),cmd.dx,cmd.dy);
+      copy.id=id();delete copy.parentGroupId;createdId=copy.id;
+      ops=[insert('elements',copy,s.id)];
     }else if(cmd.type==='detach'){
       const [e]=selected(s,[cmd.elementId]);if(e.fact?.kind!=='entity')fail('Not an entity view');const copy={...structuredClone(record(p.entities,e.fact.id)),id:id()};createdId=copy.id;ops=[insert('entities',copy),replace('elements',{...e,fact:{kind:'entity',id:copy.id}},s.id)];
     }else if(cmd.type==='move'||cmd.type==='style'){

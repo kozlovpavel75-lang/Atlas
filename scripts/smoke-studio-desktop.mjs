@@ -86,10 +86,11 @@ try {
     catch { return true; }
   }));
   check('new default renderer, isolated preload and rejected legacy IPC');
-  await window.locator('#newLabel').fill('Protected demonstration');
   await window.locator('[data-tool="rect"]').click();
   const canvas = window.locator('#canvas');
   await canvas.click({ position: { x: 180, y: 140 } });
+  await window.locator('#canvasLabel').fill('Protected demonstration');
+  await window.locator('#canvasLabel').press('Enter');
   await fileMenu();
   await window.locator('#filePassword').fill(password);
   await window.locator('#nativeSave').click();
@@ -148,7 +149,6 @@ try {
   equal((await decodeProject(await readFile(paths.migrated))).project.sheets.length, 2);
   check('opening a real 0.2 project and saving its migrated copy');
 
-  await window.getByRole('button',{name:'Малювання',exact:true}).click();
   await window.locator('[data-tool="rect"]').click();
   await canvas.click({ position: { x: 200, y: 180 } });
   await window.clock.fastForward(31000);
@@ -164,6 +164,22 @@ try {
   await window.locator('#nativeRecover').click();
   await status(window, 'Копію відкрито');
   check('scheduled recovery checkpoint and native restore');
+
+  await window.locator('#addSheet').click();
+  await window.locator('[data-pick-module="STRUCTURE"]').click();
+  equal(await window.locator('.workspace').evaluate(e=>e.classList.contains('hide-left')),true);
+  await canvas.click({button:'right',position:{x:280,y:135}});
+  await window.locator('#canvasMenu [data-action="add-block"]').click();
+  await window.locator('#canvasLabel').fill('Director');
+  await window.locator('#canvasLabel').press('Enter');
+  await canvas.locator('[data-kind="shape"]').click({button:'right'});
+  await window.locator('#canvasMenu [data-action="subordinate"]').click();
+  await window.locator('#canvasLabel').fill('Team');
+  await window.locator('#canvasLabel').press('Enter');
+  await canvas.locator('[data-kind="connector"]').waitFor();
+  equal(await canvas.locator('[data-kind="shape"]').count(),2);
+  equal(await window.locator('#ts-relate').isVisible(),false);
+  check('context menu creates and names a real hierarchy on the canvas');
 
   await window.locator('#addSheet').click();
   await window.locator('[data-pick-module="GEO"]').click();
