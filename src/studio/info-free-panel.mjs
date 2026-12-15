@@ -1,7 +1,170 @@
 import {pageSizes,putVisual,setPage} from '../core/info-free.mjs';
-export function mountInfoFree(api){const panel=document.createElement('section');panel.hidden=true;panel.innerHTML=`<h2>INFO / FREE · композиція</h2><details open><summary>Сторінка</summary><select id="if-page" class="full"><option value="">Нескінченне полотно</option><option>A4</option><option>A3</option><option>16:9</option><option>4:3</option><option value="custom">Власний розмір</option></select><input id="if-size" class="full" placeholder="ширина,висота"><button id="if-setpage" class="full">Застосувати формат</button></details><details open><summary>Графічний компонент</summary><select id="if-type" class="full"><option value="bar">Стовпчики</option><option value="line">Лінійна</option><option value="pie">Кругова</option><option value="donut">Кільцева</option><option value="table">Таблиця</option><option value="kpi">KPI</option><option value="polyline">Ламана</option><option value="polygon">Контур</option><option value="bezier">Крива Безьє</option></select><input id="if-label" class="full" placeholder="Назва"><input id="if-box" class="full" value="100,100,460,280" placeholder="x,y,ширина,висота"><div class="row"><input id="if-color" type="color" value="#28758a"><input id="if-fill" type="color" value="#dbe9ef"></div><input id="if-unit" class="full" placeholder="Одиниця"><p class="hint">Дані JSON: [{"label":"A","value":10}]. Для контурів: [[0,0],[1,1]]; нормовані координати, Безьє: початок і трійки контрольних точок.</p><textarea id="if-data" style="width:100%;height:100px">[{"label":"A","value":10},{"label":"B","value":20}]</textarea><select id="if-aggregate" class="full"><option value="sum">Сума</option><option value="mean">Середнє</option><option value="percent">Відсоток від знаменника</option></select><input id="if-denominator" class="full" type="number" step="any" placeholder="Знаменник"><button id="if-add" class="full">Додати компонент</button><button id="if-read" class="full">Зчитати вибраний</button><button id="if-update" class="full">Оновити вибраний</button></details><pre id="if-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#if-'+id),v=id=>$(id).value,result=$('result'),run=f=>()=>{try{f();}catch(e){result.textContent=e.message;}};const req=()=>({revision:api.history().project.revision,sheetId:api.sheet().id,layerId:api.layerId()});const nums=t=>t.split(',').map(x=>{if(!x.trim()||!Number.isFinite(Number(x)))throw Error('Некоректне число');return Number(x);});const selected=()=>{const es=api.selection();if(es.length!==1||es[0].kind!=='visual')throw Error('Виберіть один компонент');return es[0];};
-  $('setpage').onclick=run(()=>{const k=v('page'),[w,h]=k==='custom'?nums(v('size')):pageSizes[k]??[];setPage(api.history(),{...req(),page:k?{w,h}:null});api.changed([]);api.fit();});
-  function put(id){const type=v('type'),path=['polyline','polygon','bezier'].includes(type),[x,y,w,h]=nums(v('box')),data=JSON.parse(v('data')),visual={type,unit:v('unit'),color:v('color'),fill:v('fill'),...(path?{points:data}:{rows:data}),...(type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{})};const key=putVisual(api.history(),{...req(),id,label:v('label'),geometry:{x,y,w,h},visual});api.changed([key]);api.fit();result.textContent='Компонент збережено';}
-  $('add').onclick=run(()=>put(undefined));$('update').onclick=run(()=>put(selected().id));$('read').onclick=run(()=>{const e=selected(),p=e.visual,g=e.geometry;for(const [k,val] of Object.entries({type:p.type,label:e.label,box:[g.x,g.y,g.w,g.h].join(','),color:p.color,fill:p.fill,unit:p.unit,data:JSON.stringify(p.points??p.rows,null,2),aggregate:p.aggregate??'sum',denominator:p.denominator??''}))$(k).value=val;});
-  return ()=>{panel.hidden=!['INFO','FREE','FLOW','PLAN','LINK','STRUCTURE'].includes(api.sheet().module);};
+import {renderVisual} from '../core/info-free-render.mjs';
+
+const types={
+  bar:['Стовпчики','Порівняти величини між категоріями'],
+  line:['Лінія','Показати зміну за часом або за кроками'],
+  pie:['Кругова','Показати частки одного цілого'],
+  donut:['Кільцева','Показати частки навколо спільного підсумку'],
+  table:['Таблиця','Зберегти точні значення для читання'],
+  kpi:['Показник KPI','Виділити одне головне число'],
+  polyline:['Ламана','З’єднати точки відрізками'],
+  polygon:['Контур','Накреслити замкнену область'],
+  bezier:['Крива Безьє','Накреслити плавну лінію'],
+};
+const paths=new Set(['polyline','polygon','bezier']);
+const samples=[
+  {label:'Січ',value:18},{label:'Лют',value:32},{label:'Бер',value:24},{label:'Кві',value:46},
+];
+const pathSamples={
+  polyline:[[.08,.7],[.28,.23],[.55,.58],[.86,.25]],
+  polygon:[[.13,.69],[.24,.19],[.67,.13],[.87,.57],[.65,.8]],
+  bezier:[[.09,.73],[.25,-.1],[.65,1],[.92,.26]],
+};
+const validPathSample=type=>pathSamples[type].map(point=>point.map(n=>Math.max(0,Math.min(1,n))));
+const color='#28758a',fill='#cee7e7';
+
+function preview(type){
+  const visual={type,color,fill,unit:'',aggregate:'sum',...(paths.has(type)?{points:validPathSample(type)}:{rows:samples})};
+  const e={label:type==='kpi'?'Загалом':'',geometry:{x:0,y:0,w:330,h:145},visual};
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 145">'+renderVisual(e,false,false,'sample')+'</svg>';
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+}
+
+export function mountInfoFree(api){
+  const panel=document.createElement('section');
+  panel.hidden=true;
+  panel.innerHTML=`
+    <button id="if-choose" class="primary full">Обрати діаграму…</button>
+    <div class="chart-summary"><strong id="if-current"></strong><small id="if-purpose"></small></div>
+    <label for="if-label">Назва</label><input id="if-label" class="full" placeholder="Назва на полотні">
+    <div id="if-values">
+      <div id="if-rows"></div>
+      <button id="if-row" class="full">+ Рядок даних</button>
+      <input id="if-unit" class="full" aria-label="Одиниця виміру" placeholder="Одиниця виміру">
+    </div>
+    <div id="if-kpi" hidden>
+      <label>Підсумок<select id="if-aggregate" class="full"><option value="sum">Сума</option><option value="mean">Середнє</option><option value="percent">Частка від заданого цілого</option></select></label>
+      <label id="if-base" hidden>Значення цілого<input id="if-denominator" class="full" type="number" step="any"></label>
+    </div>
+    <div id="if-path" hidden><label for="if-points">Точки контуру</label>
+      <textarea id="if-points" class="full" rows="4"></textarea>
+      <small class="hint">Пари x, y від 0 до 1. Безьє: початок, потім трійки точок.</small>
+    </div>
+    <button id="if-add" class="full">Додати на полотно</button>
+    <div id="if-edit" class="row" hidden><button id="if-read">Зчитати вибране</button><button id="if-update">Оновити</button></div>
+    <pre id="if-result" aria-live="polite"></pre>
+    <details><summary>Формат сторінки</summary>
+      <select id="if-page" class="full" aria-label="Формат сторінки"><option value="">Нескінченне полотно</option><option>A4</option><option>A3</option><option>16:9</option><option>4:3</option><option value="custom">Власний розмір</option></select>
+      <input id="if-size" class="full" placeholder="ширина, висота" aria-label="Власний розмір" hidden>
+      <button id="if-setpage" class="full">Застосувати формат</button>
+    </details>
+    <details id="if-advanced"><summary>Вигляд та імпорт JSON</summary>
+      <label>Розміщення<input id="if-box" class="full" value="100,100,460,280" placeholder="x, y, ширина, висота"></label>
+      <div class="row"><label>Колір <input id="if-color" type="color" value="${color}"></label><label>Заливка <input id="if-fill" type="color" value="${fill}"></label></div>
+      <label for="if-data">Масив даних JSON</label><textarea id="if-data" class="full" rows="5"></textarea>
+      <button id="if-import" class="full">Застосувати дані JSON</button>
+    </details>`;
+  document.querySelector('.workspace .panel').append(panel);
+  const $=id=>panel.querySelector('#if-'+id),v=id=>$(id).value,result=$('result');
+  const req=()=>({revision:api.history().project.revision,sheetId:api.sheet().id,layerId:api.layerId()});
+  const nums=text=>text.split(',').map(x=>{if(!x.trim()||!Number.isFinite(Number(x)))throw Error('Вкажіть коректні числа');return Number(x);});
+  const run=fn=>()=>{try{fn();}catch(e){result.textContent=e.message;}};
+  const selected=()=>{const es=api.selection();return es.length===1&&es[0].kind==='visual'?es[0]:null;};
+  const coordinateRows=points=>points.map(pair=>pair.join(', ')).join('\n');
+  let type='bar',module;
+  function addRow(item={label:'',value:''}){
+    const list=$('rows');
+    if(list.children.length>=100)throw Error('До 100 рядків');
+    const row=document.createElement('div');row.className='chart-data-row';
+    const label=document.createElement('input');label.type='text';label.placeholder='Назва';label.setAttribute('aria-label','Назва рядка');label.value=item.label;
+    const value=document.createElement('input');value.type='number';value.step='any';value.placeholder='0';value.setAttribute('aria-label','Значення рядка');value.value=String(item.value);
+    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Видалити рядок');remove.onclick=()=>{row.remove();if(!list.children.length)addRow();};
+    row.append(label,value,remove);list.append(row);
+  }
+  function setRows(rows){$('rows').replaceChildren();for(const row of rows)addRow(row);}
+  function setType(next,{defaults=false}={}){
+    const wasPath=paths.has(type);
+    type=next;
+    const isPath=paths.has(next);
+    $('current').textContent=types[next][0];$('purpose').textContent=types[next][1];
+    $('values').hidden=isPath;$('path').hidden=!isPath;$('kpi').hidden=type!=='kpi';
+    $('base').hidden=v('aggregate')!=='percent';
+    if(isPath&&(defaults||!wasPath||!v('points').trim()))$('points').value=coordinateRows(validPathSample(next));
+  }
+  const picker=document.createElement('dialog');picker.className='chart-picker';picker.setAttribute('aria-labelledby','chart-heading');
+  picker.innerHTML='<div class="picker-title"><h2 id="chart-heading">Що показати?</h2><button id="chart-close">Закрити</button></div><div class="chart-grid"></div><nav aria-label="Контури"></nav>';
+  document.body.append(picker);
+  picker.querySelector('#chart-close').onclick=()=>picker.close();
+  for(const [key,[label,purpose]] of Object.entries(types)){
+    const choice=document.createElement('button');
+    choice.type='button';choice.dataset.chartType=key;choice.className='chart-choice';
+    const title=document.createElement('strong');title.textContent=label;
+    const hint=document.createElement('span');hint.textContent=purpose;
+    const img=document.createElement('img');img.alt='';img.src=preview(key);
+    choice.append(img,title,hint);
+    choice.onclick=()=>{setType(key,{defaults:key!==type});picker.close();$('label').focus();};
+    picker.querySelector('.chart-grid').append(choice);
+  }
+  $('choose').onclick=()=>{
+    for(const choice of picker.querySelectorAll('[data-chart-type]'))choice.hidden=paths.has(choice.dataset.chartType)?module!=='FREE':false;
+    picker.showModal();
+    picker.querySelector(`[data-chart-type="${type}"]`).focus();
+  };
+  $('aggregate').onchange=()=>{$('base').hidden=v('aggregate')!=='percent';};
+  $('page').onchange=()=>{$('size').hidden=v('page')!=='custom';};
+  $('setpage').onclick=run(()=>{
+    const key=v('page'),[w,h]=key==='custom'?nums(v('size')):pageSizes[key]??[];
+    setPage(api.history(),{...req(),page:key?{w,h}:null});api.changed([]);api.fit();
+  });
+  $('row').onclick=run(()=>{addRow();$('rows').lastElementChild.firstElementChild.focus();});
+  function rowsFromInput(){
+    return Array.from($('rows').children).map(row=>{
+      const [label,value]=row.querySelectorAll('input');
+      if(value.value.trim()==='')throw Error('Заповніть значення кожного рядка');
+      return {label:label.value.trim(),value:Number(value.value)};
+    });
+  }
+  $('import').onclick=run(()=>{
+    const data=JSON.parse(v('data'));
+    if(!Array.isArray(data)||!data.length)throw Error('Вкажіть непорожній масив');
+    if(paths.has(type)){
+      if(data.length>1000||data.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>typeof n!=='number')))throw Error('Очікуються пари чисел');
+      $('points').value=coordinateRows(data);
+    }else{
+      if(data.length>100||data.some(row=>typeof row?.label!=='string'||!Number.isFinite(row.value)))throw Error('Очікуються рядки з label і числовим value');
+      setRows(data);
+    }
+    result.textContent='Дані додано до редактора';
+  });
+  function put(id){
+    const [x,y,w,h]=nums(v('box'));
+    const data=paths.has(type)?{points:v('points').split(/\r?\n/).filter(s=>s.trim()).map(nums)}:{rows:rowsFromInput()};
+    const agg=type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{};
+    const visual={type,unit:v('unit'),color:v('color'),fill:v('fill'),...data,...agg};
+    const key=putVisual(api.history(),{...req(),id,label:v('label').trim()||types[type][0],geometry:{x,y,w,h},visual});
+    api.changed([key]);api.fit();result.textContent='Компонент збережено';
+  }
+  $('add').onclick=run(()=>put());
+  $('update').onclick=run(()=>{const e=selected();if(e)put(e.id);});
+  $('read').onclick=run(()=>{
+    const e=selected();if(!e)return;
+    const p=e.visual,g=e.geometry;
+    for(const [k,val] of Object.entries({label:e.label,box:[g.x,g.y,g.w,g.h].join(','),color:p.color,fill:p.fill,unit:p.unit,aggregate:p.aggregate??'sum',denominator:p.denominator??''}))$(k).value=val;
+    if(p.points)$('points').value=coordinateRows(p.points);else setRows(p.rows);
+    setType(p.type);
+    if(p.points)$('points').value=coordinateRows(p.points);
+    $('data').value=JSON.stringify(p.points??p.rows,null,2);
+  });
+  setRows(samples.slice(0,3));
+  return ()=>{
+    const next=api.sheet().module;
+    panel.hidden=!['INFO','FREE','FLOW','PLAN','LINK','STRUCTURE'].includes(next);
+    if(module!==next){
+      module=next;
+      setType(next==='FREE'?'polygon':'bar',{defaults:true});
+      $('choose').textContent=next==='FREE'?'Обрати діаграму або контур…':'Обрати діаграму…';
+    }
+    $('edit').hidden=!selected();
+  };
 }

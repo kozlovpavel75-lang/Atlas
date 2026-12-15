@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | [Electron](https://github.com/electron/electron) | MIT. Окремі повідомлення Chromium входять до пакета | Настільна оболонка, Chromium, системні діалоги |
 | [React](https://github.com/facebook/react) і React DOM | MIT | Інтерфейс |
+| [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) | Public domain | Узагальнені берегові лінії та річки 1:110 млн, шар фізичної географії в GEO |
 | [OpenLayers](https://openlayers.org/) | BSD-2-Clause | Геометрія, зображення, координати й карта |
 | [Dagre](https://github.com/dagrejs/dagre) | MIT | Компонування FLOW |
 | [Zod](https://github.com/colinhacks/zod) | MIT | Валідація `.atlas` |

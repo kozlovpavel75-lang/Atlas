@@ -1,5 +1,6 @@
 import { _electron } from 'playwright';
 import { createRequire } from 'node:module';
+import { crc32, deflateSync } from 'node:zlib';
 import { deepEqual, equal, match, doesNotMatch, ok } from 'node:assert/strict';
 import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,20 @@ const paths = {
 };
 const status = (window, text) => window.getByRole('status').filter({ hasText: text }).waitFor();
 const password = 'test-only passphrase';
+function fixtureTile() {
+  const head=Buffer.alloc(13);
+  head.writeUInt32BE(256,0);head.writeUInt32BE(256,4);head[8]=8;head[9]=0;
+  function chunk(name,data) {
+    const type=Buffer.from(name),length=Buffer.alloc(4),crc=Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(Buffer.concat([type,data])));
+    return Buffer.concat([length,type,data,crc]);
+  }
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),
+    chunk('IDAT',deflateSync(Buffer.alloc(257*256))),chunk('IEND',Buffer.alloc(0)),
+  ]).toString('base64');
+}
 let app;
 let passed = 0;
 function check(scenario) { passed++; console.log('PASS ' + scenario); }
@@ -49,6 +64,11 @@ try {
       options.title?.includes('копії') ? options.defaultPath : globalThis.atlasTestFiles.read,
     ] });
   }, paths);
+  const fileMenu=async()=>{
+    const menu=window.locator('#nativeOptions');
+    if(!await menu.evaluate(node=>node.open))await menu.locator('summary').click();
+  };
+  await window.locator('.module-picker[open] [data-pick-module="FLOW"]').click();
   await window.locator('#nativeSave:visible').waitFor();
   await window.evaluate(() => { window.confirm = () => true; });
   equal(window.url(), 'atlas://studio/studio/index.html');
@@ -70,6 +90,7 @@ try {
   await window.locator('[data-tool="rect"]').click();
   const canvas = window.locator('#canvas');
   await canvas.click({ position: { x: 180, y: 140 } });
+  await fileMenu();
   await window.locator('#filePassword').fill(password);
   await window.locator('#nativeSave').click();
   await status(window, 'Проєкт збережено');
@@ -80,9 +101,11 @@ try {
   await copyFile(paths.save, paths.relocated);
   check('native encrypted save and portable file copy');
 
+  await fileMenu();
   await window.locator('#filePassword').fill('wrong');
   await window.locator('#nativeOpen').click();
   await status(window, 'Wrong password');
+  await fileMenu();
   await window.locator('#filePassword').fill(password);
   await window.locator('#nativeOpen').click();
   await status(window, 'Проєкт відкрито');
@@ -94,6 +117,7 @@ try {
   match(JSON.stringify((await decodeProject(await readFile(paths.relocated), { password })).project), /Protected demonstration/);
   check('wrong and correct passwords, persisted undo/redo, direct save');
 
+  await window.locator('#outputMenu summary').click();
   await window.locator('#export').click();
   await status(window, 'Експорт завершено');
   const svg = await readFile(paths.export, 'utf8');
@@ -101,9 +125,8 @@ try {
   doesNotMatch(svg, /data-element|test-only passphrase/);
   check('native SVG save and inspection');
 
-  await window.getByRole('button',{name:'Режим: простий',exact:true}).click();
-  await window.locator('.atlas-categories button').getByText('Експорт / показ', {exact:true}).click();
-  await window.locator('#ex-format').locator('xpath=ancestor::details[1]').locator(':scope > summary').click();
+  await window.locator('#outputMenu summary').click();
+  await window.locator('#exportMore').click();
   await window.locator('#ex-format').selectOption('PDF-вектор');
   await window.locator('#ex-save').click();
   await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
@@ -117,6 +140,7 @@ try {
     globalThis.atlasTestFiles.read = globalThis.atlasTestFiles.legacy;
     globalThis.atlasTestFiles.write = globalThis.atlasTestFiles.migrated;
   });
+  await fileMenu();
   await window.locator('#nativeOpen').click();
   await status(window, 'Проєкт 0.2 імпортовано');
   await window.locator('#nativeSave').click();
@@ -136,10 +160,36 @@ try {
     if (i === 49) throw Error('Recovery file was not written: ' + await window.locator('#status').textContent());
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  await window.locator('#nativeOptions summary').click();
+  await fileMenu();
   await window.locator('#nativeRecover').click();
   await status(window, 'Копію відкрито');
   check('scheduled recovery checkpoint and native restore');
+
+  await window.locator('#addSheet').click();
+  await window.locator('[data-pick-module="GEO"]').click();
+  equal(await window.locator('#geo-map-state').textContent(),'Оглядова карта · працює офлайн');
+  await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
+  await window.locator('#osm-load').locator('xpath=ancestor::details[1]').locator('summary').first().click();
+  await window.locator('#osm-kyiv').click();
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
+  await window.locator('#osm-load').click();
+  await window.locator('#osm-status').filter({hasText:'Завантаження скасовано'}).waitFor();
+  equal(await window.locator('#geo-map-state').textContent(),'Оглядова карта · працює офлайн');
+  await app.evaluate(({dialog,session},base64)=>{
+    dialog.showMessageBox=async()=>({response:1});
+    const isolated=session.fromPartition('persist:atlas-osm-cache',{cache:true});
+    isolated.fetch=async url=>{
+      if(!/^https:\/\/tile\.openstreetmap\.org\/12\/\d+\/\d+\.png$/.test(url))throw Error('Unexpected URL: '+url);
+      return new Response(Uint8Array.from(Buffer.from(base64,'base64')),{headers:{'content-type':'image/png'}});
+    };
+  },fixtureTile());
+  await window.locator('#osm-load').click();
+  await window.locator('#osm-status').filter({hasText:'Ділянку OpenStreetMap завантажено'}).waitFor();
+  equal(await window.locator('#geo-map-state').textContent(),'OpenStreetMap · тимчасова ділянка');
+  await window.locator('#canvas image').waitFor();
+  await window.locator('#osm-hide').click();
+  await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
+  check('offline map, cancelled consent, and approved OSM fixture through Electron IPC');
 
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);

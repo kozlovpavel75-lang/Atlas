@@ -58,7 +58,7 @@ try {
     const [standard] = await packager({
       dir: staging, out: delivery, name, executableName: 'ATLAS', arch: 'x64',
       platform: 'win32', electronVersion, electronZipDir: suppliedZip && path.resolve(suppliedZip),
-      asar: true, overwrite: false, prune: false, appVersion: version, buildVersion: '1.0.0.24',
+      asar: true, overwrite: false, prune: false, appVersion: version, buildVersion: version.replace('-dev.', '.'),
       win32metadata: { CompanyName: 'ATLAS', FileDescription: 'ATLAS Engineering', ProductName: 'ATLAS Engineering' },
     });
     await access(path.join(standard, 'ATLAS.exe'));

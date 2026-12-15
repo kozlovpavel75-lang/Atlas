@@ -46,7 +46,9 @@ def smoke(page):
     def click(selector):
         q(selector).click()
     def category(name):
-        page.locator('.atlas-categories button').get_by_text(name, exact=True).click()
+        kind = {'Дані модуля': 'data', 'Малювання': 'draw', 'Створення': 'create',
+                'Перевірка': 'review', 'Експорт / показ': 'output'}[name]
+        q('[data-category-tab="'+kind+'"]').click()
     def reveal(selector):
         # Open only existing disclosure controls using their summaries.
         node = q(selector)
@@ -63,7 +65,7 @@ def smoke(page):
         q('#wiz-name').fill(name or 'Smoke '+module)
         q('#wiz-source').select_option('blank')
         click('#wiz-create')
-        expect(q('#tabs button.active')).to_contain_text(module+' · '+(name or 'Smoke '+module))
+        expect(q('#tabs button.active')).to_contain_text(name or 'Smoke '+module)
         category('Дані модуля')
     def canvas_count(kind, n):
         expect(q('#canvas [data-kind="'+kind+'"]')).to_have_count(n)
@@ -94,7 +96,7 @@ def smoke(page):
     click('#parser-scan')
     expect(q('#parser-review input[type=checkbox]')).to_have_count(3)
     click('#parser-all'); click('#parser-apply')
-    expect(q('#tabs button.active')).to_contain_text('LINK')
+    expect(q('#tabs button.active')).to_have_attribute('data-module','LINK')
     expect(q('#tabs button')).to_have_count(4)
     canvas_count('shape', 2)
     canvas_count('connector', 1)
@@ -103,13 +105,34 @@ def smoke(page):
     click('#link-stats')
     expect(q('#link-result')).to_contain_text('Компоненти')
     check('LINK: graph statistics')
-    q('#tabs button').get_by_text('GEO · Імпорт', exact=False).click()
-    expect(q('#geo-add')).to_be_visible()
+    q('#tabs button[data-module=GEO]').get_by_text('Імпорт', exact=False).click()
+    expect(q('#geo-map-state')).to_have_text('Оглядова карта · працює офлайн')
+    expect(q('#canvas g[aria-label*="Natural Earth"]')).to_have_count(1)
+    expect(q('[data-tool="rect"]')).not_to_be_visible()
+    click('#geo-grid')
+    expect(q('#canvas g[aria-label*="Natural Earth"]')).to_have_count(0)
+    click('#geo-overview')
+    click('#geo-pin')
+    q('#canvas').click(position={'x': 125, 'y': 125})
+    canvas_count('geo', 2)
+    click('#undo')
+    reveal('#geo-add')
     q('#geo-name').fill('Smoke point'); q('#geo-coords').fill('50.30,26.60'); click('#geo-add')
     expect(q('#geo-result')).to_contain_text('Додано: 1')
     canvas_count('geo', 2)
-    check('GEO: coordinate creation and rendering')
-    q('#tabs button').get_by_text('TIME · Імпорт', exact=False).click()
+    reveal('#map-file').set_input_files({
+        'name': 'local.png',
+        'mimeType': 'image/png',
+        'buffer': base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII='),
+    })
+    q('#map-nw').fill('51, 26'); q('#map-se').fill('50, 27'); q('#map-credit').fill('Локальний тест')
+    click('#map-apply')
+    expect(q('#geo-map-state')).to_have_text('Власна PNG-підкладка')
+    expect(q('#canvas image')).to_have_count(1)
+    click('#geo-overview')
+    expect(q('#canvas g[aria-label*="Natural Earth"]')).to_have_count(1)
+    check('GEO: coordinate entry and local PNG with selectable basemap')
+    q('#tabs button[data-module=TIME]').get_by_text('Імпорт', exact=False).click()
     q('#ts-label').fill('Unknown event'); q('#ts-precision').select_option('unknown'); click('#ts-add')
     expect(q('#canvas svg')).to_contain_text('Unknown event')
     check('TIME: unknown date event')
@@ -117,7 +140,7 @@ def smoke(page):
     expect(q('#ts-relate')).to_be_visible()
     expect(q('#ts-add')).not_to_be_visible()
     category('Малювання')
-    q('#newLabel').fill('Manager'); click('#entity')
+    q('#newLabel').fill('Manager'); reveal('#entity').click()
     expect(q('#entities option:checked')).to_have_text('Manager')
     click('#entityView'); click('#fit')
     first = q('#canvas [data-kind="shape"]').first
@@ -134,11 +157,11 @@ def smoke(page):
     check('STRUCTURE: real hierarchy, shared facts and drag')
     category('Малювання'); q('#canvas [data-kind="shape"]').first.click()
     previous = q('#label').input_value()
-    click('#layers .layer button[title="locked"]')
+    reveal('#layers .layer button[title="locked"]').click()
     q('#label').fill('Forbidden rename'); click('#rename')
     expect(q('#status')).to_contain_text('Шар заблоковано')
     expect(q('#canvas svg')).not_to_contain_text('Forbidden rename')
-    click('#layers .layer button[title="locked"]')
+    reveal('#layers .layer button[title="locked"]').click()
     expect(q('#label')).to_have_value(previous)
     check('workspace: locked shared view cannot be renamed')
     # Change the active tool then switch sheet; clicking must not create a node.
@@ -154,16 +177,27 @@ def smoke(page):
     reveal('#media-angle').fill('0,0;1,0;1,1'); click('#media-measure'); expect(q('#media-result')).to_contain_text('90.00')
     check('PLAN: calibration, dimension, angle')
     sheet('INFO')
+    click('#if-choose')
+    expect(q('.chart-picker button[data-chart-type]:visible')).to_have_count(6)
+    previews = q('.chart-picker button[data-chart-type]:visible img').evaluate_all('(images)=>images.map(i=>i.src)')
+    assert len(set(previews)) == 6
+    click('[data-chart-type="line"]')
+    expect(q('#if-purpose')).to_contain_text('зміну за часом')
+    q('#if-rows input[aria-label="Назва рядка"]').first.fill('Перший місяць')
+    q('#if-rows input[aria-label="Значення рядка"]').first.fill('22')
     q('#if-label').fill('Smoke chart'); click('#if-add'); canvas_count('visual',1)
+    expect(q('#canvas [data-kind="visual"] polyline')).to_have_count(1)
     reveal('#cmp-source').select_option(index=0); q('#cmp-label').fill('Live view'); click('#cmp-add'); canvas_count('component',1)
     check('INFO: chart and live component')
     sheet('FREE')
-    q('#if-type').select_option('bezier'); q('#if-label').fill('Smoke curve'); q('#if-data').fill('[[0,0],[0,1],[1,0],[1,1]]'); click('#if-add'); canvas_count('visual',1)
+    click('#if-choose'); click('[data-chart-type="bezier"]')
+    q('#if-label').fill('Smoke curve'); q('#if-points').fill('0,0\n0,1\n1,0\n1,1')
+    click('#if-add'); canvas_count('visual',1)
     check('FREE: editable curve')
     # Search and switch back to a fact-backed element.
     page.keyboard.press('Control+f'); q('.atlas-search input').fill('Review event')
     q('.atlas-search-results button').first.click()
-    expect(q('#tabs button.active')).to_contain_text('TIME')
+    expect(q('#tabs button.active')).to_have_attribute('data-module','TIME')
     check('workspace: global search and cross-sheet navigation')
     # No export preview can contaminate the canvas through duplicate SVG IDs.
     category('Створення'); q('#wiz-module').select_option('FLOW'); q('#wiz-source').select_option('template'); click('#wiz-preview')
@@ -172,7 +206,7 @@ def smoke(page):
     assert q('#wiz-svg img').evaluate('(e)=>e.naturalWidth') > 0
     check('workspace: isolated wizard preview')
     # Exercise presentation in the real modal (no file dialog).
-    page.get_by_role('button',name='Режим: простий',exact=True).click()
+    click('.view-settings summary'); click('#workspaceMode'); click('.view-settings summary')
     category('Перевірка'); reveal('#rv-capture').click(); click('#rv-compare')
     expect(q('#rv-preview img')).to_have_count(2)
     expect(q('#rv-result')).to_contain_text('без змін 2')
@@ -182,11 +216,19 @@ def smoke(page):
     click('#show-close'); expect(q('dialog[open]')).to_have_count(0)
     check('presentation: modal step playback')
     # Export actual browser-generated SVG, verify contents, not only download.
+    click('#outputMenu summary')
     with page.expect_download() as info:
         click('#export')
     svg = Path(info.value.path()).read_text(encoding='utf-8')
     assert '<svg' in svg and 'Review event' in svg and 'data-element=' not in svg
     check('export: actual SVG bytes')
+    click('#addSheet')
+    expect(q('.module-picker[open] [data-pick-module]')).to_have_count(8)
+    click('[data-pick-module="GEO"]')
+    expect(q('#tabs button.active')).to_contain_text('Карта')
+    expect(q('#geo-map-state')).to_be_visible()
+    expect(q('.panel.right')).not_to_be_visible()
+    check('workspace: card picker opens a usable map directly')
     return done
 
 

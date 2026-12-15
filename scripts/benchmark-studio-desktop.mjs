@@ -42,6 +42,7 @@ async function runScenario(label, project) {
     const fixtureWriteMs = round(performance.now()-start);
     phase = 'open';
     const t = performance.now();
+    await window.locator('#nativeOptions summary').click();
     await window.locator('#nativeOpen').click();
     await window.locator('#status').filter({hasText:'Проєкт відкрито'}).waitFor({timeout:15000});
     const openMs = round(performance.now()-t);
@@ -76,6 +77,7 @@ async function runScenario(label, project) {
     catch (error) { layout=error.message; }
     phase = 'export';
     const exportAt = performance.now();
+    await window.locator('#outputMenu summary').click();
     await window.locator('#export').click();
     await window.locator('#status').filter({hasText:'Експорт завершено'}).waitFor({timeout:20000});
     console.log(JSON.stringify({label,projectBytes:bytes.length,fixtureWriteMs,openMs,rssMiB,...result,saveMs,layout,exportMs:round(performance.now()-exportAt),exportBytes:(await stat(exportFile)).size}));
@@ -94,6 +96,7 @@ try {
   window=await app.firstWindow();
   window.setDefaultTimeout(16000);
   await window.locator('#canvas svg').waitFor();
+  if(await window.locator('.module-picker[open]').count())await window.locator('[data-pick-module="FLOW"]').click();
   console.log(JSON.stringify({platform:process.platform,os:release(),cpu:cpus()[0]?.model,ramGiB:round(totalmem()/2**30),startMs:round(performance.now()-t),emptyRssMiB:await applicationMemory(),
     viewport:await window.evaluate(()=>({width:innerWidth,height:innerHeight,dpi:devicePixelRatio})),
     sample:'Native Electron, synthetic wheel events, two animation frames; file picker selection automated, no physical Windows or cold OS cache.'}));
