@@ -52,6 +52,42 @@ export class ProjectHistory {
     if (!Number.isSafeInteger(limit)||limit<1||!Number.isSafeInteger(bytes)||bytes<1) error('Invalid history budget');
     this.#project=freeze(validateProject(copy(project))); this.#limit=limit; this.#bytes=bytes;
   }
+  // Persist only reversible records and journal; budgets are bounded on restore.
+  snapshot(){return copy({version:1,projectId:this.#project.id,revision:this.#project.revision,limit:this.#limit,bytes:this.#bytes,undo:this.#undo.map(({label,ops})=>({label,ops})),redo:this.#redo.map(({label,ops})=>({label,ops})),journal:this.#journal});}
+  static restore(project,snapshot){
+    const invalid=()=>error('Invalid saved history');
+    if(!snapshot||snapshot.version!==1||snapshot.projectId!==project.id||snapshot.revision!==project.revision||!Number.isSafeInteger(snapshot.limit)||snapshot.limit<1||snapshot.limit>1000||!Number.isSafeInteger(snapshot.bytes)||snapshot.bytes<1||snapshot.bytes>64*1024*1024)invalid();
+    if(!Array.isArray(snapshot.undo)||!Array.isArray(snapshot.redo)||!Array.isArray(snapshot.journal)||snapshot.undo.length+snapshot.redo.length>snapshot.limit||snapshot.journal.length>snapshot.limit)invalid();
+    const h=new ProjectHistory(project,{limit:snapshot.limit,bytes:snapshot.bytes});
+    const binary=new Set(project.resources.filter(r=>r.storage==='binary').map(r=>r.id));
+    const read=entries=>entries.map(e=>{
+      if(!e||typeof e.label!=='string'||!e.label.trim()||e.label.length>200||!Array.isArray(e.ops)||!e.ops.length)invalid();
+      for(const op of e.ops){
+        if(!op||typeof op!=='object')invalid();
+        // Binary resource bytes are not yet versioned. Never restore an undo
+        // that could make a deleted or replaced attachment unavailable.
+        if(op.collection==='resources'&&(binary.has(op.id)||binary.has(op.record?.id)||op.record?.storage==='binary'))error('Binary resource history requires versioned attachments');
+      }
+      const entry=h.#entry(e.label,copy(e.ops));h.#used+=entry.size;if(h.#used>h.#bytes)invalid();return entry;
+    });
+    h.#undo=read(snapshot.undo);h.#redo=read(snapshot.redo);
+    let last=-1;
+    for(const j of snapshot.journal){if(!j||!['commit','undo','redo'].includes(j.action)||typeof j.label!=='string'||!j.label.trim()||j.label.length>200||!Number.isSafeInteger(j.revision)||j.revision<=last||j.revision>project.revision)invalid();last=j.revision;}
+    if(last!==-1&&last!==project.revision)invalid();
+    h.#journal=copy(snapshot.journal);
+    // Validate each stack against the exact state where it will be replayed.
+    // A finite work budget avoids unbounded replay on large or hostile files.
+    let work=0;
+    for(const stack of [h.#undo,h.#redo]){
+      let state=h.#project;
+      for(let i=stack.length-1;i>=0;i--){
+        const records=state.entities.length+state.relations.length+state.events.length+state.sources.length+state.resources.length+state.sheets.reduce((n,s)=>n+1+s.layers.length+s.elements.length,0);
+        work+=(records+1)*(stack[i].ops.length+1);if(work>10_000_000)error('Saved history exceeds replay budget');
+        const result=apply(state,stack[i].ops);if(!result.inverse.length)invalid();state=result.project;
+      }
+    }
+    return h;
+  }
   get project(){return this.#project;}
   get canUndo(){return this.#undo.length>0;}
   get canRedo(){return this.#redo.length>0;}

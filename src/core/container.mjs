@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { open, rename, rm, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { validateProject } from './project.mjs';
+import { ProjectHistory } from './history.mjs';
 
 const MAGIC = Buffer.from('ATLAS2\r\n');
 const HEADER = 38; // magic(8), envelope version(1), encrypted flag(1), salt(16), nonce(12)
@@ -38,8 +39,9 @@ function checkJson(value, depth=0, ancestors=new Set()) {
   ancestors.delete(value);
 }
 function binaryIds(project) { return new Set(project.resources.filter(r=>r.storage==='binary').map(r=>r.id)); }
-function pack(project, blobs, limit) {
+function pack(project, blobs, limit, history) {
   checkJson(project); validateProject(project);
+  if (history!==undefined) { checkJson(history); ProjectHistory.restore(project,history); }
   if (!(blobs instanceof Map)) fail('Expected resource map');
   const ids=binaryIds(project), entries=[], chunks=[];
   let size=0;
@@ -50,7 +52,7 @@ function pack(project, blobs, limit) {
     entries.push({id,length:chunk.length,sha256:digest(chunk).toString('hex')}); chunks.push(chunk);
   }
   if (ids.size) fail('Missing binary resource');
-  const manifest=Buffer.from(JSON.stringify({project,entries}),'utf8');
+  const manifest=Buffer.from(JSON.stringify({project,entries,...(history===undefined?{}:{history})}),'utf8');
   budget(4+manifest.length+size+HEADER+32,limit);
   const n=Buffer.alloc(4); n.writeUInt32BE(manifest.length);
   return Buffer.concat([n,manifest,...chunks]);
@@ -62,7 +64,7 @@ function unpack(payload,limit) {
   if (length>payload.length-4) fail('Truncated manifest');
   const manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(payload.subarray(4,4+length)));
   checkJson(manifest);
-  const {project,entries}=manifest;
+  const {project,entries,history}=manifest;
   validateProject(project);
   if (!Array.isArray(entries)) fail('Invalid resource manifest');
   const ids=binaryIds(project), blobs=new Map();
@@ -74,11 +76,12 @@ function unpack(payload,limit) {
     blobs.set(e.id,Buffer.from(bytes));
   }
   if (ids.size || cursor!==payload.length) fail('Incomplete or trailing resource data');
-  return {project,blobs};
+  if (history!==undefined) ProjectHistory.restore(project,history);
+  return {project,blobs,...(history===undefined?{}:{history})};
 }
-export async function encodeProject(project,{blobs=new Map(),password,limit}={}) {
+export async function encodeProject(project,{blobs=new Map(),password,limit,history}={}) {
   limit=limitOf(limit);
-  const payload=pack(project,blobs,limit), header=Buffer.alloc(HEADER);
+  const payload=pack(project,blobs,limit,history), header=Buffer.alloc(HEADER);
   MAGIC.copy(header); header[8]=1; header[9]=password===undefined?0:1;
   if (!header[9]) return Buffer.concat([header,payload,digest(Buffer.concat([header,payload]))]);
   randomBytes(16).copy(header,10); randomBytes(12).copy(header,26);
