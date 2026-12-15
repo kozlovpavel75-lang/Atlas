@@ -3,7 +3,9 @@ name: ATLAS Windows Engineering
 on:
   push:
     branches: [atlas-1.0-foundation]
-    paths: ['.github/workflows/windows-engineering.yml']
+    paths:
+      - '.github/workflows/windows-engineering.yml'
+      - 'tests/studio-files.test.mjs'
   workflow_dispatch:
 
 permissions:

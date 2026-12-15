@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {StudioFiles} from '../desktop/studio-files.mjs';
@@ -26,7 +26,7 @@ test('recovery keeps protected content and history, preserves the original and r
   const {findRecovery,checkedRecoveryPath}=await import('../desktop/studio-files.mjs');
   const latest=await findRecovery(root),{readdir}=await import('node:fs/promises');
   assert.equal((await readdir(path.dirname(latest))).length,3);
-  assert.equal(await checkedRecoveryPath(root,latest),latest);
+  assert.equal(await checkedRecoveryPath(root,latest),await realpath(latest));
   await assert.rejects(checkedRecoveryPath(root,f),/Invalid recovery file/);
   assert.ok(!(await readFile(latest)).includes(Buffer.from('Recovery private text')));
   await assert.rejects(s.load(latest,'wrong',{recovery:true}),/Wrong password/);

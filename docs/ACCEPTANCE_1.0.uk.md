@@ -7,10 +7,10 @@
 | `npm run test:core` | 197/197, Node 24.24.0/Linux. |
 | `ATLAS_CHROMIUM=… python3 scripts/smoke-studio.py` | 18/18, Chromium/Linux, без зафіксованих web-запитів і необроблених помилок renderer. |
 | `npm run test:desktop` | 8/8, Electron 45.7.0/Linux. Діалоги файлів підставляють контрольні шляхи, Electron, файлова система й IPC працюють фактично. |
-| `node scripts/smoke-desktop.mjs` | Окремий сценарій legacy для сумісності. |
+| `node scripts/smoke-desktop.mjs` | Пройдено окремий сценарій legacy для сумісності. |
 | `npm audit` | Реєстр npm повернув 0 відомих проблем для перевіреного lockfile. |
 | Скан PDF | Poppler і Tesseract з мовою eng розпізнали рядок з одноаркушевого PDF, створеного як растрове зображення. |
-| Windows | Наявні Windows x64 EXE та інсталятор. Перевірка Windows CI обліковується окремо. Потрібні також окремі тести Windows 10/11, DPI й кількох моніторів. |
+| Windows | Наявні Windows x64 EXE та інсталятор. Перший Windows CI завершився на 196/197 через порівняння короткого і повного представлення того самого шляху в тесті відновлення. У тесті виправлено перевірку канонічного шляху. Окремо пройдено smoke ATLAS Studio з того самого app.asar на Linux. Потрібні також окремі тести Windows 10/11, DPI й кількох моніторів. |
 
 ## AT-01–AT-15
 

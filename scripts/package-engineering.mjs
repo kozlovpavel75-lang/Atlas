@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stageEngineering, GUIDE } from './stage-engineering.mjs';
+import { stageEngineering, PACKAGE_DOCS } from './stage-engineering.mjs';
 
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -62,7 +62,7 @@ try {
       win32metadata: { CompanyName: 'ATLAS', FileDescription: 'ATLAS Engineering', ProductName: 'ATLAS Engineering' },
     });
     await access(path.join(standard, 'ATLAS.exe'));
-    for (const file of [GUIDE, 'THIRD_PARTY_NOTICES.txt']) await cp(path.join(root, 'docs', file), path.join(standard, file));
+    for (const file of PACKAGE_DOCS) await cp(path.join(root, 'docs', file), path.join(standard, file));
     const toolkit = process.env.ATLAS_WINDOWS_TOOLS_DIR;
     if (toolkit) {
       await access(path.resolve(toolkit, 'LICENSES.txt'));
