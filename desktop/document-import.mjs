@@ -1,0 +1,44 @@
+import {inflateRawSync} from 'node:zlib';
+import {spawn} from 'node:child_process';
+import {open} from 'node:fs/promises';
+import path from 'node:path';
+const MAX=16*1024*1024, XML=4*1024*1024, TEXT=200000;
+const fail=m=>{throw Error(m);};
+const utf8=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
+const crcTable=Uint32Array.from({length:256},(_,i)=>{for(let n=0;n<8;n++)i=(i>>>1)^((i&1)?0xedb88320:0);return i;});
+function crc32(b){let c=0xffffffff;for(const x of b)c=(c>>>8)^crcTable[(c^x)&255];return (c^0xffffffff)>>>0;}
+// Read exactly word/document.xml from a bounded, single-disk, non-ZIP64 archive.
+export function docxText(bytes){
+  const b=Buffer.from(bytes);if(b.length>MAX||b.length<22)fail('Invalid DOCX size');let end=-1;
+  for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--)if(b.readUInt32LE(i)===0x06054b50&&i+22+b.readUInt16LE(i+20)===b.length){end=i;break;}
+  if(end<0||b.readUInt16LE(end+4)||b.readUInt16LE(end+6))fail('Unsupported ZIP archive');
+  const count=b.readUInt16LE(end+10),size=b.readUInt32LE(end+12),start=b.readUInt32LE(end+16);if(count!==b.readUInt16LE(end+8)||count>4096||start+size!==end)fail('Invalid ZIP directory');let i=start,xml;
+  for(let j=0;j<count;j++){
+    if(i+46>end||b.readUInt32LE(i)!==0x02014b50)fail('Invalid ZIP entry');const flags=b.readUInt16LE(i+8),method=b.readUInt16LE(i+10),crc=b.readUInt32LE(i+16),compressed=b.readUInt32LE(i+20),length=b.readUInt32LE(i+24),n=b.readUInt16LE(i+28),x=b.readUInt16LE(i+30),c=b.readUInt16LE(i+32),at=b.readUInt32LE(i+42),next=i+46+n+x+c;
+    if(next>end)fail('Invalid ZIP directory');const name=b.subarray(i+46,i+46+n).toString('utf8');i=next;
+    if(name!=='word/document.xml')continue;if(xml!==undefined||flags&1||![0,8].includes(method)||length>XML||at+30>start||b.readUInt32LE(at)!==0x04034b50)fail('Unsupported DOCX document entry');
+    const localName=b.readUInt16LE(at+26),localExtra=b.readUInt16LE(at+28),data=at+30+localName+localExtra;
+    if(data+compressed>start||b.readUInt16LE(at+8)!==method||b.subarray(at+30,at+30+localName).toString('utf8')!==name)fail('Invalid DOCX entry bounds');
+    const part=b.subarray(data,data+compressed),raw=method===0?part:inflateRawSync(part,{maxOutputLength:XML});if(raw.length!==length||crc32(raw)!==crc)fail('DOCX integrity check failed');xml=utf8(raw);
+  }
+  if(i!==end||xml===undefined)fail('Missing DOCX document');if(/<!DOCTYPE|<!ENTITY/i.test(xml))fail('Unsupported XML declarations');
+  const entity=s=>s.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,m=>{const known={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};if(known[m]!==undefined)return known[m];if(!m.startsWith('&#'))fail('Invalid XML entity');const x=m[2]==='x'?parseInt(m.slice(3,-1),16):Number(m.slice(2,-1));if(!Number.isInteger(x)||x<=0||x>0x10ffff||x>=0xd800&&x<=0xdfff)fail('Invalid XML character');return String.fromCodePoint(x);});
+  const parts=[];let paragraph=false,inText=false,deleted=0,total=0;const push=v=>{total+=v.length;if(total>TEXT)fail('Extracted text exceeds 200000 characters');parts.push(v);};
+  for(const match of xml.matchAll(/<!--[^]*?-->|<[^>]*>|[^<]+/g)){const v=match[0];if(v.startsWith('<')){if(/^<w:del(?:\s|>)/.test(v))deleted++;else if(v==='</w:del>')deleted=Math.max(0,deleted-1);if(deleted)continue;if(/^<w:p(?:\s|>)/.test(v)){paragraph=true;}else if(v==='</w:p>'){if(paragraph)push('\n');paragraph=false;inText=false;}else if(/^<w:t(?:\s|>)/.test(v)&&!v.endsWith('/>'))inText=paragraph;else if(v==='</w:t>')inText=false;else if(paragraph&&/^<w:(tab|br)(?:\s|\/)/.test(v))push(v.startsWith('<w:tab')?'\t':'\n');}else if(paragraph&&inText&&!deleted)push(entity(v));}
+  return parts.join('').trim();
+}
+export function toolPaths(platform,root){return platform==='win32'?{pdf:path.join(root,'tools','poppler','pdftotext.exe'),ocr:path.join(root,'tools','tesseract','tesseract.exe'),tessdata:path.join(root,'tools','tesseract','tessdata')}:{pdf:'/usr/bin/pdftotext',ocr:'/usr/bin/tesseract'};}
+// Fixed executable and arguments chosen by the caller in main, never renderer.
+export function runLocal(exe,args,input,{timeout=30000,maxBytes=800000}={}){return new Promise((resolve,reject)=>{
+  const child=spawn(exe,args,{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,OMP_THREAD_LIMIT:'2'}});let done=false,total=0;const chunks=[];
+  const finish=(err,value)=>{if(done)return;done=true;clearTimeout(timer);if(err){child.kill();reject(err);}else resolve(value);};const timer=setTimeout(()=>finish(Error('Local extraction timed out')),timeout);
+  child.on('error',e=>finish(Error(e.code==='ENOENT'?'Local extraction tool not installed':'Local extraction failed')));child.stdin.on('error',()=>{});child.stderr.resume();child.stdout.on('data',v=>{total+=v.length;if(total>maxBytes)finish(Error('Extracted output exceeds limit'));else if(!done)chunks.push(v);});child.on('close',code=>{if(code!==0)finish(Error('Local tool failed; check file and language packs'));else finish(null,Buffer.concat(chunks));});child.stdin.end(input);
+});}
+export async function extractDocument(bytes,extension,{tools=toolPaths(process.platform,process.cwd()),language='ukr+rus+eng',run=runLocal}={}){
+  if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX)fail('Document limit: 16 MiB');const b=Buffer.from(bytes),warnings=[];let text,method;
+  if(extension==='.docx'){text=docxText(b);method='DOCX body paragraphs';warnings.push('Only standard body paragraphs and table text; headers, footnotes, embedded images and formatting omitted.');}
+  else if(extension==='.pdf'){if(b.subarray(0,5).toString()!=='%PDF-')fail('Invalid PDF signature');text=utf8(await run(tools.pdf,['-f','1','-l','50','-layout','-enc','UTF-8','-','-'],b));method='PDF text layer';warnings.push('Only text layer, pages 1–50; scanned pages may be empty. No PDF OCR.');}
+  else if(['.png','.jpg','.jpeg'].includes(extension)){if(extension==='.png'?b.subarray(0,8).toString('hex')!=='89504e470d0a1a0a':b.subarray(0,3).toString('hex')!=='ffd8ff')fail('Invalid image signature');if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))fail('Invalid OCR language');const args=['stdin','stdout','-l',language,'--psm','6',...(tools.tessdata?['--tessdata-dir',tools.tessdata]:[])];text=utf8(await run(tools.ocr,args,b));method='Tesseract OCR';warnings.push('OCR may misread text; single text block mode. Check against the original. No shape or connector recognition.');}
+  else fail('Unsupported document format');text=text.replace(/\r\n?/g,'\n').replace(/\f/g,'\n').trim();if(text.length>TEXT)fail('Extracted text exceeds 200000 characters');if(!text)warnings.push('No text extracted');return {text,method,warnings};
+}
+export async function readDocument(filename,options){const f=await open(filename,'r');try{const stat=await f.stat();if(!stat.isFile()||stat.size>MAX)fail('Document limit: 16 MiB');const chunks=[];let n=0;for await(const chunk of f.createReadStream({autoClose:false})){n+=chunk.length;if(n>MAX)fail('Document limit: 16 MiB');chunks.push(chunk);}return {...await extractDocument(Buffer.concat(chunks),path.extname(filename).toLowerCase(),options),name:path.basename(filename)};}finally{await f.close();}}

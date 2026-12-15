@@ -12,7 +12,7 @@ const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson'])
 let window
 const nextStudio=process.argv.includes('--studio-next')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -100,6 +100,15 @@ ipcMain.handle('atlas:next:save',(event,request)=>nativeFileAction(event,async f
   const result=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'ATLAS',extensions:['atlas']}]})
   if(result.canceled||!result.filePath)return null
   return files.save(result.filePath,request)
+}))
+ipcMain.handle('atlas:next:document',(event,language)=>nativeFileAction(event,async ()=>{
+  if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))throw Error('Invalid OCR language')
+  const result=await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'DOCX / PDF / OCR',extensions:['docx','pdf','png','jpg','jpeg']}]})
+  if(result.canceled||!result.filePaths.length)return null
+  authorizeNext(event)
+  const {readDocument,toolPaths}=await import('./document-import.mjs')
+  const root=app.isPackaged?path.dirname(process.execPath):path.resolve(__dirname,'..')
+  return readDocument(result.filePaths[0],{language,tools:toolPaths(process.platform,root)})
 }))
 ipcMain.handle('atlas:next:clear',(event)=>nativeFileAction(event,files=>{files.clear();return true}))
 async function offerSave(data, name, allowed, verifyDestination) {
