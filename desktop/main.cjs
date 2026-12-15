@@ -12,7 +12,7 @@ const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson'])
 let window
 const nextStudio=process.argv.includes('--studio-next')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -47,6 +47,39 @@ function authorizeNext(event) {
   authorize(event)
   if(!nextStudio || new URL(event.senderFrame.url).pathname!=='/studio/index.html')throw Error('Invalid studio window')
 }
+let osmService,osmSession,osmDialogBusy=false
+function getOsmSession(){
+  if(osmSession)return osmSession
+  osmSession=session.fromPartition('persist:atlas-osm-cache',{cache:true})
+  osmSession.setPermissionRequestHandler((_wc,_perm,reply)=>reply(false))
+  osmSession.setPermissionCheckHandler(()=>false)
+  osmSession.webRequest.onBeforeRequest((details,reply)=>{
+    const allowed=/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(details.url)&&details.method==='GET'
+    reply({cancel:!allowed})
+  })
+  return osmSession
+}
+ipcMain.handle('atlas:osm:view',async(event,tile)=>{
+  authorizeNext(event)
+  if(osmDialogBusy)throw Error('OSM request already in progress')
+  osmDialogBusy=true
+  try{
+    const {validateTile}=await import('../src/core/osm.mjs')
+    validateTile(tile)
+    const answer=await dialog.showMessageBox(window,{type:'warning',buttons:['Скасувати','Показати OSM'],defaultId:0,cancelId:0,message:'Дозволити один запит карти OpenStreetMap?',detail:'OSM може отримати IP і координати ділянки у вигляді номера тайла. HTTP-кеш карти зберігається окремо на диску та не шифрується паролем проєкту. Не використовуйте для конфіденційних ділянок. Пакетного або офлайн-завантаження немає.'})
+    if(answer.response!==1)return null
+    authorizeNext(event)
+    const {OsmService}=await import('./osm-service.mjs')
+    osmService??=new OsmService((url,opts)=>getOsmSession().fetch(url,opts))
+    return osmService.view(tile,{consent:true})
+  }finally{osmDialogBusy=false}
+})
+ipcMain.handle('atlas:osm:clear-cache',async event=>{
+  authorizeNext(event)
+  if(osmDialogBusy)throw Error('OSM request already in progress')
+  osmDialogBusy=true
+  try{await getOsmSession().clearCache();return true}finally{osmDialogBusy=false}
+})
 async function nativeFileAction(event,action) {
   authorizeNext(event)
   if(fileDialogBusy)throw Error('File operation already in progress')

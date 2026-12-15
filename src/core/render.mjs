@@ -17,9 +17,9 @@ function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,
 function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
 function shape(g,k,a){if(k==='ellipse')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;if(k==='diamond')return `<polygon${attrs({points:`${g.x+g.w/2},${g.y} ${g.x+g.w},${g.y+g.h/2} ${g.x+g.w/2},${g.y+g.h} ${g.x},${g.y+g.h/2}`,...a})}/>`;if(k==='line')return `<line${attrs({x1:g.x,y1:g.y+g.h,x2:g.x+g.w,y2:g.y,...a})}/>`;return box(g,{rx:k==='round'?Math.min(20,g.h/2):0,...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});}
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
-export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport}={}){
+export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
-  if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport});
+  if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport,onlineRaster});
   const warnings=[],defs=[],parts=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
   const getLabel=e=>typeof e.labelOverride==='string'?e.labelOverride:e.fact?(facts.get(e.fact.kind+':'+e.fact.id)?.label??''):e.label??'';
