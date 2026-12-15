@@ -1,10 +1,12 @@
 import { useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { visibleLayers, type Edge, type Flow, type Node, type Project } from './model'
 import { resizeGeometry, type ResizeHandle } from './core/arrange.mjs'
+import { dragGeometry, selectRectangle, type Guide } from './core/drag.mjs'
 
 export type FlowTool = 'select' | 'connect' | Exclude<Node['kind'], 'image'>
 type XY = { x: number; y: number }
-type Drag = { id: string; start: XY; x: number; y: number; w: number; h: number; resize: ResizeHandle | false }
+type Drag = { pointerId:number; start:XY; nodes:Node[]; stationary:Node[]; resize:ResizeHandle | false }
+type Marquee = { pointerId:number; start:XY; end:XY; initial:string[]; additive:boolean }
 
 function textLines(label: string, width: number, limit = 8) {
   const size = Math.max(4, Math.floor(width / 8))
@@ -69,54 +71,73 @@ interface Props {
   sheet: Flow; assets: Project['assets']; svgRef: RefObject<SVGSVGElement | null>; zoom: number
   selected: string[]; select(ids: string[]): void; tool: FlowTool; pending: string | null
   place(kind: Node['kind'], point: XY): void; link(target: string): void
-  changeNode(id: string, geometry: Partial<Node>): void
+  changeNodes(patches: Map<string, Partial<Node>>): void
+  snapGrid: boolean; smartGuides: boolean
 }
 export default function FlowCanvas(props: Props) {
   const { sheet, svgRef, assets, zoom, select, selected, tool } = props
   const drag = useRef<Drag | null>(null)
-  const [preview, setPreview] = useState<{ id: string } & Partial<Node> | null>(null)
+  const marquee = useRef<Marquee | null>(null)
+  const [box, setBox] = useState<Marquee | null>(null)
+  const [preview, setPreview] = useState<Map<string, Partial<Node>>>(new Map())
+  const [guides, setGuides] = useState<Guide[]>([])
   const layers = visibleLayers(sheet)
   const layerMap = new Map(layers.map(l => [l.id, l]))
-  const nodes = sheet.nodes.map(n => n.id === preview?.id ? { ...n, ...preview } : n)
+  const visible = sheet.nodes.filter(n=>layerMap.has(n.layerId)&&n.opacity>0)
+  const canEdit = (n:Node) => !!layerMap.get(n.layerId)&&!layerMap.get(n.layerId)?.locked&&n.opacity>0
+  const nodes = sheet.nodes.map(n => preview.has(n.id) ? { ...n, ...preview.get(n.id)! } : n)
   const lookup = new Map(nodes.filter(n => layerMap.has(n.layerId)).map(n => [n.id, n]))
   function point(e: PointerEvent) {
     const matrix = svgRef.current?.getScreenCTM()
     return matrix ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse()) : { x: 0, y: 0 }
   }
-  function geometry(e: PointerEvent, pending: Drag) {
-    const p = point(e)
-    const x = Math.round(p.x - pending.start.x)
-    const y = Math.round(p.y - pending.start.y)
-    if(pending.resize){
-      const initial={x:pending.x,y:pending.y,w:pending.w,h:pending.h}
+  function geometry(e: PointerEvent, active: Drag): {patches:Map<string,Partial<Node>>;guides:Guide[]} {
+    const p=point(e),dx=Math.round(p.x-active.start.x),dy=Math.round(p.y-active.start.y)
+    const patches=new Map<string,Partial<Node>>()
+    if(active.resize){
+      const n=active.nodes[0],initial={x:n.x,y:n.y,w:n.w,h:n.h}
       try {
-        const g=resizeGeometry(initial,pending.resize,x,y,{aspect:e.shiftKey})
-        return Math.abs(g.x)<=100000&&Math.abs(g.y)<=100000&&g.w<=10000&&g.h<=10000?g:initial
-      }catch{return initial}
+        const g=resizeGeometry(initial,active.resize,dx,dy,{aspect:e.shiftKey})
+        patches.set(n.id,Math.abs(g.x)<=100000&&Math.abs(g.y)<=100000&&g.w<=10000&&g.h<=10000?g:initial)
+      }catch{patches.set(n.id,initial)}
+      return {patches,guides:[]}
     }
-    return { x: Math.max(-100000, Math.min(100000, pending.x + x)), y: Math.max(-100000, Math.min(100000, pending.y + y)) }
+    const result=dragGeometry(active.nodes,active.stationary,{x:dx,y:dy},{zoom,grid:props.snapGrid&&!e.altKey?22:0,guides:props.smartGuides&&!e.altKey})
+    for(const n of active.nodes)patches.set(n.id,{x:n.x+result.delta.x,y:n.y+result.delta.y})
+    return {patches,guides:result.guides}
   }
   function start(e: PointerEvent, node: Node, resize: ResizeHandle | false = false) {
-    if (e.button !== 0) return
+    if(e.button!==0||drag.current||marquee.current)return
     e.stopPropagation()
-    if (tool === 'connect') { props.link(node.id); return }
-    if (tool !== 'select') { props.place(tool, point(e)); return }
-    if (e.shiftKey && !resize) {
-      select(selected.includes(node.id) ? selected.filter(id => id !== node.id) : [...selected, node.id])
-      return
-    }
-    select([node.id])
-    if (layerMap.get(node.layerId)?.locked) return
-    drag.current = { id: node.id, start: point(e), x: node.x, y: node.y, w: node.w, h: node.h, resize }
+    if(tool==='connect'){props.link(node.id);return}
+    if(tool!=='select'){props.place(tool,point(e));return}
+    if(e.shiftKey&&!resize){select(selected.includes(node.id)?selected.filter(id=>id!==node.id):[...selected,node.id]);return}
+    const ids=resize||!selected.includes(node.id)?[node.id]:selected
+    select(ids)
+    if(!canEdit(node))return
+    const moving=visible.filter(n=>ids.includes(n.id)&&canEdit(n))
+    if(!moving.length)return
+    const set=new Set(moving.map(n=>n.id))
+    drag.current={pointerId:e.pointerId,start:point(e),nodes:moving,stationary:visible.filter(n=>!set.has(n.id)),resize}
     svgRef.current?.setPointerCapture(e.pointerId)
   }
-  function finish(e: PointerEvent, cancel = false) {
-    const active = drag.current
-    if (!active) return
-    drag.current = null
-    setPreview(null)
-    if (!cancel && Math.hypot(point(e).x - active.start.x, point(e).y - active.start.y) >= 2) {
-      props.changeNode(active.id, geometry(e, active))
+  function finish(e: PointerEvent, cancel=false) {
+    const m=marquee.current
+    if(m&&m.pointerId===e.pointerId){
+      marquee.current=null;setBox(null)
+      if(!cancel){
+        const p=point(e)
+        const hits=Math.hypot(p.x-m.start.x,p.y-m.start.y)>=2?selectRectangle(visible,m.start,p):[]
+        select(m.additive?[...new Set([...m.initial,...hits])]:hits)
+      }
+    }
+    const active=drag.current
+    if(!active||active.pointerId!==e.pointerId)return
+    drag.current=null;setPreview(new Map());setGuides([])
+    if(!cancel&&Math.hypot(point(e).x-active.start.x,point(e).y-active.start.y)>=2){
+      const {patches}=geometry(e,active)
+      for(const n of active.nodes){const patch=patches.get(n.id);if(patch&&Object.entries(patch).every(([k,v])=>n[k as keyof Node]===v))patches.delete(n.id)}
+      if(patches.size)props.changeNodes(patches)
     }
   }
   return <div className="paper-scroll"><div className="paper-wrap">
@@ -124,14 +145,19 @@ export default function FlowCanvas(props: Props) {
       xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${sheet.width} ${sheet.height}`}
       width={Math.round(sheet.width * zoom)} height={Math.round(sheet.height * zoom)}
       onPointerDown={e => {
-        if (e.button !== 0) return
-        if (tool === 'select' || tool === 'connect') select([])
-        else props.place(tool, point(e))
+        if(e.button!==0||drag.current||marquee.current)return
+        if(tool==='select'){
+          const p=point(e)
+          marquee.current={pointerId:e.pointerId,start:p,end:p,initial:[...selected],additive:e.shiftKey}
+          setBox(marquee.current);svgRef.current?.setPointerCapture(e.pointerId)
+        }else if(tool==='connect')select([])
+        else props.place(tool,point(e))
       }}
-      onPointerMove={e => {
-        if (drag.current) setPreview({ id: drag.current.id, ...geometry(e, drag.current) })
+      onPointerMove={e=>{
+        if(marquee.current?.pointerId===e.pointerId){marquee.current={...marquee.current,end:point(e)};setBox(marquee.current)}
+        else if(drag.current?.pointerId===e.pointerId){const result=geometry(e,drag.current);setPreview(result.patches);setGuides(result.guides)}
       }}
-      onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)}>
+      onPointerUp={e=>finish(e)} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
       <rect width={sheet.width} height={sheet.height} fill="#ffffff" />
       <g data-editor="true" pointerEvents="none">
         <defs><pattern id="paper-dot" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="#c7d4d7" /></pattern></defs>
@@ -173,6 +199,10 @@ export default function FlowCanvas(props: Props) {
           </g>}
         </g>)}
       </g>)}
+      <g data-editor="true" pointerEvents="none">
+        {guides.map(g=>g.axis==='x'?<line key="x" x1={g.position} x2={g.position} y1={0} y2={sheet.height} stroke="#c03288" strokeWidth={1/zoom} strokeDasharray={`${5/zoom} ${4/zoom}`}/>:<line key="y" y1={g.position} y2={g.position} x1={0} x2={sheet.width} stroke="#c03288" strokeWidth={1/zoom} strokeDasharray={`${5/zoom} ${4/zoom}`}/>)}
+        {box&&<rect x={Math.min(box.start.x,box.end.x)} y={Math.min(box.start.y,box.end.y)} width={Math.abs(box.end.x-box.start.x)} height={Math.abs(box.end.y-box.start.y)} fill="#158a7e" fillOpacity={.12} stroke="#158a7e" strokeWidth={1/zoom} strokeDasharray={box.end.x<box.start.x?'5 3':undefined}/>}
+      </g>
     </svg>
   </div></div>
 }

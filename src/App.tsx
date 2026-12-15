@@ -49,6 +49,8 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
   const [pending, setPending] = useState<string | null>(null)
   const [theme, setTheme] = useState(() => getPreference('atlas-theme') === 'light' ? 'light' : 'dark')
   const [zoom, setZoom] = useState(.7)
+  const [snapGrid, setSnapGrid] = useState(false)
+  const [smartGuides, setSmartGuides] = useState(true)
   const [menu, setMenu] = useState<'file'|'sheets'|null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [status, setStatus] = useState<Status | null>(null)
@@ -253,6 +255,14 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
     patchCurrent(s => s.type === 'flow' ? { ...s,nodes:s.nodes.map(n => editing(n) ? { ...n,...patch as Partial<Node> } : n),
       edges:s.edges.map(e => editing(e) ? { ...e,...patch as Partial<Edge> } : e) }
       : { ...s,features:s.features.map(f => editing(f) ? { ...f,...patch as Partial<GeoFeature> } : f) })
+  }
+  function patchNodes(patches: Map<string, Partial<Node>>) {
+    if(sheet.type!=='flow'||!patches.size)return
+    replaceSheet<Flow>(sheet.id,'flow',s=>{
+      const editable = new Set(s.layers.filter(l=>l.visible&&!l.locked&&l.opacity>0).map(l=>l.id))
+      if([...patches.keys()].some(id=>!s.nodes.some(n=>n.id===id&&editable.has(n.layerId))))return s
+      return {...s,nodes:s.nodes.map(n=>patches.has(n.id)?{...n,...patches.get(n.id)!}:n)}
+    })
   }
   function remove() {
     const locked = new Set(sheet.layers.filter(l => l.locked).map(l => l.id))
@@ -494,6 +504,8 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
               {icon}<span>{label}</span></button>)}
         </div>
         {isFlow && <div className="tool-group"><h2>{t('Розташування','Arrange')}</h2>
+          <label><input type="checkbox" checked={snapGrid} onChange={e=>setSnapGrid(e.target.checked)} /> {t('Прив’язка до сітки','Snap to grid')}</label>
+          <label><input type="checkbox" checked={smartGuides} onChange={e=>setSmartGuides(e.target.checked)} /> {t('Розумні напрямні','Smart guides')}</label>
           <select aria-label={t('Вирівнювання','Alignment')} value="" disabled={selected.length<2}
             onChange={e=>{if(e.target.value)align(e.target.value as ArrangeMode)}}>
             <option value="">{t('Вирівняти…','Align…')}</option>
@@ -550,7 +562,7 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
         </div>
         <div className="stage">
           {isFlow ? <FlowCanvas key={sheet.id} svgRef={svg} sheet={sheet} assets={project.assets} zoom={zoom}
-            selected={selected} select={setSelected} tool={flowTool} pending={pending} place={place} link={link} changeNode={patchItem} />
+            selected={selected} select={setSelected} tool={flowTool} pending={pending} place={place} link={link} changeNodes={patchNodes} snapGrid={snapGrid} smartGuides={smartGuides} />
             : <Suspense fallback={<div className="loading">{t('Завантаження карти…','Loading map…')}</div>}>
                 <GeoCanvas key={sheet.id} mapRef={map} sheet={sheet} assets={project.assets} tool={geoTool}
                   selected={selected} select={setSelected} add={addGeo} view={changeMapView} />
