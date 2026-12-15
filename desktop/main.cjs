@@ -12,7 +12,7 @@ const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson'])
 let window
 const nextStudio=process.argv.includes('--studio-next')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
