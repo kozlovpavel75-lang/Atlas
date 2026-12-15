@@ -1,0 +1,8 @@
+// Reproducible synthetic render benchmark, not a desktop acceptance test.
+import {performance} from 'node:perf_hooks';
+import {cpus,totalmem,platform,release} from 'node:os';
+import {createProject} from '../src/core/project.mjs';
+import {renderSheet} from '../src/core/render.mjs';
+const sizes=process.argv.slice(2).map(Number);if(!sizes.length)sizes.push(1000,5000,10000);if(sizes.some(n=>!Number.isInteger(n)||n<1||n>20000))throw Error('Specify 1–20000 nodes');
+console.log(JSON.stringify({node:process.version,platform:platform(),release:release(),cpu:cpus()[0]?.model,logicalCpu:cpus().length,ramGiB:Math.round(totalmem()/2**30),note:'One warmup then median of three synchronous SVG renders, no browser/DOM or disk I/O'}));
+for(const n of sizes){const p=createProject('Benchmark','FLOW'),s=p.sheets[0],layerId=s.layers[0].id;for(let i=0;i<n;i++){s.elements.push({id:'n'+i,kind:'shape',layerId,label:'Node '+i,geometry:{x:i%100*180,y:Math.floor(i/100)*100,w:120,h:64},resourceIds:[]});if(i)s.elements.push({id:'e'+i,kind:'connector',layerId,from:'n'+(i-1),to:'n'+i,resourceIds:[]});}const times=[];let result;for(let i=0;i<4;i++){const start=performance.now();result=renderSheet(p,s.id,{viewport:{x:0,y:0,w:1200,h:800}});if(i)times.push(performance.now()-start);}times.sort((a,b)=>a-b);console.log(JSON.stringify({nodes:n,edges:n-1,medianMs:Math.round(times[1]*10)/10,svgChars:result.svg.length,paintedShapes:(result.svg.match(/data-kind="shape"/g)||[]).length,routeFallbacks:result.warnings.filter(w=>w.startsWith('Route fallback')).length,rssMiB:Math.round(process.memoryUsage().rss/2**20)}));}
