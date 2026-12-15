@@ -1,3 +1,4 @@
+import {mountWizard} from './wizard-panel.mjs';
 import {mountTextParser} from './text-parser-panel.mjs';
 import {mountInfoFree} from './info-free-panel.mjs';
 import {mountFlowPlan} from './flow-plan-panel.mjs';
@@ -85,4 +86,5 @@ const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerI
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 mountTextParser({history:()=>history,openImported:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
+mountWizard({history:()=>history,sheet,selection:chosen,openSheet:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();},changed:()=>{dirty=true;draw();fit();}});
 new ResizeObserver(()=>{if(history)drawCanvas();}).observe(ui);demo();
