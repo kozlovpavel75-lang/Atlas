@@ -33,13 +33,13 @@ input[type=text]{width:100%}
 .hint{font-size:12px;line-height:1.45}
 </style></head><body>
 <header class="topbar">
-  <strong class="brand">ATLAS</strong>
+  <strong class="brand"><i aria-hidden="true"></i>ATLAS</strong>
   <details id="nativeOptions" class="top-menu" name="atlas-top-menu">
     <summary>Файл</summary>
     <div>
       <button id="new" class="full">Новий проєкт</button>
-      <button id="nativeOpen" class="full" hidden>Відкрити…</button>
-      <button id="nativeSaveAs" class="full" hidden>Зберегти як…</button>
+      <button id="nativeOpen" class="full" title="Ctrl+O" hidden>Відкрити…</button>
+      <button id="nativeSaveAs" class="full" title="Ctrl+Shift+S" hidden>Зберегти як…</button>
       <button id="demo" class="full">Демонстраційний проєкт</button>
       <div id="fileSecurity" hidden>
         <label for="filePassword">Пароль для відкриття або першого збереження</label>
@@ -49,12 +49,12 @@ input[type=text]{width:100%}
       </div>
     </div>
   </details>
-  <div class="title" id="title"></div>
+  <div class="document-title"><span id="documentState" role="img"></span><span class="title" id="title"></span></div>
   <select id="module" aria-label="Модуль" hidden></select>
   <div class="top-actions">
     <button id="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати">↶</button>
     <button id="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити">↷</button>
-    <button id="nativeSave" hidden>Зберегти</button>
+    <button id="nativeSave" title="Ctrl+S" hidden>Зберегти</button>
     <details id="outputMenu" class="top-menu" name="atlas-top-menu">
       <summary>Експорт</summary>
       <div><button id="export" class="full">Зберегти SVG</button><button id="exportMore" class="full">Формати й друк…</button></div>
@@ -79,9 +79,26 @@ input[type=text]{width:100%}
         </div>
       </details>
     </span>
+    <span id="geoPalette" hidden>
+      <button id="geoQuickPin" aria-pressed="false">Позначка</button>
+      <button id="geoQuickMap">Підкладка</button>
+    </span>
+    <button id="infoQuickChart" hidden>Діаграма</button>
     <button id="canvasMenuButton" aria-haspopup="menu" title="Дії з вибраним (Shift+F10)">Дії</button>
   </div>
+  <section id="emptyCanvas" class="empty-canvas" aria-labelledby="emptyCanvasTitle" hidden>
+    <div id="emptyCanvasIcon" aria-hidden="true"></div>
+    <h2 id="emptyCanvasTitle"></h2>
+    <p id="emptyCanvasHint"></p>
+    <button id="emptyCanvasAction" class="primary" type="button"></button>
+  </section>
   <input id="canvasLabel" type="text" maxlength="500" aria-label="Підпис на полотні" hidden>
   <button id="resizeShape" type="button" title="Перетягніть для зміни розміру" aria-label="Змінити розмір фігури" hidden></button>
-  <div class="canvas-actions"><button id="canvasPan" aria-pressed="false">Панорама</button><button id="fit">Вмістити</button></div>
-</div><aside class="panel right"><h2>Властивості · <span id="selection"></span></h2><input id="label" type="text" aria-label="Назва вибраного об’єкта"><div class="row"><button id="rename">Назва</button><button id="fitText">Під текст</button></div><div class="row"><button id="group">Групувати</button><button id="ungroup">Розгрупувати</button></div><div class="row"><button id="collapse">Згорнути / розгорнути</button><button id="delete">Видалити</button></div><h2>Розташування</h2><div class="row"><select id="alignMode" aria-label="Вирівнювання"><option value="left">Ліворуч</option><option value="center">Центр X</option><option value="right">Праворуч</option><option value="top">Зверху</option><option value="middle">Центр Y</option><option value="bottom">Знизу</option><option value="horizontal">Рівні X</option><option value="vertical">Рівні Y</option></select><button id="align">Застосувати</button></div><div class="row"><select id="orderMode" aria-label="Порядок"><option value="front">На передній</option><option value="forward">Вперед</option><option value="backward">Назад</option><option value="back">На задній</option></select><button id="order">Застосувати</button></div><h2>Стиль</h2><select id="preset" class="full" aria-label="Пресет стилю"></select><button id="style" class="full">Застосувати стиль</button><label class="field"><span>Заливка</span><input type="color" id="fill" value="#dbe8f0"></label><label class="field"><span>Прозорість</span><input type="range" id="opacity" min="0" max="1" step=".05" value="1"></label><button id="paint" class="full">Застосувати заливку</button><label class="field"><span>Колір ефекту</span><input type="color" id="effectColor" value="#38a9d1"></label><label class="field"><span>Градієнт</span><input id="gradient" type="checkbox"></label><label class="field"><span>Ореол</span><input id="halo" type="checkbox"></label><label class="field"><span>Тінь</span><input id="shadow" type="checkbox"></label><label class="field"><span>Контур</span><input id="strokeWidth" type="number" min="0" max="30" value="2"><select id="dash"><option value="solid">Суцільний</option><option value="dash">Штрих</option><option value="dot">Крапки</option></select></label><button id="effects" class="full">Застосувати ефекти</button><h2>Фон і легенда</h2><select id="backgroundTarget" class="full"><option value="screen">Екран</option><option value="export">Експорт</option></select><div class="field"><select id="backgroundKind"><option value="solid">Суцільний</option><option value="dots">Крапки</option><option value="lines">Сітка</option><option value="gradient">Градієнт</option></select><input id="backgroundColor" type="color" value="#f0f4f7"></div><button id="background" class="full">Застосувати фон</button><button id="legend" class="full">Автоматична легенда</button></aside></div><footer><span id="status" role="status">Готово</span><span id="warnings"></span><span id="rev"></span><span id="zoom"></span></footer><script type="module" src="./studio.mjs"></script></body></html>
+  <div class="canvas-actions" role="toolbar" aria-label="Вигляд полотна">
+    <button id="canvasPan" aria-pressed="false" title="Панорама">Панорама</button>
+    <button id="zoomOut" aria-label="Зменшити масштаб" title="Зменшити масштаб">−</button>
+    <span id="zoom" aria-label="Масштаб"></span>
+    <button id="zoomIn" aria-label="Збільшити масштаб" title="Збільшити масштаб">+</button>
+    <button id="fit" title="Вмістити схему">Вмістити</button>
+  </div>
+</div><aside class="panel right"><h2>Властивості · <span id="selection"></span></h2><input id="label" type="text" aria-label="Назва вибраного об’єкта"><div class="row"><button id="rename">Назва</button><button id="fitText">Під текст</button></div><div class="row"><button id="group">Групувати</button><button id="ungroup">Розгрупувати</button></div><div class="row"><button id="collapse">Згорнути / розгорнути</button><button id="delete">Видалити</button></div><h2>Розташування</h2><div class="row"><select id="alignMode" aria-label="Вирівнювання"><option value="left">Ліворуч</option><option value="center">Центр X</option><option value="right">Праворуч</option><option value="top">Зверху</option><option value="middle">Центр Y</option><option value="bottom">Знизу</option><option value="horizontal">Рівні X</option><option value="vertical">Рівні Y</option></select><button id="align">Застосувати</button></div><div class="row"><select id="orderMode" aria-label="Порядок"><option value="front">На передній</option><option value="forward">Вперед</option><option value="backward">Назад</option><option value="back">На задній</option></select><button id="order">Застосувати</button></div><h2>Стиль</h2><select id="preset" class="full" aria-label="Пресет стилю"></select><button id="style" class="full">Застосувати стиль</button><label class="field"><span>Заливка</span><input type="color" id="fill" value="#dbe8f0"></label><label class="field"><span>Прозорість</span><input type="range" id="opacity" min="0" max="1" step=".05" value="1"></label><button id="paint" class="full">Застосувати заливку</button><label class="field"><span>Колір ефекту</span><input type="color" id="effectColor" value="#38a9d1"></label><label class="field"><span>Градієнт</span><input id="gradient" type="checkbox"></label><label class="field"><span>Ореол</span><input id="halo" type="checkbox"></label><label class="field"><span>Тінь</span><input id="shadow" type="checkbox"></label><label class="field"><span>Контур</span><input id="strokeWidth" type="number" min="0" max="30" value="2"><select id="dash"><option value="solid">Суцільний</option><option value="dash">Штрих</option><option value="dot">Крапки</option></select></label><button id="effects" class="full">Застосувати ефекти</button><h2>Фон і легенда</h2><select id="backgroundTarget" class="full"><option value="screen">Екран</option><option value="export">Експорт</option></select><div class="field"><select id="backgroundKind"><option value="solid">Суцільний</option><option value="dots">Крапки</option><option value="lines">Сітка</option><option value="gradient">Градієнт</option></select><input id="backgroundColor" type="color" value="#f0f4f7"></div><button id="background" class="full">Застосувати фон</button><button id="legend" class="full">Автоматична легенда</button></aside></div><footer><span id="status" role="status">Готово</span><span id="warnings"></span><span id="rev"></span></footer><script type="module" src="./studio.mjs"></script></body></html>

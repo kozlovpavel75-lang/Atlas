@@ -112,10 +112,14 @@ def smoke(page):
     expect(q('#geo-map-state')).to_have_text('Оглядова карта · працює офлайн')
     expect(q('#canvas g[aria-label*="Natural Earth"]')).to_have_count(1)
     expect(q('[data-tool="rect"]')).not_to_be_visible()
+    click('#workspacePanels')
+    expect(q('#geo-map-state')).not_to_be_visible()
+    click('#geoQuickMap')
+    expect(q('#geo-overview')).to_be_focused()
     click('#geo-grid')
     expect(q('#canvas g[aria-label*="Natural Earth"]')).to_have_count(0)
     click('#geo-overview')
-    click('#geo-pin')
+    click('#geoQuickPin')
     q('#canvas').click(position={'x': 125, 'y': 125})
     canvas_count('geo', 2)
     click('#undo')
@@ -141,6 +145,7 @@ def smoke(page):
     check('TIME: unknown date event')
     click('#addSheet'); click('[data-pick-module="STRUCTURE"]')
     expect(q('.workspace')).to_have_class(re.compile(r'hide-left'))
+    expect(q('#emptyCanvasTitle')).to_have_text('Хто на чолі ієрархії?')
     expect(q('#ts-relate')).not_to_be_visible()
     expect(q('#if-choose')).not_to_be_visible()
     expect(q('.panel.right')).not_to_be_visible()
@@ -205,7 +210,8 @@ def smoke(page):
     reveal('#media-angle').fill('0,0;1,0;1,1'); click('#media-measure'); expect(q('#media-result')).to_contain_text('90.00')
     check('PLAN: calibration, dimension, angle')
     sheet('INFO')
-    click('#if-choose')
+    click('#workspacePanels')
+    click('#infoQuickChart')
     expect(q('.chart-picker button[data-chart-type]:visible')).to_have_count(6)
     previews = q('.chart-picker button[data-chart-type]:visible img').evaluate_all('(images)=>images.map(i=>i.src)')
     assert len(set(previews)) == 6
@@ -257,6 +263,27 @@ def smoke(page):
     expect(q('#geo-map-state')).to_be_visible()
     expect(q('.panel.right')).not_to_be_visible()
     check('workspace: card picker opens a usable map directly')
+    # Small camera changes keep the same hit targets. A sheet restores its last zoom.
+    click('#addSheet'); click('[data-pick-module="FLOW"]')
+    flow=q('#tabs button.active').inner_text()
+    click('#emptyCanvasAction')
+    expect(q('#emptyCanvas')).not_to_be_visible()
+    q('#canvas').click(position={'x':145,'y':135})
+    q('#canvasLabel').fill('Контроль масштабу'); q('#canvasLabel').press('Enter')
+    assert q('#canvas').evaluate('''async canvas => {
+      const svg=canvas.firstElementChild, prior=svg.getAttribute('viewBox');
+      const r=canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new WheelEvent('wheel',{clientX:r.x+r.width/2,clientY:r.y+r.height/2,deltaY:-32,cancelable:true}));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      return svg===canvas.firstElementChild && svg.getAttribute('viewBox')!==prior;
+    }''')
+    before=q('#zoom').inner_text()
+    click('#zoomIn')
+    expect(q('#zoom')).not_to_have_text(before)
+    zoom=q('#zoom').inner_text()
+    q('#tabs button').first.click(); q('#tabs button').get_by_text(flow,exact=True).click()
+    expect(q('#zoom')).to_have_text(zoom)
+    check('workspace: first block, fast camera updates and per-sheet zoom')
     return done
 
 

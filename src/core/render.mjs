@@ -49,6 +49,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   let seq=0;const next=()=>`aatlas-${++seq}`;const editor=target==='screen';
   const selectedIds=new Set(selection);
   const compact=e=>editor&&Number.isFinite(pixelsPerUnit)&&!selectedIds.has(e.id)&&(e.geometry.w*pixelsPerUnit<24||e.geometry.h*pixelsPerUnit<12)&&!e.appearance?.halo&&!e.appearance?.shadow;
+  const tiny=g=>Math.max(g.w,g.h)*pixelsPerUnit<12;
   // A plain shape's label is clipped to its outline. Never cull filtered shapes,
   // selected shapes, or export paint. Allow stroke joins and a generous margin.
   const inView=e=>{if(!editor||!viewport||e.appearance?.halo||e.appearance?.shadow||selectedIds.has(e.id))return true;const b=e.geometry,pad=64;return b.x+b.w+pad>=g.x&&b.x-pad<=g.x+g.w&&b.y+b.h+pad>=g.y&&b.y-pad<=g.y+g.h;};
@@ -65,7 +66,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       // Straight fallback cannot leave the bounding rectangle of its endpoints.
       if(cull&&!obstacleEntries&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
       const start=perimeter(a,groups.has(aId)?'rect':kind(items.get(aId)),center(b)),end=perimeter(b,groups.has(bId)?'rect':kind(items.get(bId)),center(a));const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);const routed=obs&&obs.length<=200?routeForEditor(start,end,obs):{ok:false};const points=routed.ok?routed.points:[start,end];if(cull&&disjoint(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y))))continue;if(!routed.ok)warnings.push('Route fallback: '+e.id);const d=points.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' '),tip=points.at(-2)??start,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI;const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null;const stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e');
-      if(cull&&pixelsPerUnit<.22){
+      if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!getLabel(e))){
         layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':2.2})}/>`);
         continue;
       }const mid=points[Math.floor((points.length-1)/2)],after=points[Math.min(points.length-1,Math.floor((points.length-1)/2)+1)];layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false||relation?.direction==='undirected'?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${getLabel(e)?label((mid.x+after.x)/2,(mid.y+after.y)/2-8,getLabel(e).slice(0,120),{'text-anchor':'middle',fill:'#233b51'}):''}</g>`);}
@@ -82,5 +83,6 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   }
   if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:248,h:40+rows.length*22},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const y=lp.y+43+i*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');return box({x:lp.x+12,y:y-11,w:12,h:12},{rx:2,fill:c})+label(lp.x+32,y,(r.dimension?r.dimension+': ':'')+r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
-  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill})}${parts.join('')}</svg>`,bounds:g,warnings};
+  const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }

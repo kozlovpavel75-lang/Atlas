@@ -25,3 +25,17 @@ test('low-zoom canvas keeps selectable objects without painting text; export kee
   assert.match(full.svg,/Node 5/);
   assert.doesNotMatch(full.svg,/data-element/);
 });
+
+test('tiny unlabeled connections stay selectable on screen and keep their arrow on export',()=>{
+  const {p,s}=graph(3),viewport={x:0,y:0,w:600,h:150};
+  for(const node of s.elements.filter(e=>e.kind==='shape'))Object.assign(node.geometry,{w:8,h:6});
+  s.elements.find(e=>e.id==='e2').label='Reviewed';
+  const screen=renderSheet(p,s.id,{viewport,pixelsPerUnit:1}).svg;
+  assert.match(screen,/<path data-element="e1" data-kind="connector"/);
+  assert.match(screen,/<g data-element="e2" data-kind="connector"/);
+  assert.match(screen,/Reviewed/);
+  assert.match(renderSheet(p,s.id,{viewport,pixelsPerUnit:1,selection:['e1']}).svg,/<g data-element="e1"/);
+  const svg=renderSheet(p,s.id,{target:'export',viewport,pixelsPerUnit:1}).svg;
+  assert.equal((svg.match(/M 0 0 L -10 -4 L -10 4 Z/g)??[]).length,2);
+  assert.doesNotMatch(svg,/data-editor-paper/);
+});

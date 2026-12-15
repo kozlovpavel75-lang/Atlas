@@ -8,56 +8,125 @@ const descriptions={
   INFO:['Інфографіка','Порівняйте числа за допомогою діаграм.'],
   FREE:['Вільне полотно','Поєднайте фігури, текст і зображення.'],
 };
+const glyphs={
+  LINK:'M8 7l8-2M8 8l8 9M18 7v8 M8 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 4a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  GEO:'M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0z M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  TIME:'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0z M12 7v5l3 2',
+  STRUCTURE:'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4',
+  FLOW:'M3 3h8v6H3z M13 16l4-4 4 4-4 4z M7 9v7h6',
+  PLAN:'M3 3h18v18H3z M3 12h8v9 M16 3v9h5',
+  INFO:'M4 20h17 M6 16v-5h3v5 M11 16V5h3v11 M16 16V8h3v8',
+  FREE:'M4 19l2-6 10-10 5 5-10 10-7 1z M13 6l5 5 M6 13l5 5',
+  select:'M5 3l14 11-7 1-4 6z', rect:'M4 5h16v14H4z', text:'M4 6h16M12 6v13M8 19h8',
+  connect:'M4 17L19 6M13 6h6v6', shapes:'M3 5h8v8H3z M13 15l4-4 4 4-4 4z',
+  actions:'M5 12h.01M12 12h.01M19 12h.01', map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
+  save:'M4 4h13l3 3v13H4z M8 4v5h7V4 M8 20v-6h8v6',
+  search:'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M14.5 14.5L21 21',
+  fit:'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5',
+};
+const moduleColors={LINK:'jade',GEO:'mint',TIME:'amber',STRUCTURE:'blue',FLOW:'lime',PLAN:'cyan',INFO:'violet',FREE:'rose'};
+const emptyStart={
+  LINK:['Почніть із першої сутності','Додайте блок, а потім з’єднайте його з іншими.', 'Додати блок','rect'],
+  TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','ts-label'],
+  STRUCTURE:['Хто на чолі ієрархії?','Додайте верхній блок. Підлеглі блоки можна додати через правий клік.', 'Додати блок','rect'],
+  FLOW:['З чого починається процес?','Поставте перший блок і введіть його назву.', 'Додати блок','rect'],
+  PLAN:['Почніть план','Намалюйте об’єкт або задайте відомий розмір для масштабу.', 'Додати блок','rect'],
+  INFO:['Покажіть дані наочно','Виберіть діаграму за зразком і введіть свої дані.', 'Обрати діаграму','infoQuickChart'],
+  FREE:['Почніть із фігури або тексту','Розміщуйте об’єкти на полотні та змінюйте їхні розміри мишею.', 'Додати блок','rect'],
+};
+function icon(name){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.classList.add('atlas-icon');svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+  const path=document.createElementNS(ns,'path');path.setAttribute('d',glyphs[name]);svg.append(path);
+  return svg;
+}
 const css=`
-body{--chrome:#101c29;--panel:#142333;--control:#1b2c3e;--border:#344a60;--fg:#e8f0f6;--muted:#a8bac9;--accent:#6ed4d2;background:var(--chrome);color:var(--fg);color-scheme:dark}
-body[data-ui-theme=graphite]{--chrome:#202329;--panel:#292d33;--control:#343940;--border:#626974;--fg:#e3ebf2;--muted:#bec5ce;--accent:#bde0ef}
-body[data-ui-theme=light]{--chrome:#e5ebf2;--panel:#f5f7fa;--control:#fff;--border:#a7b5c4;--fg:#172e42;--muted:#42586b;--accent:#126d82;color-scheme:light}
-body[data-ui-theme=contrast]{--chrome:#000;--panel:#080808;--control:#171717;--border:#d2d2d2;--fg:#fff;--muted:#fff;--accent:#ffdc58}
+body{--chrome:#111715;--base:#191f1c;--panel:#1b221e;--control:#232c26;--border:#3a463d;--fg:#e9f1ea;--muted:#a9bbad;--accent:#cee995;--on-accent:#1f2c12;--paper:#f0f3ed;--dot:#b5c3b3;--shadow:0 12px 32px #07150d50;background:var(--chrome);color:var(--fg);color-scheme:dark;font-family:"Segoe UI",system-ui,sans-serif}
+body[data-ui-theme=graphite]{--chrome:#171a1f;--base:#1e242c;--panel:#242b33;--control:#303943;--border:#515e6a;--fg:#e3ebf2;--muted:#bec5ce;--accent:#bde0ef;--on-accent:#19323e;--paper:#edf1f4;--dot:#bdc9d2}
+body[data-ui-theme=light]{--chrome:#f5f7f3;--base:#eaf0e8;--panel:#f8faf6;--control:#fff;--border:#a8baab;--fg:#1a3023;--muted:#4b6152;--accent:#366b3e;--on-accent:#fff;--paper:#f6f8f2;--dot:#bacabd;color-scheme:light}
+body[data-ui-theme=contrast]{--chrome:#000;--base:#080808;--panel:#080808;--control:#171717;--border:#d2d2d2;--fg:#fff;--muted:#fff;--accent:#ffdc58;--on-accent:#121212;--paper:#fff;--dot:#7d7d7d}
+.atlas-icon{width:17px;height:17px;flex:none;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.atlas-icon+span{min-width:0}
 .topbar,.sheetbar,footer{background:var(--chrome);color:var(--fg);border-color:var(--border)}
-header.topbar{height:auto;min-height:51px;flex:0 0 auto;padding:6px 14px;gap:12px}
-strong.brand{font-size:17px;letter-spacing:.13em;color:var(--fg)}
-.title{font-size:13px;font-weight:500;min-width:0;color:var(--muted);flex:1}
-.top-actions,.sheetbar,.workspace-actions,.canvas-actions{display:flex;align-items:center;gap:6px}
-.sheetbar{min-height:42px;padding:3px 9px;flex-shrink:0;border-bottom:1px solid var(--border)}
-#tabs{padding:3px;flex:1;min-width:0;background:none}
-#tabs button{padding:5px 10px}
+header.topbar{height:auto;min-height:54px;flex:0 0 auto;padding:7px 16px;gap:14px}
+strong.brand{display:flex;align-items:center;gap:10px;font-size:16px;letter-spacing:.18em;color:var(--fg)}
+.brand i{width:23px;height:23px;display:inline-block;position:relative;background:var(--accent);border-radius:5px}
+.brand i::before,.brand i::after{content:"";position:absolute;inset:5px 6px;border:1.5px solid var(--on-accent);transform:rotate(45deg);border-radius:1px}
+.brand i::after{inset:9px 10px;background:var(--on-accent)}
+.document-title{display:flex;align-items:center;gap:7px;min-width:0;flex:1;padding-left:13px;border-left:1px solid var(--border)}
+.title{font-size:13px;font-weight:600;min-width:0;color:var(--muted)}
+#documentState[data-dirty=true]{width:7px;height:7px;flex:none;background:var(--accent);border-radius:50%}
+#documentState[data-dirty=false]{display:none}
+.top-actions,.sheetbar,.workspace-actions,.canvas-actions{display:flex;align-items:center;gap:5px}
+.sheetbar{min-height:45px;padding:4px 11px;flex-shrink:0;border-bottom:1px solid var(--border);background:var(--base);gap:10px}
+#tabs{padding:3px;flex:1;min-width:0;background:none;scrollbar-width:thin}
+#tabs button{padding:6px 10px;display:flex;flex:0 0 auto;align-items:center;gap:7px;max-width:210px;border-color:transparent;background:transparent;color:var(--muted)}
+#tabs button span{overflow:hidden;text-overflow:ellipsis}
+#tabs button.active{border-color:var(--border);background:var(--panel);color:var(--fg);box-shadow:inset 0 -2px var(--accent)}
+#tabs button:hover:not(.active){border-color:var(--border);color:var(--fg)}
+#tabs .atlas-icon,.module-choice .atlas-icon{color:var(--module-ink,var(--accent))}
+[data-tone=jade]{--module-ink:#a2e3bf}[data-tone=mint]{--module-ink:#8fdec0}[data-tone=amber]{--module-ink:#edc783}[data-tone=blue]{--module-ink:#a6c5ed}[data-tone=lime]{--module-ink:#cedf91}[data-tone=cyan]{--module-ink:#9bdbe7}[data-tone=violet]{--module-ink:#d0b1eb}[data-tone=rose]{--module-ink:#e7adb7}
+body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{--module-ink:var(--accent)}
+#addSheet{white-space:nowrap}
 .top-menu,.view-settings{position:relative}
-.top-menu>summary,.view-settings>summary{cursor:pointer;white-space:nowrap;padding:6px 8px;border-radius:5px}
-.top-menu[open]>div,.view-settings[open]>.view-options{position:absolute;top:calc(100% + 5px);left:0;min-width:215px;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:7px;z-index:20;box-shadow:0 8px 24px #0005}
+.top-menu>summary,.view-settings>summary{cursor:pointer;white-space:nowrap;padding:6px 8px;border-radius:6px;list-style:none}
+.top-menu>summary::after,.view-settings>summary::after,#shapePicker>summary::after{content:"";display:inline-block;width:5px;height:5px;margin:0 1px 3px 7px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.top-menu>summary:hover,.view-settings>summary:hover{background:var(--control)}
+.top-menu[open]>div,.view-settings[open]>.view-options{position:absolute;top:calc(100% + 6px);left:0;min-width:215px;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:10px;z-index:20;box-shadow:var(--shadow)}
 #outputMenu[open]>div,.view-settings[open]>.view-options{left:auto;right:0}
 #nativeOptions>div{min-width:235px}
 #fileSecurity{border-top:1px solid var(--border);margin-top:5px;padding:9px 4px 3px;color:var(--muted);font-size:12px}
 #filePassword{width:100%}
-#nativeSave,.canvas-actions #fit{background:#146a73;color:#fff;border-color:#419cac}
+#nativeSave,button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:650}
+#nativeSave:hover,button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent),var(--chrome) 13%);color:var(--on-accent)}
 .workspace{position:relative;grid-template-columns:var(--left-width,248px) minmax(0,1fr);isolation:isolate}
 .workspace.hide-left{grid-template-columns:0 minmax(0,1fr)}
 .hide-left>.panel:not(.right){visibility:hidden;padding:0;border:0;overflow:hidden}
 .stage{position:relative;display:flex;min-width:0;min-height:0}
-#canvas{width:100%;height:100%}
-.canvas-toolbar{position:absolute;top:12px;left:12px;z-index:3;display:flex;align-items:center;gap:5px;max-width:calc(100% - 24px);padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--chrome);box-shadow:0 3px 9px #0b1a2940}
-.canvas-toolbar span{display:flex;gap:4px;align-items:center}
-.canvas-toolbar button,.canvas-toolbar summary{padding:5px 8px;white-space:nowrap}
-.canvas-toolbar button[aria-pressed=true],.canvas-toolbar details[data-active=true] summary{color:var(--accent)}
+#canvas{width:100%;height:100%;background-color:var(--paper);background-image:radial-gradient(var(--dot) .8px,transparent 1px);background-size:16px 16px}
+#canvas [data-editor-paper]{fill:none}
+.canvas-toolbar,.canvas-actions{position:absolute;z-index:3;display:flex;align-items:center;gap:3px;max-width:calc(100% - 24px);padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--chrome);box-shadow:0 3px 14px #132a1a33}
+.canvas-toolbar{top:12px;left:12px}
+.canvas-toolbar>span{display:flex;gap:3px;align-items:center}
+.canvas-toolbar button,.canvas-toolbar summary,.canvas-actions button,.top-actions button,.workspace-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;white-space:nowrap}
+.canvas-toolbar button,.canvas-toolbar summary,.canvas-actions button{padding:4px 8px;border-color:transparent;background:transparent;color:var(--fg)}
+.canvas-toolbar button[aria-pressed=true],.canvas-toolbar details[data-active=true] summary,.canvas-actions button[aria-pressed=true]{color:var(--accent);background:var(--control);border-color:var(--border)}
+.canvas-toolbar button:hover,.canvas-actions button:hover,.canvas-toolbar summary:hover{background:var(--control)}
 .canvas-toolbar details{position:relative}
-.canvas-toolbar summary{cursor:pointer}
-.canvas-toolbar details div{position:absolute;top:100%;right:0;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:4px;min-width:110px}
-.canvas-toolbar details button{width:100%;text-align:left;margin:2px 0}
-#canvasMenu{position:fixed;z-index:60;min-width:184px;max-width:260px;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 25px #04132388}
-#canvasMenu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:6px 9px}
+.canvas-toolbar summary{cursor:pointer;list-style:none;border-radius:5px}
+.canvas-toolbar details div{position:absolute;top:calc(100% + 7px);right:0;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:4px;min-width:122px;box-shadow:var(--shadow)}
+.canvas-toolbar details button{width:100%;justify-content:start;margin:1px 0}
+#canvasMenuButton{border-left:1px solid var(--border);border-top-left-radius:0;border-bottom-left-radius:0}
+#geoQuickMap,#infoQuickChart{color:var(--accent)}
+#canvasMenu{position:fixed;z-index:60;min-width:194px;max-width:260px;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+#canvasMenu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:7px 10px}
 #canvasMenu button:hover:not(:disabled),#canvasMenu button:focus-visible{background:var(--control);border-color:var(--accent);outline:none}
 #canvasMenu [role=separator]{border-top:1px solid var(--border);margin:4px}
-#canvasLabel{position:absolute;z-index:5;width:min(240px,calc(100% - 16px));color:#152b34;background:#fff;border:2px solid #248f9f;box-shadow:0 3px 9px #09393d44}
-#resizeShape{position:absolute;z-index:2;width:12px;height:12px;padding:0;background:#fff;border:2px solid #0d8490;border-radius:2px;cursor:nwse-resize;touch-action:none}
+#canvasLabel{position:absolute;z-index:5;width:min(240px,calc(100% - 16px));color:#152b34;background:#fff;border:2px solid #33724d;box-shadow:0 3px 9px #093d2344}
+#resizeShape{position:absolute;z-index:2;width:12px;height:12px;padding:0;background:#fff;border:2px solid #33724d;border-radius:2px;cursor:nwse-resize;touch-action:none}
 #canvas[data-placing=true]{cursor:crosshair}
-.canvas-actions{position:absolute;bottom:14px;right:14px}
-.workspace.inspector-open .canvas-actions{right:calc(var(--right-width,266px) + 14px)}
-.panel{background:var(--panel);border-color:var(--border);padding:12px;min-width:0}
+#canvas.space-pan,#canvas.panning{cursor:grab}
+#canvas.space-pan [data-element],#canvas.panning [data-element]{cursor:inherit}
+.canvas-actions{bottom:13px;right:13px}
+#zoom{min-width:58px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+#zoomOut,#zoomIn{font-size:17px;min-width:29px;padding-inline:5px}
+#fit{border-left:1px solid var(--border)}
+.empty-canvas{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);z-index:2;width:min(360px,calc(100% - 36px));padding:20px;text-align:center;pointer-events:none;background:color-mix(in srgb,var(--paper),transparent 9%);color:#20382b;border:1px solid var(--dot);border-radius:16px;box-shadow:0 5px 22px #12281b12}
+.stage:not([data-active-tool=select]) .empty-canvas{display:none}
+.empty-canvas h2{margin:8px 0 4px;font-size:19px;letter-spacing:-.02em}
+.empty-canvas p{margin:0 auto 13px;max-width:30ch;color:#425d4e}
+.empty-canvas button{pointer-events:auto}
+#emptyCanvasIcon .atlas-icon{width:30px;height:30px;color:#427658}
+.panel{background:var(--panel);border-color:var(--border);padding:12px;min-width:0;scrollbar-width:thin}
 .panel.right{position:absolute;inset:0 0 0 auto;width:min(var(--right-width,266px),40vw);z-index:4;box-shadow:-6px 0 18px #07121f35}
+.workspace.inspector-open .canvas-actions{right:calc(min(var(--right-width,266px),40vw) + 13px)}
 .panel h2,.panel .hint,.field>span,small{color:var(--muted)}
 .panel h2{font-size:11px;letter-spacing:.065em}
-button,select,input,textarea{background:var(--control);color:var(--fg);border:1px solid var(--border);border-radius:5px;font:inherit}
+button,select,input,textarea{background:var(--control);color:var(--fg);border:1px solid var(--border);border-radius:6px;font:inherit}
 textarea{padding:6px}
 button:hover:not(:disabled),button.active,button[aria-pressed=true]{border-color:var(--accent);background:var(--panel)}
+#fit:hover,#canvasMenuButton:hover{border-left-color:var(--border)}
 button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .workspace-actions button,.view-settings>summary{padding:5px 7px}
 .view-options button{width:100%;margin:2px 0;text-align:left}
@@ -70,7 +139,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 .atlas-section summary,.atlas-inspector summary,#layerTools>summary,#entityTools>summary,#snapOptions>summary{font-weight:600;cursor:pointer;color:var(--fg);padding:3px}
 .atlas-section pre{max-height:210px;overflow:auto;margin:5px 0}
 .atlas-section .hint{font-size:12px}
-.atlas-search,.module-picker,.chart-picker{width:min(690px,94vw);max-height:88vh;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:12px;padding:20px}
+.atlas-search,.module-picker,.chart-picker{width:min(690px,94vw);max-height:88vh;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:15px;padding:22px;box-shadow:var(--shadow)}
 .atlas-search::backdrop,.module-picker::backdrop,.chart-picker::backdrop{background:#08121dba}
 .atlas-search input{width:100%;margin:8px 0}
 .atlas-search-results{max-height:50vh;overflow:auto}
@@ -80,9 +149,11 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 .module-grid,.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .chart-picker{width:min(815px,94vw)}.chart-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .module-choice,.chart-choice{text-align:left;white-space:normal;padding:13px;display:grid;gap:5px}
+.module-choice{grid-template-columns:38px minmax(0,1fr);align-content:center;column-gap:11px;min-height:76px}
+.module-choice .atlas-icon{grid-row:span 2;width:37px;height:37px;padding:8px;border-radius:9px;background:var(--panel);border:1px solid var(--border);align-self:center}
 .module-choice strong,.chart-choice strong{font-size:14px;color:var(--fg)}
 .module-choice span,.chart-choice span{font-size:12px;color:var(--muted);line-height:1.35}
-.chart-choice img{width:100%;aspect-ratio:3/1.35;object-fit:contain;background:#f8fafc;border-radius:4px}
+.chart-choice img{width:100%;aspect-ratio:3/1.55;object-fit:contain;background:#f3f6f0;border:1px solid #c9d7c8;border-radius:6px}
 .chart-picker nav{display:flex;flex-wrap:wrap;gap:5px;margin-top:13px}
 .chart-source{display:grid;gap:5px}
 .chart-summary{display:grid;gap:3px;margin:4px 0 8px}
@@ -94,7 +165,9 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 #canvas.geo-pin{cursor:crosshair}
 #canvas.panning{cursor:grab}
 [hidden]{display:none!important}
-@media(max-width:1000px){.workspace{--left-width:220px!important}.topbar .title{max-width:200px}.workspace-actions button{padding:4px 6px}}
+@media(max-width:1000px){.workspace{--left-width:220px!important}.workspace-actions button{padding:4px 6px}.canvas-toolbar .atlas-icon{width:14px;height:14px}}
+@media(max-height:650px){.empty-canvas{padding:12px 16px}.empty-canvas h2{font-size:16px}.empty-canvas p{margin-bottom:8px}}
+@media(max-width:900px){.workspace:not(.hide-left) .canvas-toolbar button,.workspace:not(.hide-left) .canvas-toolbar summary{padding-inline:6px}.workspace:not(.hide-left) .canvas-toolbar .atlas-icon{display:none}}
 @media(max-width:730px){.module-grid,.chart-grid{grid-template-columns:1fr 1fr}.workspace{--left-width:186px!important}.workspace-actions #workspaceSearch{display:none}}
 `;
 export function mountWorkspace(api){
@@ -104,6 +177,42 @@ export function mountWorkspace(api){
   const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const button=(text,action)=>{const b=el('button',text);b.type='button';b.onclick=action;return b;};
   const style=el('style');style.textContent=css;document.head.append(style);canvas.tabIndex=0;
+  const stage=canvas.parentElement;
+  for(const [selector,name] of [
+    ['[data-tool=select]','select'],['[data-tool=rect]','rect'],['[data-tool=text]','text'],
+    ['[data-tool=connect]','connect'],['#shapePicker summary','shapes'],['#canvasMenuButton','actions'],
+    ['#geoQuickPin','GEO'],['#geoQuickMap','map'],['#infoQuickChart','INFO'],['#nativeSave','save'],['#fit','fit'],
+  ])stage.ownerDocument.querySelector(selector).prepend(icon(name));
+  const empty=document.getElementById('emptyCanvas');
+  const emptyIcon=document.getElementById('emptyCanvasIcon');
+  const emptyTitle=document.getElementById('emptyCanvasTitle');
+  const emptyHint=document.getElementById('emptyCanvasHint');
+  const emptyAction=document.getElementById('emptyCanvasAction');
+  const tabsBar=document.getElementById('tabs');
+  const sheetButtons=new Map();
+  let visibleTabId;
+  function syncTabs(sheets,activeId,activate){
+    const activeIds=new Set(sheets.map(s=>s.id));
+    for(const [id,tab] of sheetButtons){
+      if(!activeIds.has(id)){tab.remove();sheetButtons.delete(id);}
+    }
+    sheets.forEach((s,index)=>{
+      let tab=sheetButtons.get(s.id);
+      if(!tab){
+        tab=button('');tab.append(icon(s.module),el('span'));sheetButtons.set(s.id,tab);
+      }
+      if(tabsBar.children[index]!==tab)tabsBar.insertBefore(tab,tabsBar.children[index]??null);
+      tab.onclick=()=>activate(s);
+      tab.dataset.module=s.module;tab.dataset.tone=moduleColors[s.module];
+      tab.lastElementChild.textContent=s.name;tab.title=descriptions[s.module][0]+' · '+s.name;
+      tab.classList.toggle('active',s.id===activeId);
+      if(s.id===activeId)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
+    });
+    if(visibleTabId!==activeId){
+      visibleTabId=activeId;
+      sheetButtons.get(activeId)?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }
   const categories=[['draw','Малювання'],['create','Створення'],['data','Дані модуля'],['review','Перевірка'],['output','Експорт / показ']];
   const groups=new Map(),tabs=new Map(),nav=el('nav');
   nav.className='atlas-categories';nav.setAttribute('aria-label','Панелі аркуша');
@@ -182,7 +291,7 @@ export function mountWorkspace(api){
   search.append(el('div','Пошук у проєкті'),query,button('Закрити',()=>search.close()),results);
   document.body.append(search);
   const find=button('Пошук',()=>{query.value='';search.showModal();query.focus();paint();});
-  find.id='workspaceSearch';find.title='Пошук (Ctrl+F)';
+  find.id='workspaceSearch';find.title='Пошук (Ctrl+F)';find.prepend(icon('search'));
   function reveal(node){
     const section=node.closest('.atlas-section');
     if(section){leftVisible=true;select(section.dataset.category);}else rightPreference=true;
@@ -227,8 +336,8 @@ export function mountWorkspace(api){
   let next;
   for(const [module,[title,description]] of Object.entries(descriptions)){
     const choice=button('',()=>{picker.close();next(module);});
-    choice.className='module-choice';choice.dataset.pickModule=module;
-    choice.append(el('strong',title),el('span',description));choices.append(choice);
+    choice.className='module-choice';choice.dataset.pickModule=module;choice.dataset.tone=moduleColors[module];
+    choice.append(icon(module),el('strong',title),el('span',description));choices.append(choice);
   }
   picker.append(pickerHeader,choices);
   document.body.append(picker);
@@ -250,10 +359,23 @@ export function mountWorkspace(api){
   function sync(){
     const sheet=api.sheet(),available=api.selection(),hasSelection=available.length>0;
     const specialized=primaryPanel.has(sheet.module);
+    const start=emptyStart[sheet.module];
+    empty.hidden=!start||sheet.elements.length>0;
     if(sheet.id!==sheetKey){
       sheetKey=sheet.id;rightPreference=false;leftVisible=specialized;focusRestore=null;
       select('data');
       for(const section of left.querySelectorAll('details[open]'))section.open=false;
+    }
+    if(start&&empty.dataset.module!==sheet.module){
+      empty.dataset.module=sheet.module;
+      const [title,hint,label,target]=start;
+      emptyTitle.textContent=title;emptyHint.textContent=hint;emptyAction.textContent=label;
+      emptyIcon.replaceChildren(icon(sheet.module));
+      emptyAction.onclick=()=>{
+        if(target==='ts-label'){reveal(document.getElementById(target));return;}
+        if(target==='infoQuickChart'){document.getElementById(target).click();return;}
+        document.querySelector(`[data-tool="${target}"]`).click();canvas.focus({preventScroll:true});
+      };
     }
     tabs.get('draw').textContent='Шари';
     tabs.get('data').textContent=dataNames[sheet.module]??'Дані модуля';
@@ -264,6 +386,8 @@ export function mountWorkspace(api){
     const drawings=document.getElementById('drawingTools');
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
+    document.getElementById('geoPalette').hidden=sheet.module!=='GEO';
+    document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
     document.getElementById('snapOptions').hidden=!pro;
     const rightOpen=rightPreference;
@@ -280,6 +404,7 @@ export function mountWorkspace(api){
     if(search.open)paint();
   }
   sync.choose=choose;
+  sync.tabs=syncTabs;
   sync.openPanel=id=>{
     const control=document.getElementById(id);
     if(control)reveal(control);

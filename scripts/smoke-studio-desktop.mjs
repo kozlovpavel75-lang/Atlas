@@ -185,6 +185,10 @@ try {
   await window.locator('[data-pick-module="GEO"]').click();
   equal(await window.locator('#geo-map-state').textContent(),'Оглядова карта · працює офлайн');
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
+  await window.locator('#workspacePanels').click();
+  equal(await window.locator('#geo-map-state').isVisible(),false);
+  await window.locator('#geoQuickMap').click();
+  equal(await window.locator('#geo-overview').evaluate(button=>button===document.activeElement),true);
   await window.locator('#osm-load').locator('xpath=ancestor::details[1]').locator('summary').first().click();
   await window.locator('#osm-kyiv').click();
   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
@@ -206,6 +210,15 @@ try {
   await window.locator('#osm-hide').click();
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
   check('offline map, cancelled consent, and approved OSM fixture through Electron IPC');
+
+  await window.locator('#addSheet').click();
+  await window.locator('[data-pick-module="INFO"]').click();
+  await window.locator('#infoQuickChart').click();
+  await window.locator('.chart-picker[open]').waitFor();
+  equal(await window.locator('.chart-picker button[data-chart-type]:visible').count(),6);
+  await window.keyboard.press('Escape');
+  await window.locator('.chart-picker').waitFor({state:'hidden'});
+  check('module-specific chart picker opens directly from the canvas');
 
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);
