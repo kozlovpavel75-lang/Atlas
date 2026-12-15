@@ -1,5 +1,6 @@
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
 import { validateGroups } from './groups.mjs';
+import { validateAppearance, validateBackgrounds } from './appearance.mjs';
 export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -45,11 +46,13 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if (s.backgrounds!==undefined) validateBackgrounds(s.backgrounds);
     const layers=index(s.layers,'layers'), elements=index(s.elements,'elements');
     if (!layers.size) fail('Sheet needs a layer');
     const links=[];
     for (const e of elements.values()) {
       if (!layers.has(e.layerId)) fail('Missing layer');
+      if (e.appearance!==undefined) { if(e.kind!=='shape') fail('Appearance requires a shape'); validateAppearance(e.appearance); }
       if (e.fact && (!kinds.includes(e.fact.kind)||!facts[e.fact.kind].has(e.fact.id))) fail('Missing fact');
       references(e.resourceIds,resource,'element resource');
       if (e.kind==='connector' && (!elements.has(e.from)||!elements.has(e.to))) fail('Missing connector endpoint');
