@@ -1,3 +1,4 @@
+import {mountExport} from './export-panel.mjs';
 import {mountReview} from './review-panel.mjs';
 import {preflight} from '../core/review.mjs';
 import {mountComponents} from './components-panel.mjs';
@@ -92,4 +93,5 @@ mountTextParser({history:()=>history,openImported:id=>{dirty=true;sheetId=id;lay
 mountWizard({history:()=>history,sheet,selection:chosen,openSheet:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();},changed:()=>{dirty=true;draw();fit();}});
 const refreshComponents=mountComponents({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,openSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshReview=mountReview({history:()=>history,sheet,openSheet:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
+mountExport({history:()=>history,sheet,measure,openSheet:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 new ResizeObserver(()=>{if(history)drawCanvas();}).observe(ui);demo();
