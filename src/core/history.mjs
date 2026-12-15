@@ -59,14 +59,11 @@ export class ProjectHistory {
     if(!snapshot||snapshot.version!==1||snapshot.projectId!==project.id||snapshot.revision!==project.revision||!Number.isSafeInteger(snapshot.limit)||snapshot.limit<1||snapshot.limit>1000||!Number.isSafeInteger(snapshot.bytes)||snapshot.bytes<1||snapshot.bytes>64*1024*1024)invalid();
     if(!Array.isArray(snapshot.undo)||!Array.isArray(snapshot.redo)||!Array.isArray(snapshot.journal)||snapshot.undo.length+snapshot.redo.length>snapshot.limit||snapshot.journal.length>snapshot.limit)invalid();
     const h=new ProjectHistory(project,{limit:snapshot.limit,bytes:snapshot.bytes});
-    const binary=new Set(project.resources.filter(r=>r.storage==='binary').map(r=>r.id));
     const read=entries=>entries.map(e=>{
       if(!e||typeof e.label!=='string'||!e.label.trim()||e.label.length>200||!Array.isArray(e.ops)||!e.ops.length)invalid();
       for(const op of e.ops){
         if(!op||typeof op!=='object')invalid();
-        // Binary resource bytes are not yet versioned. Never restore an undo
-        // that could make a deleted or replaced attachment unavailable.
-        if(op.collection==='resources'&&(binary.has(op.id)||binary.has(op.record?.id)||op.record?.storage==='binary'))error('Binary resource history requires versioned attachments');
+
       }
       const entry=h.#entry(e.label,copy(e.ops));h.#used+=entry.size;if(h.#used>h.#bytes)invalid();return entry;
     });

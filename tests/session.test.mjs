@@ -29,6 +29,3 @@ test('saved history rejects wrong revision, invalid operations and excessive bud
 test('session queues writes with captured revisions and recovers after failure',async t=>{
   const dir=await temp(t),file=path.join(dir,'queued.atlas'),s=new ProjectSession(fixture());s.commit('First',[rename(s.project,'B')]);const first=s.save(file);s.commit('Second',[rename(s.project,'C')]);const second=s.save(file);await Promise.all([first,second]);assert.equal((await ProjectSession.open(file)).project.entities[0].label,'C');await assert.rejects(s.save(path.join(dir,'missing','x.atlas')));await s.save(file);assert.equal((await ProjectSession.open(file)).canUndo,true);
 });
-test('binary attachment history cannot be saved without versioned bytes',async()=>{
-  const p=fixture(),resource={id:'attachment',kind:'image',storage:'binary'};p.resources.push(resource);const h=new ProjectHistory(p);h.commit('Delete',[{action:'remove',collection:'resources',id:resource.id}]);await assert.rejects(encodeProject(h.project,{history:h.snapshot()}),/versioned attachments/);const s=new ProjectSession(p,{blobs:new Map([[resource.id,Buffer.from('bytes')]])});assert.throws(()=>s.commit('Delete',[{action:'remove',collection:'resources',id:resource.id}]),/versioned attachments/);
-});

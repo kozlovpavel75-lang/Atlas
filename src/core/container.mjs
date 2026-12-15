@@ -5,6 +5,7 @@ import { open, rename, rm, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { validateProject } from './project.mjs';
 import { ProjectHistory } from './history.mjs';
+import { retainedBinaryIds } from './resources.mjs';
 
 const MAGIC = Buffer.from('ATLAS2\r\n');
 const HEADER = 38; // magic(8), envelope version(1), encrypted flag(1), salt(16), nonce(12)
@@ -38,12 +39,11 @@ function checkJson(value, depth=0, ancestors=new Set()) {
   }
   ancestors.delete(value);
 }
-function binaryIds(project) { return new Set(project.resources.filter(r=>r.storage==='binary').map(r=>r.id)); }
 function pack(project, blobs, limit, history) {
   checkJson(project); validateProject(project);
   if (history!==undefined) { checkJson(history); ProjectHistory.restore(project,history); }
   if (!(blobs instanceof Map)) fail('Expected resource map');
-  const ids=binaryIds(project), entries=[], chunks=[];
+  const ids=retainedBinaryIds(project,history), entries=[], chunks=[];
   let size=0;
   for (const [id, bytes] of blobs) {
     if (!ids.delete(id) || !(bytes instanceof Uint8Array)) fail('Unexpected binary resource');
@@ -67,7 +67,7 @@ function unpack(payload,limit) {
   const {project,entries,history}=manifest;
   validateProject(project);
   if (!Array.isArray(entries)) fail('Invalid resource manifest');
-  const ids=binaryIds(project), blobs=new Map();
+  const ids=retainedBinaryIds(project,history), blobs=new Map();
   let cursor=4+length;
   for (const e of entries) {
     if (!e || !ids.delete(e.id) || !Number.isSafeInteger(e.length) || e.length<0 || e.length>payload.length-cursor || !/^[a-f0-9]{64}$/.test(e.sha256)) fail('Invalid resource entry');
