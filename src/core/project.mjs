@@ -1,3 +1,4 @@
+import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
 import {validateComponent} from './components.mjs';
 import {validateInfoFree} from './info-free.mjs';
@@ -38,6 +39,7 @@ function references(values, map, scope) {
 }
 export function validateProject(p) {
   if (!p || p.version!==2 || !validId(p.id) || typeof p.title!=='string' || !Number.isSafeInteger(p.revision) || p.revision<0) fail('Invalid project header');
+  validatePresentation(p.presentations);
   const entity = index(p.entities,'entities'), relation = index(p.relations,'relations'), event = index(p.events,'events'), source = index(p.sources,'sources'), resource = index(p.resources,'resources'), sheets = index(p.sheets,'sheets');
   if (!sheets.size) fail('Project needs a sheet');
   const facts={entity,relation,event};

@@ -1,0 +1,69 @@
+name: ATLAS Windows Engineering
+
+on:
+  push:
+    branches: [atlas-1.0-foundation]
+    paths: ['.github/workflows/windows-engineering.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:core
+      - name: Prepare verified NSIS toolchain
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'atlas-nsis.7z'
+          $nsis = Join-Path $env:RUNNER_TEMP 'atlas-nsis'
+          Invoke-WebRequest 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa') {
+            throw 'NSIS checksum mismatch'
+          }
+          7z x "-o$nsis" $archive
+          if ($LASTEXITCODE) { throw 'NSIS extraction failed' }
+          "ATLAS_MAKENSIS=$nsis\Bin\makensis.exe" >> $env:GITHUB_ENV
+          "NSISDIR=$nsis" >> $env:GITHUB_ENV
+      - run: npm run package:engineering
+      - name: Install, run and remove Standard
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem out/engineering/*Standard-x64.exe).FullName
+          $location = Join-Path $env:RUNNER_TEMP 'AtlasStd'
+          $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtlasEngineering'
+          $install = Start-Process $setup -ArgumentList '/S',"/D=$location" -Wait -PassThru
+          if ($install.ExitCode -or !(Test-Path "$location\ATLAS.exe") -or !(Test-Path $arp)) {
+            throw 'Standard installation failed'
+          }
+          $env:ATLAS_TEST_EXE = "$location\ATLAS.exe"
+          npm run test:desktop
+          if ($LASTEXITCODE) { throw 'Standard smoke failed' }
+          $keep = Join-Path $location 'uninstall-keep.txt'
+          Set-Content $keep 'preserve user data'
+          $remove = Start-Process "$location\Uninstall.exe" -ArgumentList '/S',"_?=$location" -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path "$location\ATLAS.exe") -or (Test-Path $arp) -or !(Test-Path $keep)) {
+            throw 'Standard uninstallation failed'
+          }
+      - name: Move and run Portable
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem out/engineering/*Portable-x64.zip).FullName
+          $first = Join-Path $env:RUNNER_TEMP 'AtlasPortable'
+          $moved = Join-Path $env:RUNNER_TEMP 'MovedAtlasPortable'
+          Expand-Archive $zip $first
+          Move-Item $first $moved
+          if (!(Test-Path "$moved\portable.mode")) { throw 'Portable marker missing' }
+          $env:ATLAS_TEST_EXE = "$moved\ATLAS.exe"
+          $env:ATLAS_TEST_PORTABLE = '1'
+          npm run test:desktop
+          if ($LASTEXITCODE -or !(Test-Path "$moved\data\profile")) { throw 'Portable smoke failed' }

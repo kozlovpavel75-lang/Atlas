@@ -10,10 +10,11 @@ const editorBridge = () => import('../src/core/editor-bridge.mjs')
 const exportLimit = 100 * 1024 * 1024
 const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.atlas-template', '.jpg', '.graphml', '.drawio'])
 let window
+const printDocuments=new Map()
 // The separately staged engineering package uses the new studio by default.
-// Existing developer/legacy packages keep the prior launch path and profile.
+// Existing legacy packages keep the prior launch path and profile.
 const engineering=require('../package.json').atlasEngineering===true
-const nextStudio=engineering||process.argv.includes('--studio-next')
+const nextStudio=engineering||process.argv.includes('--studio-next')||(process.defaultApp&&!process.argv.includes('--legacy'))
 if(engineering&&app.isPackaged){
   try{require('./profile.cjs').prepareProfile(app)}catch(err){
     dialog.showErrorBox('ATLAS Engineering','Не вдалося підготувати папку профілю: '+err.message)
@@ -21,8 +22,9 @@ if(engineering&&app.isPackaged){
     return
   }
 }
+const recoveryRoot=()=>path.join(app.getPath('userData'),'recovery')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','media'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','show-settings','demo-project','media'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -105,7 +107,9 @@ ipcMain.handle('atlas:next:open',(event,password)=>nativeFileAction(event,async 
   if(result.canceled||!result.filePaths.length)return null
   return files.load(result.filePaths[0],password)
 }))
-ipcMain.handle('atlas:next:save',(event,request)=>nativeFileAction(event,async files=>{
+ipcMain.handle('atlas:next:save',(event,request,saveAs)=>nativeFileAction(event,async files=>{
+  if(saveAs!==undefined&&typeof saveAs!=='boolean')throw Error('Invalid save mode')
+  if(request?.token&&files.filename&&!saveAs)return files.save(files.filename,request)
   const name=safeName(String(request?.project?.title??'Atlas')+'.atlas','Atlas.atlas',new Set(['.atlas']))
   const result=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'ATLAS',extensions:['atlas']}]})
   if(result.canceled||!result.filePath)return null
@@ -119,6 +123,15 @@ ipcMain.handle('atlas:next:document',(event,language)=>nativeFileAction(event,as
   const {readDocument,toolPaths}=await import('./document-import.mjs')
   const root=app.isPackaged?path.dirname(process.execPath):path.resolve(__dirname,'..')
   return readDocument(result.filePaths[0],{language,tools:toolPaths(process.platform,root)})
+}))
+ipcMain.handle('atlas:next:checkpoint',(event,request)=>nativeFileAction(event,files=>files.checkpoint(recoveryRoot(),request)))
+ipcMain.handle('atlas:next:recover',(event,password)=>nativeFileAction(event,async files=>{
+  const { checkedRecoveryPath,findRecovery }=await import('./studio-files.mjs')
+  const latest=await findRecovery(recoveryRoot())
+  if(!latest)throw Error('Знімків відновлення ще немає')
+  const result=await dialog.showOpenDialog(window,{title:'Відновити проєкт із копії',defaultPath:latest,properties:['openFile'],filters:[{name:'ATLAS',extensions:['atlas']}]})
+  if(result.canceled||!result.filePaths.length)return null
+  return files.load(await checkedRecoveryPath(recoveryRoot(),result.filePaths[0]),password,{recovery:true})
 }))
 ipcMain.handle('atlas:next:clear',(event)=>nativeFileAction(event,files=>{files.clear();return true}))
 async function offerSave(data, name, allowed, verifyDestination) {
@@ -162,6 +175,28 @@ ipcMain.handle('atlas:export', (event, data, label) => {
   return offerSave(data,name,new Set([path.extname(name).toLowerCase()]))
 })
 
+ipcMain.handle('atlas:next:vector-pdf',(event,pages)=>nativeFileAction(event,async ()=>{
+  const {printDocument}=await import('./vector-pdf.mjs')
+  const html=printDocument(pages)
+  const route='/print/'+randomUUID()
+  const printer=new BrowserWindow({show:false,webPreferences:{
+    contextIsolation:true,sandbox:true,nodeIntegration:false,javascript:false,webSecurity:true,
+  }})
+  printer.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  printer.webContents.on('will-navigate',event=>event.preventDefault())
+  printDocuments.set(route,html)
+  let data
+  try {
+    await printer.loadURL(origin+route)
+    data=await printer.webContents.printToPDF({preferCSSPageSize:true,printBackground:true})
+  } finally {
+    printDocuments.delete(route)
+    printer.destroy()
+  }
+  if(data.byteLength>exportLimit)throw Error('Результат перевищує 100 МБ')
+  return offerSave(data,'atlas-vector.pdf',new Set(['.pdf']))
+}))
+
 function launch() {
   window = new BrowserWindow({
     title:'ATLAS', width:1460, height:960, minWidth:840, minHeight:580, backgroundColor:'#151a1d',
@@ -173,6 +208,14 @@ function launch() {
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  if(nextStudio)window.webContents.on('will-prevent-unload',event=>{
+    if(fileDialogBusy)return
+    const choice=dialog.showMessageBoxSync(window,{
+      type:'warning',buttons:['Повернутися','Закрити'],defaultId:0,cancelId:0,
+      message:'Є незбережені зміни. Закрити ATLAS?',
+    })
+    if(choice===1)event.preventDefault()
+  })
   window.on('closed', () => { window = null; studioFiles=undefined })
   void window.loadURL(origin + (nextStudio?'/studio/index.html':'/index.html'))
 }
@@ -188,10 +231,11 @@ app.whenReady().then(() => {
       if (url.hostname !== 'studio' || request.method !== 'GET') return new Response(null,{status:404})
       if(nextStudio){
         const p=url.pathname
+        if(printDocuments.has(p))return new Response(printDocuments.get(p),{headers:{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'}})
         const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||p==='/studio/link-panel.mjs'||p==='/studio/geo-panel.mjs'||p==='/studio/time-structure-panel.mjs'||p==='/studio/flow-plan-panel.mjs'||p==='/studio/info-free-panel.mjs'||p==='/studio/text-parser-panel.mjs'||p==='/studio/wizard-panel.mjs'||p==='/studio/components-panel.mjs'||p==='/studio/review-panel.mjs'||p==='/studio/export-panel.mjs'||p==='/studio/show-panel.mjs'||p==='/studio/workspace.mjs'||p==='/studio/media-panel.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
         if(!allowed)return new Response(null,{status:404})
         const file=path.resolve(__dirname,'../src',p.slice(1))
-        return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff'}})
+        return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff',...(p.endsWith('.html')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'; base-uri 'none'"}:{})}})
       }
       const full = path.resolve(dist, '.' + decodeURIComponent(url.pathname))
       const relative = path.relative(dist,full)

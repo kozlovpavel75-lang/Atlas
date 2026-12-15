@@ -27,18 +27,56 @@ export function docxText(bytes){
   for(const match of xml.matchAll(/<!--[^]*?-->|<[^>]*>|[^<]+/g)){const v=match[0];if(v.startsWith('<')){if(/^<w:del(?:\s|>)/.test(v))deleted++;else if(v==='</w:del>')deleted=Math.max(0,deleted-1);if(deleted)continue;if(/^<w:p(?:\s|>)/.test(v)){paragraph=true;}else if(v==='</w:p>'){if(paragraph)push('\n');paragraph=false;inText=false;}else if(/^<w:t(?:\s|>)/.test(v)&&!v.endsWith('/>'))inText=paragraph;else if(v==='</w:t>')inText=false;else if(paragraph&&/^<w:(tab|br)(?:\s|\/)/.test(v))push(v.startsWith('<w:tab')?'\t':'\n');}else if(paragraph&&inText&&!deleted)push(entity(v));}
   return parts.join('').trim();
 }
-export function toolPaths(platform,root){return platform==='win32'?{pdf:path.join(root,'tools','poppler','pdftotext.exe'),ocr:path.join(root,'tools','tesseract','tesseract.exe'),tessdata:path.join(root,'tools','tesseract','tessdata')}:{pdf:'/usr/bin/pdftotext',ocr:'/usr/bin/tesseract'};}
+export function toolPaths(platform,root){return platform==='win32'?{pdf:path.join(root,'tools','poppler','pdftotext.exe'),raster:path.join(root,'tools','poppler','pdftoppm.exe'),ocr:path.join(root,'tools','tesseract','tesseract.exe'),tessdata:path.join(root,'tools','tesseract','tessdata')}:{pdf:'/usr/bin/pdftotext',raster:'/usr/bin/pdftoppm',ocr:'/usr/bin/tesseract'};}
 // Fixed executable and arguments chosen by the caller in main, never renderer.
 export function runLocal(exe,args,input,{timeout=30000,maxBytes=800000}={}){return new Promise((resolve,reject)=>{
   const child=spawn(exe,args,{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,OMP_THREAD_LIMIT:'2'}});let done=false,total=0;const chunks=[];
   const finish=(err,value)=>{if(done)return;done=true;clearTimeout(timer);if(err){child.kill();reject(err);}else resolve(value);};const timer=setTimeout(()=>finish(Error('Local extraction timed out')),timeout);
   child.on('error',e=>finish(Error(e.code==='ENOENT'?'Local extraction tool not installed':'Local extraction failed')));child.stdin.on('error',()=>{});child.stderr.resume();child.stdout.on('data',v=>{total+=v.length;if(total>maxBytes)finish(Error('Extracted output exceeds limit'));else if(!done)chunks.push(v);});child.on('close',code=>{if(code!==0)finish(Error('Local tool failed; check file and language packs'));else finish(null,Buffer.concat(chunks));});child.stdin.end(input);
 });}
+function ocrArguments(language,tools){
+  if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))fail('Invalid OCR language');
+  return ['stdin','stdout','-l',language,'--psm','6',...(tools.tessdata?['--tessdata-dir',tools.tessdata]:[])];
+}
+async function pdfText(bytes,{tools,language,run,warnings}){
+  const end=Date.now()+30000;
+  const extracted=utf8(await run(tools.pdf,['-f','1','-l','50','-layout','-enc','UTF-8','-','-'],bytes));
+  warnings.push('PDF text layer limited to pages 1–50.');
+  const pages=extracted.split('\f');
+  if(pages.length>1&&pages.at(-1)==='')pages.pop();
+  const scans=pages.flatMap((page,i)=>page.trim()?[]:[i]);
+  let recognized=0;
+  if(!scans.length)return {text:extracted,method:'PDF text layer'};
+  if(!tools.raster||!tools.ocr){
+    warnings.push('No PDF OCR: install Poppler and Tesseract with the selected language packs.');
+    return {text:extracted,method:'PDF text layer'};
+  }
+  const args=ocrArguments(language,tools);
+  for(const i of scans.slice(0,5)){
+    try {
+      if(end<=Date.now())throw Error('Time limit');
+      const page=String(i+1);
+      const png=await run(tools.raster,['-f',page,'-l',page,'-scale-to','1800','-singlefile','-png','-'],bytes,{
+        timeout:Math.max(1,end-Date.now()),maxBytes:8*1024*1024,
+      });
+      if(png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw Error('No raster');
+      if(end<=Date.now())throw Error('Time limit');
+      const text=utf8(await run(tools.ocr,args,png,{timeout:Math.max(1,end-Date.now())}));
+      pages[i]=text;recognized++;
+    }catch{
+      warnings.push('OCR incomplete at page '+(i+1)+'. Check the local tools, language packs and document.');
+      break;
+    }
+  }
+  if(scans.length>5)warnings.push('OCR limited to the first five pages without a text layer.');
+  if(recognized)warnings.push('OCR text can contain errors. Compare scanned pages with the original.');
+  return {text:pages.join('\n'),method:recognized?'PDF text + Tesseract OCR':'PDF text layer'};
+}
 export async function extractDocument(bytes,extension,{tools=toolPaths(process.platform,process.cwd()),language='ukr+rus+eng',run=runLocal}={}){
   if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX)fail('Document limit: 16 MiB');const b=Buffer.from(bytes),warnings=[];let text,method;
   if(extension==='.docx'){text=docxText(b);method='DOCX body paragraphs';warnings.push('Only standard body paragraphs and table text; headers, footnotes, embedded images and formatting omitted.');}
-  else if(extension==='.pdf'){if(b.subarray(0,5).toString()!=='%PDF-')fail('Invalid PDF signature');text=utf8(await run(tools.pdf,['-f','1','-l','50','-layout','-enc','UTF-8','-','-'],b));method='PDF text layer';warnings.push('Only text layer, pages 1–50; scanned pages may be empty. No PDF OCR.');}
-  else if(['.png','.jpg','.jpeg'].includes(extension)){if(extension==='.png'?b.subarray(0,8).toString('hex')!=='89504e470d0a1a0a':b.subarray(0,3).toString('hex')!=='ffd8ff')fail('Invalid image signature');if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))fail('Invalid OCR language');const args=['stdin','stdout','-l',language,'--psm','6',...(tools.tessdata?['--tessdata-dir',tools.tessdata]:[])];text=utf8(await run(tools.ocr,args,b));method='Tesseract OCR';warnings.push('OCR may misread text; single text block mode. Check against the original. No shape or connector recognition.');}
+  else if(extension==='.pdf'){if(b.subarray(0,5).toString()!=='%PDF-')fail('Invalid PDF signature');({text,method}=await pdfText(b,{tools,language,run,warnings}));}
+  else if(['.png','.jpg','.jpeg'].includes(extension)){if(extension==='.png'?b.subarray(0,8).toString('hex')!=='89504e470d0a1a0a':b.subarray(0,3).toString('hex')!=='ffd8ff')fail('Invalid image signature');const args=ocrArguments(language,tools);text=utf8(await run(tools.ocr,args,b));method='Tesseract OCR';warnings.push('OCR may misread text; single text block mode. Check against the original. No shape or connector recognition.');}
   else fail('Unsupported document format');text=text.replace(/\r\n?/g,'\n').replace(/\f/g,'\n').trim();if(text.length>TEXT)fail('Extracted text exceeds 200000 characters');if(!text)warnings.push('No text extracted');return {text,method,warnings};
 }
 export async function readDocument(filename,options){const f=await open(filename,'r');try{const stat=await f.stat();if(!stat.isFile()||stat.size>MAX)fail('Document limit: 16 MiB');const chunks=[];let n=0;for await(const chunk of f.createReadStream({autoClose:false})){n+=chunk.length;if(n>MAX)fail('Document limit: 16 MiB');chunks.push(chunk);}return {...await extractDocument(Buffer.concat(chunks),path.extname(filename).toLowerCase(),options),name:path.basename(filename)};}finally{await f.close();}}

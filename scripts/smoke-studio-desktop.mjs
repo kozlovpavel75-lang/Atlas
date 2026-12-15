@@ -1,0 +1,158 @@
+import { _electron } from 'playwright';
+import { createRequire } from 'node:module';
+import { deepEqual, equal, match, doesNotMatch, ok } from 'node:assert/strict';
+import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { decodeProject } from '../src/core/container.mjs';
+
+const require = createRequire(import.meta.url);
+const packaged = process.env.ATLAS_TEST_EXE;
+const scratch = await mkdtemp(path.join(tmpdir(), 'atlas-studio-desktop-'));
+const paths = {
+  save: path.join(scratch, 'protected.atlas'),
+  relocated: path.join(scratch, 'relocated.atlas'),
+  export: path.join(scratch, 'sheet.svg'),
+  pdf: path.join(scratch, 'sheet.pdf'),
+  legacy: path.resolve('examples/atlas-demo.atlas'),
+  migrated: path.join(scratch, 'migrated.atlas'),
+};
+const status = (window, text) => window.getByRole('status').filter({ hasText: text }).waitFor();
+const password = 'test-only passphrase';
+let app;
+let passed = 0;
+function check(scenario) { passed++; console.log('PASS ' + scenario); }
+try {
+  const headless = process.platform === 'linux' ? ['--headless', '--ozone-platform=headless'] : [];
+  app = await _electron.launch({
+    executablePath: packaged ?? require('electron'),
+    args: packaged ? [] : [...headless, '--user-data-dir=' + path.join(scratch, 'state'), '.'],
+    timeout: 30000,
+  });
+  const window = await app.firstWindow();
+  window.setDefaultTimeout(8500);
+  await window.clock.install();
+  await window.reload();
+  const errors = [];
+  const requests = [];
+  window.on('pageerror', error => errors.push(error.message));
+  window.on('request', request => { if (/^(https?|wss?):/.test(request.url())) requests.push(request.url()); });
+  window.on('dialog', d => { void d.accept().catch(() => {}); });
+  await app.evaluate(({ dialog }, files) => {
+    globalThis.atlasTestFiles = { ...files, read: files.relocated, write: files.save, saves: 0 };
+    dialog.showSaveDialog = async (_win, options) => {
+      const f = globalThis.atlasTestFiles;
+      f.saves++;
+      return { canceled: false, filePath: options.defaultPath.endsWith('.atlas') ? f.write : options.defaultPath.endsWith('.pdf') ? f.pdf : f.export };
+    };
+    dialog.showOpenDialog = async (_win, options) => ({ canceled: false, filePaths: [
+      options.title?.includes('копії') ? options.defaultPath : globalThis.atlasTestFiles.read,
+    ] });
+  }, paths);
+  await window.locator('#nativeSave:visible').waitFor();
+  await window.evaluate(() => { window.confirm = () => true; });
+  equal(window.url(), 'atlas://studio/studio/index.html');
+  if (packaged) {
+    const profile = await app.evaluate(({app}) => ({
+      appData: app.getPath('appData'), userData: app.getPath('userData'), session: app.getPath('sessionData'),
+    }));
+    const base=process.env.ATLAS_TEST_PORTABLE==='1'?path.join(path.dirname(packaged),'data'):path.join(profile.appData,'ATLAS Engineering');
+    equal(path.resolve(profile.userData).toLowerCase(),path.join(base,'profile').toLowerCase());
+    equal(path.resolve(profile.session).toLowerCase(),path.join(base,'session').toLowerCase());
+  }
+  deepEqual(await window.evaluate(() => [typeof window.atlasStudio.open, typeof window.require, typeof window.process]), ['function', 'undefined', 'undefined']);
+  ok(await window.evaluate(async () => {
+    try { await window.atlasDesktop.openProject(); return false; }
+    catch { return true; }
+  }));
+  check('new default renderer, isolated preload and rejected legacy IPC');
+  await window.locator('#newLabel').fill('Protected demonstration');
+  await window.locator('[data-tool="rect"]').click();
+  const canvas = window.locator('#canvas');
+  await canvas.click({ position: { x: 180, y: 140 } });
+  await window.locator('#filePassword').fill(password);
+  await window.locator('#nativeSave').click();
+  await status(window, 'Проєкт збережено');
+  const bytes = await readFile(paths.save);
+  equal(bytes.subarray(0, 8).toString(), 'ATLAS2\r\n');
+  equal(bytes[9], 1);
+  ok(!bytes.includes(Buffer.from('Protected demonstration')));
+  await copyFile(paths.save, paths.relocated);
+  check('native encrypted save and portable file copy');
+
+  await window.locator('#filePassword').fill('wrong');
+  await window.locator('#nativeOpen').click();
+  await status(window, 'Wrong password');
+  await window.locator('#filePassword').fill(password);
+  await window.locator('#nativeOpen').click();
+  await status(window, 'Проєкт відкрито');
+  await window.locator('#undo').click();
+  await window.locator('#redo').click();
+  await window.locator('#nativeSave').click();
+  await status(window, 'Проєкт збережено');
+  equal(await app.evaluate(() => globalThis.atlasTestFiles.saves), 1);
+  match(JSON.stringify((await decodeProject(await readFile(paths.relocated), { password })).project), /Protected demonstration/);
+  check('wrong and correct passwords, persisted undo/redo, direct save');
+
+  await window.locator('#export').click();
+  await status(window, 'Експорт завершено');
+  const svg = await readFile(paths.export, 'utf8');
+  match(svg, /<svg.*Protected demonstration/s);
+  doesNotMatch(svg, /data-element|test-only passphrase/);
+  check('native SVG save and inspection');
+
+  await window.getByRole('button',{name:'Режим: простий',exact:true}).click();
+  await window.locator('.atlas-categories button').getByText('Експорт / показ', {exact:true}).click();
+  await window.locator('#ex-format').locator('xpath=ancestor::details[1]').locator(':scope > summary').click();
+  await window.locator('#ex-format').selectOption('PDF-вектор');
+  await window.locator('#ex-save').click();
+  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  const pdf = (await readFile(paths.pdf)).toString('latin1');
+  match(pdf, /^%PDF-/);
+  match(pdf, /\/Type \/Font/);
+  doesNotMatch(pdf, /\/Subtype \/Image|\/EmbeddedFiles/);
+  check('vector PDF contains font objects and no page raster or embedded documents');
+
+  await app.evaluate(() => {
+    globalThis.atlasTestFiles.read = globalThis.atlasTestFiles.legacy;
+    globalThis.atlasTestFiles.write = globalThis.atlasTestFiles.migrated;
+  });
+  await window.locator('#nativeOpen').click();
+  await status(window, 'Проєкт 0.2 імпортовано');
+  await window.locator('#nativeSave').click();
+  await status(window, 'Проєкт збережено');
+  equal((await decodeProject(await readFile(paths.migrated))).project.sheets.length, 2);
+  check('opening a real 0.2 project and saving its migrated copy');
+
+  await window.getByRole('button',{name:'Малювання',exact:true}).click();
+  await window.locator('[data-tool="rect"]').click();
+  await canvas.click({ position: { x: 200, y: 180 } });
+  await window.clock.fastForward(31000);
+  const state = await app.evaluate(({ app }) => app.getPath('userData'));
+  for (let i = 0; i < 50; i++) {
+    const recovery = path.join(state, 'recovery');
+    const folders = await readdir(recovery).catch(() => []);
+    if (folders.length && (await readdir(path.join(recovery, folders[0]))).some(f => f.endsWith('.atlas'))) break;
+    if (i === 49) throw Error('Recovery file was not written: ' + await window.locator('#status').textContent());
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  await window.locator('#nativeOptions summary').click();
+  await window.locator('#nativeRecover').click();
+  await status(window, 'Копію відкрито');
+  check('scheduled recovery checkpoint and native restore');
+
+  ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
+  deepEqual(errors, []);
+  deepEqual(requests, []);
+  check('no renderer errors, temporary files or network requests observed');
+  console.log(passed + ' native Studio scenarios passed on ' + process.platform);
+} finally {
+  try {
+    if (app) {
+      await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
+      await app.close();
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}

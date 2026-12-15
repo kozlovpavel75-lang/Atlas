@@ -1,24 +1,98 @@
-import {mkdtemp,mkdir,cp,rm,writeFile,access} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { access, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {stageEngineering,GUIDE} from './stage-engineering.mjs';
-const root=fileURLToPath(new URL('../',import.meta.url));
-const staging=await mkdtemp(path.join(tmpdir(),'atlas-engineering-'));
-try {
-  const {electronVersion}=await stageEngineering(root,staging);
-  if(process.argv.includes('--stage-only')){console.log('Engineering staging verified: '+electronVersion);}
-  else {
-    const {packager}=await import('@electron/packager');
-    const output=path.join(root,'out','engineering');await mkdir(output,{recursive:true});
-    const name='ATLAS-Engineering',standard=path.join(output,name+'-win32-x64'),portable=path.join(output,name+'-Portable-win32-x64');
-    for(const dir of [standard,portable]){try{await access(dir);throw Error('Output already exists: '+dir);}catch(e){if(e.code!=='ENOENT')throw e;}}
-    const locations=await packager({dir:staging,out:output,name,executableName:'ATLAS',arch:'x64',platform:'win32',electronVersion,asar:true,overwrite:false,prune:false,win32metadata:{CompanyName:'ATLAS',FileDescription:'ATLAS Engineering — not release 1.0',ProductName:'ATLAS Engineering'}});
-    if(locations.length!==1||path.resolve(locations[0])!==standard)throw Error('Unexpected package location');
-    await access(path.join(standard,'ATLAS.exe'));
-    for(const f of [GUIDE,'THIRD_PARTY_NOTICES.txt'])await cp(path.join(root,'docs',f),path.join(standard,f));
-    await cp(standard,portable,{recursive:true,errorOnExist:true,force:false});
-    await writeFile(path.join(portable,'portable.mode'),'ATLAS Engineering portable profile\n',{flag:'wx'});
-    console.log([standard,portable].join('\n'));
+import { fileURLToPath } from 'node:url';
+import { stageEngineering, GUIDE } from './stage-engineering.mjs';
+
+const run = promisify(execFile);
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = path.join(root, 'out', 'engineering');
+const staging = await mkdtemp(path.join(tmpdir(), 'atlas-engineering-'));
+let delivery;
+async function checksum(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+async function makeUninstallManifest(directory, prefix = '') {
+  const rows = [];
+  for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    if (!/^[\w. -]+$/.test(item.name)) throw Error('Unsupported installer filename: ' + item.name);
+    const relative = prefix + '\\' + item.name;
+    if (item.isDirectory()) {
+      rows.push(...await makeUninstallManifest(path.join(directory, item.name), relative));
+      rows.push('RMDir "$INSTDIR' + relative + '"');
+    } else if (item.isFile()) {
+      rows.push('Delete "$INSTDIR' + relative + '"');
+    } else {
+      throw Error('Unsupported installer entry: ' + relative);
+    }
   }
-}finally{await rm(staging,{recursive:true,force:true});}
+  return rows;
+}
+try {
+  const { electronVersion, version } = await stageEngineering(root, staging);
+  if (process.argv.includes('--stage-only')) {
+    console.log('Engineering staging verified: ' + electronVersion);
+  } else {
+    await mkdir(path.dirname(output), { recursive: true });
+    try {
+      await access(output);
+      throw Error('Output already exists: ' + output);
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    delivery = await mkdtemp(path.join(path.dirname(output), '.engineering-'));
+    const { packager } = await import('@electron/packager');
+    const name = 'ATLAS-Engineering';
+    const suppliedZip = process.env.ATLAS_ELECTRON_ZIP_DIR;
+    if (suppliedZip) {
+      const { default: sums } = await import('electron/checksums.json', { with: { type: 'json' } });
+      const file = 'electron-v' + electronVersion + '-win32-x64.zip';
+      if (await checksum(path.resolve(suppliedZip, file)) !== sums[file]) throw Error('Electron ZIP checksum mismatch');
+    }
+    const [standard] = await packager({
+      dir: staging, out: delivery, name, executableName: 'ATLAS', arch: 'x64',
+      platform: 'win32', electronVersion, electronZipDir: suppliedZip && path.resolve(suppliedZip),
+      asar: true, overwrite: false, prune: false, appVersion: version, buildVersion: '1.0.0.24',
+      win32metadata: { CompanyName: 'ATLAS', FileDescription: 'ATLAS Engineering', ProductName: 'ATLAS Engineering' },
+    });
+    await access(path.join(standard, 'ATLAS.exe'));
+    for (const file of [GUIDE, 'THIRD_PARTY_NOTICES.txt']) await cp(path.join(root, 'docs', file), path.join(standard, file));
+    const toolkit = process.env.ATLAS_WINDOWS_TOOLS_DIR;
+    if (toolkit) {
+      await access(path.resolve(toolkit, 'LICENSES.txt'));
+      await cp(path.resolve(toolkit), path.join(standard, 'tools'), { recursive: true, dereference: true });
+    }
+    const manifest = path.join(staging, 'uninstall.nsh');
+    await writeFile(manifest, (await makeUninstallManifest(standard)).join('\n') + '\n');
+    const setup = name + '-' + version + '-Standard-x64.exe';
+    const portable = name + '-' + version + '-Portable-x64.zip';
+    const define = process.platform === 'win32' ? '/D' : '-D';
+    await run(process.env.ATLAS_MAKENSIS || 'makensis', [
+      define + 'PAYLOAD=' + standard, define + 'SETUP=' + path.join(delivery, setup),
+      define + 'UNINSTALL_MANIFEST=' + manifest, define + 'VERSION=' + version,
+      path.join(root, 'scripts', 'standard-engineering.nsi'),
+    ]).catch(err => { throw Error('NSIS failed: ' + (err.stdout || err.stderr || err.message)); });
+    await writeFile(path.join(standard, 'portable.mode'), 'ATLAS Engineering portable profile\n', { flag: 'wx' });
+    if (process.platform === 'win32') {
+      await run('tar.exe', ['-a', '-cf', path.join(delivery, portable), '-C', standard, '.']);
+    } else {
+      await run('zip', ['-q', '-r', path.join(delivery, portable), '.'], { cwd: standard });
+    }
+    const sums = [];
+    for (const filename of [setup, portable]) sums.push(await checksum(path.join(delivery, filename)) + '  ' + filename);
+    await writeFile(path.join(delivery, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
+    await rm(standard, { recursive: true });
+    await rename(delivery, output);
+    delivery = undefined;
+    console.log(output);
+  }
+} finally {
+  await rm(staging, { recursive: true, force: true });
+  if (delivery) await rm(delivery, { recursive: true, force: true });
+}

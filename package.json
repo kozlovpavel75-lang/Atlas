@@ -15,7 +15,8 @@
     "test:core": "node --test tests/*.test.mjs",
     "test": "npm run build && playwright test",
     "package:win": "npm run build && node scripts/package-win.mjs",
-    "package:engineering": "node scripts/package-engineering.mjs"
+    "package:engineering": "node scripts/package-engineering.mjs",
+    "test:desktop": "node scripts/smoke-studio-desktop.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",
@@ -37,6 +38,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "electron": "45.7.0",
+    "rolldown": "1.4.0",
     "typescript": "7.0.2",
     "vite": "8.4.3"
   }

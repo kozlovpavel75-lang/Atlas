@@ -15,3 +15,24 @@ test('new save cannot overwrite existing file; externally changed file is preser
 test('stale token and password changes are rejected',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h));await assert.rejects(s.save(f,req(h,'stale')),/Stale/);await assert.rejects(s.save(f,req(h,saved.token,'new')),/migration/);s.clear();await assert.rejects(s.save(f,req(h,saved.token)),/Stale/);});
 test('binary attachments retained in main and preserved on save',async t=>{const f=await temp(t),s=new StudioFiles(),p=createProject('P','FLOW');p.resources.push({id:'pic',kind:'image',storage:'binary'});await writeFile(f,await encodeProject(p,{blobs:new Map([['pic',Buffer.from('attachment')]])}));const r=await s.load(f),h=new ProjectHistory(r.project);assert.equal(Object.hasOwn(r,'blobs'),false);await s.save(f,req(h,r.token));const bytes=await readFile(f);assert.ok(bytes.includes(Buffer.from('attachment')));});
 test('malformed history fails without changing file',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h));const before=await readFile(f),bad=req(h,saved.token);bad.history.revision=0;await assert.rejects(s.save(f,bad),/Invalid saved history/);assert.deepEqual(await readFile(f),before);});
+
+test('recovery keeps protected content and history, preserves the original and rotates copies',async t=>{
+  const f=await temp(t),s=new StudioFiles(),h=fixture(),root=path.join(path.dirname(f),'recovery');
+  const saved=await s.save(f,req(h,null,'backup passphrase')),original=await readFile(f);
+  for(let i=0;i<4;i++){
+    h.commit('Change '+i,[{action:'insert',collection:'entities',record:makeEntity('Recovery private text '+i)}]);
+    await s.checkpoint(root,req(h,saved.token));
+  }
+  const {findRecovery,checkedRecoveryPath}=await import('../desktop/studio-files.mjs');
+  const latest=await findRecovery(root),{readdir}=await import('node:fs/promises');
+  assert.equal((await readdir(path.dirname(latest))).length,3);
+  assert.equal(await checkedRecoveryPath(root,latest),latest);
+  await assert.rejects(checkedRecoveryPath(root,f),/Invalid recovery file/);
+  assert.ok(!(await readFile(latest)).includes(Buffer.from('Recovery private text')));
+  await assert.rejects(s.load(latest,'wrong',{recovery:true}),/Wrong password/);
+  const opened=await s.load(latest,'backup passphrase',{recovery:true});
+  assert.equal(s.filename,null);
+  assert.equal(ProjectHistory.restore(opened.project,opened.history).canUndo,true);
+  assert.deepEqual(await readFile(f),original);
+  await assert.rejects(s.save(f,req(h,opened.token)),/new filename/);
+});

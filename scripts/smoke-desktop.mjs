@@ -13,7 +13,7 @@ const nativeExport = path.join(scratch,'demo.svg')
 let app
 try {
   const headless = process.platform === 'linux' ? ['--headless','--ozone-platform=headless'] : []
-  app = await _electron.launch({executablePath:require('electron'),args:[...headless,'--user-data-dir='+path.join(scratch,'state'),'.'],timeout:24000})
+  app = await _electron.launch({executablePath:require('electron'),args:[...headless,'--user-data-dir='+path.join(scratch,'state'),'--legacy','.'],timeout:24000})
   await app.evaluate(({dialog},paths)=>{
     dialog.showSaveDialog = async (_win,options) => ({
       canceled:false, filePath:options.defaultPath.endsWith('.atlas') ? paths.save : paths.export,

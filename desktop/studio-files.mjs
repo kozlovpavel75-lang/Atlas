@@ -1,7 +1,8 @@
-import { open } from 'node:fs/promises';
+import { open, realpath, readdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { decodeProject, encodeProject, writeAtomic } from '../src/core/container.mjs';
+import { decodeProject, encodeProject, writeAtomic, saveRecovery } from '../src/core/container.mjs';
+import { migrateLegacySession } from '../src/core/legacy.mjs';
 import { selectBlobs } from '../src/core/resources.mjs';
 const LIMIT=64*1024*1024;
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -12,15 +13,45 @@ export class StudioFiles {
   #active=null; #busy=false;
   async #run(fn){if(this.#busy)throw Error('File operation already in progress');this.#busy=true;try{return await fn();}finally{this.#busy=false;}}
   clear(){if(this.#busy)throw Error('File operation already in progress');this.#active=null;}
-  async load(filename,password){return this.#run(async()=>{checkPassword(password);const bytes=await readBytes(filename);const decoded=await decodeProject(bytes,{password,limit:LIMIT});const token=randomUUID();this.#active={token,filename:path.resolve(filename),hash:digest(bytes),projectId:decoded.project.id,password,blobs:decoded.blobs};return {token,project:decoded.project,history:decoded.history,protected:password!==undefined};});}
-  async save(filename,request){return this.#run(async()=>{
+  async load(filename,password,{recovery=false}={}){return this.#run(async()=>{
+    checkPassword(password);
+    const bytes=await readBytes(filename);
+    let decoded, legacy=false;
+    if(bytes.subarray(0,8).toString()==='ATLAS2\r\n'){
+      decoded=await decodeProject(bytes,{password,limit:LIMIT});
+    }else{
+      if(recovery||password!==undefined)throw Error('Unsupported or truncated ATLAS container');
+      const {readLegacyProject}=await import('./legacy-import.mjs');
+      const migrated=migrateLegacySession(readLegacyProject(bytes));
+      const project=migrated.project;
+      decoded={project,blobs:new Map(project.resources.map(({id})=>[id,migrated.readResource(id)]))};
+      legacy=true;
+    }
+    const token=randomUUID();
+    this.#active={token,filename:recovery||legacy?null:path.resolve(filename),hash:digest(bytes),projectId:decoded.project.id,password,blobs:decoded.blobs};
+    return {token,project:decoded.project,history:decoded.history,protected:password!==undefined,legacy};
+  });}
+  #capture(request){
     if(!request||typeof request!=='object'||Object.keys(request).some(k=>!['token','project','history','password'].includes(k))||!request.project||!request.history)throw Error('Invalid save request');
-    const {token,project,history,password}=request;checkPassword(password);
+    const {token,project,history,password}=request;
+    checkPassword(password);
     const existing=token===null?null:this.#active;
     if(token!==null&&(!existing||existing.token!==token||existing.projectId!==project.id))throw Error('Stale project session');
     if(existing&&password!==undefined)throw Error('Password changes require a separate migration');
+    return {existing,project,history,key:existing?existing.password:password};
+  }
+  get filename(){return this.#active?.filename??null;}
+  async checkpoint(root,request){return this.#run(async()=>{
+    const {existing,project,history,key}=this.#capture(request);
+    if(!existing)throw Error('Save the project before creating recovery snapshots');
+    const blobs=selectBlobs(project,history,existing.blobs);
+    await saveRecovery(root,project,{blobs,history,password:key,limit:LIMIT,keep:3});
+    return true;
+  });}
+  async save(filename,request){return this.#run(async()=>{
+    const {existing,project,history,key}=this.#capture(request);
     if(path.extname(filename).toLowerCase()!=='.atlas')throw Error('Expected .atlas extension');
-    const target=path.resolve(filename),key=existing?existing.password:password;
+    const target=path.resolve(filename);
     const blobs=selectBlobs(project,history,existing?.blobs??new Map());
     const bytes=await encodeProject(project,{blobs,history,password:key,limit:LIMIT});
     let disk;try{disk=await readBytes(target);}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -28,4 +59,27 @@ export class StudioFiles {
     await writeAtomic(target,bytes);
     const next=existing?.token??randomUUID();this.#active={token:next,filename:target,hash:digest(bytes),projectId:project.id,password:key,blobs};return {token:next,protected:key!==undefined};
   });}
+}
+
+const projectId=/^[A-Za-z0-9_-]{1,128}$/;
+const recoveryName=/^\d{13}-[a-f0-9]{16}\.atlas$/;
+export async function findRecovery(root){
+  let folders;
+  try { folders=await readdir(root,{withFileTypes:true}); }
+  catch (error) { if(error.code==='ENOENT')return null; throw error; }
+  let latest;
+  for(const folder of folders){
+    if(!folder.isDirectory()||!projectId.test(folder.name))continue;
+    const entries=await readdir(path.join(root,folder.name),{withFileTypes:true});
+    for(const file of entries){
+      if(file.isFile()&&recoveryName.test(file.name)&&(!latest||file.name>latest.name))latest={folder:folder.name,name:file.name};
+    }
+  }
+  return latest?path.join(root,latest.folder,latest.name):null;
+}
+export async function checkedRecoveryPath(root,filename){
+  const base=await realpath(root),candidate=await realpath(filename);
+  const [folder,name,...more]=path.relative(base,candidate).split(path.sep);
+  if(more.length||!projectId.test(folder)||!recoveryName.test(name??''))throw Error('Invalid recovery file');
+  return candidate;
 }

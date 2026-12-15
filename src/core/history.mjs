@@ -8,7 +8,7 @@ function isDeepStrictEqual(a,b){
   const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&isDeepStrictEqual(a[k],b[k]));
 }
 const utf8 = new TextEncoder();
-const roots = new Set(['entities','relations','events','sources','resources','sheets']);
+const roots = new Set(['entities','relations','events','sources','resources','sheets','presentations']);
 const copy = structuredClone;
 const error = message => { throw new Error(message); };
 const freeze = obj => { if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) { for (const v of Object.values(obj)) freeze(v); Object.freeze(obj); } return obj; };
@@ -20,7 +20,7 @@ function apply(project, ops) {
     if (!op || !['insert','replace','remove'].includes(op.action)) error('Invalid operation');
     let items, put;
     if (roots.has(op.collection) && op.sheetId === undefined) {
-      items = next[op.collection]; put = value => { next[op.collection] = value; };
+      items = next[op.collection] ?? []; put = value => { next[op.collection] = value; };
     } else if (['layers','elements'].includes(op.collection) && typeof op.sheetId === 'string') {
       const i = next.sheets.findIndex(s => s.id === op.sheetId);
       if (i < 0) error('Unknown sheet');
