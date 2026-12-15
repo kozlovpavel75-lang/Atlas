@@ -20,7 +20,35 @@ export function putMedia(h,{revision,sheetId,layerId,id,label,geometry,data,fit=
  const e={...old,id:old?.id??uuid(),kind:'rasterImage',layerId:l.id,label,geometry,image:{data:data??old?.image.data,fit,rotation,opacity},resourceIds:[]};validateMedia(e,s);h.commit('Image frame',[{action:old?'replace':'insert',collection:'elements',sheetId,...(old?{id:old.id}:{}),record:e}]);return e.id;
 }
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-export function renderMedia(e,editor,selected){const {x,y,w,h}=e.geometry,{data,fit,rotation,opacity}=e.image,side=rotation===90||rotation===270,iw=side?h:w,ih=side?w:h;return `<g${editor?' data-element="'+esc(e.id)+'" data-kind="rasterImage"':''}><g opacity="${opacity}" transform="translate(${x+w/2} ${y+h/2}) rotate(${rotation})"><image x="${-iw/2}" y="${-ih/2}" width="${iw}" height="${ih}" href="${esc(data)}" preserveAspectRatio="${fit==='cover'?'xMidYMid slice':'xMidYMid meet'}"/></g>${editor&&selected?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#0d9b9f" stroke-dasharray="4 3" pointer-events="none"/>`:''}</g>`;}
+export function renderMedia(e,editor,selected){const {x,y,w,h}=e.geometry,{data,fit,rotation,opacity}=e.image,side=rotation===90||rotation===270,iw=side?h:w,ih=side?w:h;return `<g${editor?' data-element="'+esc(e.id)+'" data-kind="rasterImage"':''}><g opacity="${opacity}" transform="translate(${x+w/2} ${y+h/2}) rotate(${rotation})"><image x="${-iw/2}" y="${-ih/2}" width="${iw}" height="${ih}" href="${esc(editor?data:pngForExport(data))}" preserveAspectRatio="${fit==='cover'?'xMidYMid slice':'xMidYMid meet'}"/></g>${editor&&selected?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#0d9b9f" stroke-dasharray="4 3" pointer-events="none"/>`:''}</g>`;}
 export function planAngle(a,b,c){if([a,b,c].some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n)||Math.abs(n)>1e7)))fail('Invalid angle points');const u=[a[0]-b[0],a[1]-b[1]],v=[c[0]-b[0],c[1]-b[1]],d=Math.hypot(...u)*Math.hypot(...v);if(!d)fail('Coincident angle points');return Math.atan2(Math.abs(u[0]*v[1]-u[1]*v[0]),u[0]*v[0]+u[1]*v[1])*180/Math.PI;}
 // Match exact shared fact IDs, not labels. Include event participation as a separate reason.
 export function relatedViews(p,sheetId,elementId){const s=p.sheets.find(s=>s.id===sheetId),e=s?.elements.find(e=>e.id===elementId);if(!e?.fact)return [];const f=e.fact,events=new Set(f.kind==='entity'?p.events.filter(x=>x.participantIds.includes(f.id)).map(x=>x.id):[]),out=[];for(const t of p.sheets)for(const v of t.elements){if(t.id===sheetId&&v.id===elementId)continue;if(v.fact?.kind===f.kind&&v.fact.id===f.id)out.push({sheetId:t.id,elementId:v.id,module:t.module,name:t.name,reason:'shared-fact'});else if(v.fact?.kind==='event'&&events.has(v.fact.id))out.push({sheetId:t.id,elementId:v.id,module:t.module,name:t.name,reason:'participant'});}return out;}
+
+// Keep only the chunks necessary to decode pixels and transparency. In particular,
+// text, EXIF, embedded profiles, unknown ancillary chunks and trailing data never leave via exports.
+export function pngForExport(data){
+  const prefix='data:image/png;base64,';
+  if(typeof data!=='string'||!data.startsWith(prefix)||data.length>2800000)throw Error('Invalid export raster');
+  const source=atob(data.slice(prefix.length));
+  const signature='\x89PNG\r\n\x1a\n';
+  if(!source.startsWith(signature))throw Error('Invalid PNG signature');
+  const keep=new Set(['IHDR','PLTE','IDAT','IEND','tRNS']);
+  const parts=[signature];
+  let offset=signature.length,hasPixels=false;
+  for(let i=0;i<16384&&offset+12<=source.length;i++){
+    const length=source.charCodeAt(offset)*16777216+source.charCodeAt(offset+1)*65536
+      +source.charCodeAt(offset+2)*256+source.charCodeAt(offset+3);
+    const type=source.slice(offset+4,offset+8),end=offset+12+length;
+    if(end>source.length||!(/^[A-Za-z]{4}$/).test(type)||(i===0)!==(type==='IHDR')
+      ||(type==='tRNS'&&length>256)||(!keep.has(type)&&/^[A-Z]/.test(type)))throw Error('Invalid PNG chunk');
+    if(keep.has(type))parts.push(source.slice(offset,end));
+    if(type==='IDAT'&&length)hasPixels=true;
+    if(type==='IEND'){
+      if(length||!hasPixels)throw Error('Invalid PNG end');
+      return prefix+btoa(parts.join(''));
+    }
+    offset=end;
+  }
+  throw Error('Incomplete or oversized PNG chunk list');
+}
