@@ -5,7 +5,8 @@ import {
   Search, Square, Sun, TextCursorInput, Undo2, X, Workflow, Scaling, GitBranch, RectangleHorizontal,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Shapes, Trash2, MoveUpRight, Crosshair,
 } from 'lucide-react'
-import FlowCanvas, { type FlowTool } from './FlowCanvas'
+import FlowCanvas, { measureNodeText, type FlowTool } from './FlowCanvas'
+import { fitTextBox } from './core/text-fit.mjs'
 import { arrangeGeometry, reorderLayer, type ArrangeMode, type StackDirection } from './core/arrange.mjs'
 import type { GeoTool, MapHandle } from './GeoCanvas'
 import Inspect, { Field, IconButton } from './Inspect'
@@ -255,6 +256,21 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
     patchCurrent(s => s.type === 'flow' ? { ...s,nodes:s.nodes.map(n => editing(n) ? { ...n,...patch as Partial<Node> } : n),
       edges:s.edges.map(e => editing(e) ? { ...e,...patch as Partial<Edge> } : e) }
       : { ...s,features:s.features.map(f => editing(f) ? { ...f,...patch as Partial<GeoFeature> } : f) })
+  }
+  function fitSelectedText() {
+    if(sheet.type!=='flow')return
+    const editable=new Set(sheet.layers.filter(l=>l.visible&&!l.locked&&l.opacity>0).map(l=>l.id))
+    const patches=new Map<string,Partial<Node>>()
+    let overflow=false
+    try {
+      for(const n of sheet.nodes.filter(n=>selected.includes(n.id)&&editable.has(n.layerId)&&n.kind!=='image'&&n.kind!=='line')){
+        const fitted=fitTextBox(n.label,n,n.kind,text=>measureNodeText(n,text),{maxWidth:Math.max(n.w,600)})
+        if(fitted.w!==n.w||fitted.h!==n.h)patches.set(n.id,{w:fitted.w,h:fitted.h})
+        overflow ||= fitted.overflow
+      }
+      patchNodes(patches)
+      if(overflow)notify(t('Частина тексту не вміщується','Some text does not fit'),true)
+    } catch(err){error(err)}
   }
   function patchNodes(patches: Map<string, Partial<Node>>) {
     if(sheet.type!=='flow'||!patches.size)return
@@ -506,6 +522,7 @@ function Editor({ language, chooseLanguage }: { language:'uk'|'en'; chooseLangua
         {isFlow && <div className="tool-group"><h2>{t('Розташування','Arrange')}</h2>
           <label><input type="checkbox" checked={snapGrid} onChange={e=>setSnapGrid(e.target.checked)} /> {t('Прив’язка до сітки','Snap to grid')}</label>
           <label><input type="checkbox" checked={smartGuides} onChange={e=>setSmartGuides(e.target.checked)} /> {t('Розумні напрямні','Smart guides')}</label>
+          <button type="button" className="tool" disabled={!selected.length} onClick={fitSelectedText}><Scaling />{t('Розмір під текст','Fit to text')}</button>
           <select aria-label={t('Вирівнювання','Alignment')} value="" disabled={selected.length<2}
             onChange={e=>{if(e.target.value)align(e.target.value as ArrangeMode)}}>
             <option value="">{t('Вирівняти…','Align…')}</option>

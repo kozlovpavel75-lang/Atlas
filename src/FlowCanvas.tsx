@@ -2,29 +2,24 @@ import { useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { visibleLayers, type Edge, type Flow, type Node, type Project } from './model'
 import { resizeGeometry, type ResizeHandle } from './core/arrange.mjs'
 import { dragGeometry, selectRectangle, type Guide } from './core/drag.mjs'
+import { routeForEditor } from './core/routing.mjs'
+import { wrapText } from './core/text-fit.mjs'
 
 export type FlowTool = 'select' | 'connect' | Exclude<Node['kind'], 'image'>
 type XY = { x: number; y: number }
 type Drag = { pointerId:number; start:XY; nodes:Node[]; stationary:Node[]; resize:ResizeHandle | false }
 type Marquee = { pointerId:number; start:XY; end:XY; initial:string[]; additive:boolean }
 
-function textLines(label: string, width: number, limit = 8) {
-  const size = Math.max(4, Math.floor(width / 8))
-  return label.split('\n').flatMap(paragraph => {
-    const lines: string[] = []
-    let remaining = paragraph
-    while (remaining.length > size && lines.length < limit) {
-      const space = remaining.lastIndexOf(' ', size)
-      const cut = space > 0 ? space : size
-      lines.push(remaining.slice(0, cut))
-      remaining = remaining.slice(cut).trimStart()
-    }
-    lines.push(remaining)
-    return lines
-  }).slice(0, limit)
+let measureContext: CanvasRenderingContext2D | null = null
+export function measureNodeText(node: Node, text: string) {
+  measureContext ??= document.createElement('canvas').getContext('2d')
+  if(!measureContext)return text.length*8
+  measureContext.font=(node.kind==='text'?'400':'600')+' 14px Arial, sans-serif'
+  return measureContext.measureText(text).width
 }
 function placeText(node: Node) {
-  const lines = textLines(node.label, node.kind === 'diamond' ? node.w * .6 : node.w - 20, Math.max(1, Math.floor(node.h / 18)))
+  const fraction=node.kind==='diamond'?.5:node.kind==='ellipse'?.7:1
+  const lines=wrapText(node.label,Math.max(1,(node.w-20)*fraction),text=>measureNodeText(node,text)).slice(0,Math.max(1,Math.floor((node.h-20)*fraction/18)))
   return <text x={node.w / 2} y={node.h / 2 - (lines.length - 1) * 9} fill={node.ink} textAnchor="middle"
     dominantBaseline="central" fontFamily="Arial, sans-serif" fontSize={14} fontWeight={node.kind === 'text' ? 400 : 600}>
     {lines.map((line, i) => <tspan key={i} x={node.w / 2} dy={i === 0 ? 0 : 18}>{line}</tspan>)}
@@ -52,11 +47,18 @@ function perimeter(node: Node, away: XY) {
   const divisor = node.kind === 'ellipse' ? Math.hypot(x, y) : node.kind === 'diamond' ? x + y : Math.max(x, y)
   return { x: mid.x + dx / divisor, y: mid.y + dy / divisor }
 }
-function edgePath(edge: Edge, from: Node, to: Node) {
+function edgePath(edge: Edge, from: Node, to: Node, obstacles: Node[]) {
   const a = perimeter(from, center(to))
   const b = perimeter(to, center(from))
   const x = (a.x + b.x) / 2
   const y = (a.y + b.y) / 2
+  if(edge.route==='orthogonal'&&obstacles.length<=200){
+    const routed=routeForEditor(a,b,obstacles)
+    if(routed.ok&&routed.points.length>=2){
+      const points=routed.points,tip=points[points.length-2],middle=points[Math.floor(points.length/2)]
+      return {d:points.map((p,i)=>(i?'L ':'M ')+p.x+' '+p.y).join(' '),x:middle.x,y:middle.y,b,angle:Math.atan2(b.y-tip.y,b.x-tip.x),fallback:false}
+    }
+  }
   const vertical = Math.abs(a.y - b.y) > Math.abs(a.x - b.x)
   const bends = vertical ? [{x:a.x,y},{x:b.x,y}] : [{x,y:a.y},{x,y:b.y}]
   const [u,v] = bends
@@ -64,7 +66,7 @@ function edgePath(edge: Edge, from: Node, to: Node) {
     : edge.route === 'curve' ? `C ${u.x} ${u.y} ${v.x} ${v.y} ${b.x} ${b.y}` : `L ${b.x} ${b.y}`
   const tip = edge.route === 'straight' || (v.x === b.x && v.y === b.y) ? a : v
   const angle = Math.atan2(b.y - tip.y, b.x - tip.x)
-  return { d: `M ${a.x} ${a.y} ` + path, x, y, b, angle }
+  return { d: `M ${a.x} ${a.y} ` + path, x, y, b, angle, fallback:edge.route==='orthogonal' }
 }
 
 interface Props {
@@ -167,10 +169,10 @@ export default function FlowCanvas(props: Props) {
         {sheet.edges.filter(e => e.layerId === layer.id).map(edge => {
           const from = lookup.get(edge.from), to = lookup.get(edge.to)
           if (!from || !to) return null
-          const { d, x, y, b, angle } = edgePath(edge, from, to)
+          const { d, x, y, b, angle, fallback } = edgePath(edge, from, to, nodes.filter(n=>n.id!==from.id&&n.id!==to.id&&layerMap.has(n.layerId)&&n.opacity>0))
           const line = selected.includes(edge.id)
           const width = Math.min(340, edge.label.length * 7 + 14)
-          return <g key={edge.id} data-edge={edge.id} onPointerDown={e => {
+          return <g key={edge.id} data-edge={edge.id} data-routing-fallback={fallback||undefined} onPointerDown={e => {
             if (e.button !== 0 || tool !== 'select') return
             e.stopPropagation()
             select(e.shiftKey ? [...new Set([...selected, edge.id])] : [edge.id])

@@ -1,0 +1,52 @@
+import { boundsOf } from './canvas.mjs';
+const fail=message=>{throw new Error(message);};
+// Group members share their parent's layer; coordinates remain in sheet space.
+export function validateGroups(elements){
+  for(const e of elements.values()){
+    if(e.kind==='group'&&(typeof e.label!=='string'||e.label.length>200||e.fact||e.resourceIds.length||typeof e.collapsed!=='boolean'))fail('Invalid group');
+    if(e.parentGroupId===undefined)continue;
+    if(!['shape','group'].includes(e.kind))fail('Unsupported group member');
+    let child=e,depth=0;const seen=new Set([e.id]);
+    while(child.parentGroupId!==undefined){
+      const p=elements.get(child.parentGroupId);
+      if(!p||p.kind!=='group'||p.layerId!==child.layerId)fail('Invalid parent group');
+      if(seen.has(p.id)||++depth>32)fail('Cyclic or too deeply nested group');
+      seen.add(p.id);child=p;
+    }
+  }
+}
+export function groupDescendants(sheet,ids){
+  const children=new Map();for(const e of sheet.elements)if(e.parentGroupId!==undefined){const list=children.get(e.parentGroupId)??[];list.push(e.id);children.set(e.parentGroupId,list);}
+  const found=new Set(ids),queue=[...found];for(let i=0;i<queue.length;i++)for(const id of children.get(queue[i])??[])if(!found.has(id)){found.add(id);queue.push(id);}
+  return found;
+}
+export function groupBounds(sheet,id,padding=16){
+  if(!Number.isFinite(padding)||padding<0||padding>10000||!sheet.elements.some(e=>e.id===id&&e.kind==='group'))fail('Invalid group bounds');
+  const ids=groupDescendants(sheet,[id]);const b=boundsOf(sheet.elements.filter(e=>ids.has(e.id)&&e.kind==='shape').map(e=>e.geometry));
+  return b?{x:b.x-padding,y:b.y-padding,w:b.w+2*padding,h:b.h+2*padding}:null;
+}
+export function executeGroupCommand(session,cmd){
+  const fields={group:['ids','label'],ungroup:['groupId'],moveGroup:['groupId','dx','dy'],collapseGroup:['groupId','collapsed']};
+  if(!cmd||!Object.hasOwn(fields,cmd.type)||Object.keys(cmd).some(k=>!['type','revision','sheetId',...fields[cmd.type]].includes(k)))fail('Unknown group command');
+  const p=session.project;if(p.revision!==cmd.revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===cmd.sheetId);if(!s)fail('Unknown sheet');
+  const get=id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');return e;};
+  const replace=e=>({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:e});let ops=[],createdId;
+  if(cmd.type==='group'){
+    if(!Array.isArray(cmd.ids)||cmd.ids.length<2||new Set(cmd.ids).size!==cmd.ids.length||typeof cmd.label!=='string'||!cmd.label.trim()||cmd.label.length>200)fail('Invalid group selection');
+    const items=cmd.ids.map(get),first=items[0];if(items.some(e=>!['shape','group'].includes(e.kind)||e.layerId!==first.layerId||e.parentGroupId!==first.parentGroupId))fail('Group requires siblings on one layer');
+    createdId=globalThis.crypto.randomUUID();const group={id:createdId,kind:'group',layerId:first.layerId,label:cmd.label,collapsed:false,resourceIds:[],...(first.parentGroupId===undefined?{}:{parentGroupId:first.parentGroupId})};
+    ops=[{action:'insert',collection:'elements',sheetId:s.id,record:group},...items.map(e=>replace({...e,parentGroupId:createdId}))];
+  }else{
+    const group=get(cmd.groupId);if(group.kind!=='group')fail('Not a group');
+    if(cmd.type==='ungroup'){
+      ops=s.elements.filter(e=>e.parentGroupId===group.id).map(e=>{const {parentGroupId,...rest}=e;return replace({...rest,...(group.parentGroupId===undefined?{}:{parentGroupId:group.parentGroupId})});});
+      ops.push({action:'remove',collection:'elements',sheetId:s.id,id:group.id});
+    }else if(cmd.type==='collapseGroup'){
+      if(typeof cmd.collapsed!=='boolean')fail('Invalid collapse state');ops=[replace({...group,collapsed:cmd.collapsed})];
+    }else{
+      if(![cmd.dx,cmd.dy].every(Number.isFinite))fail('Invalid group movement');const ids=groupDescendants(s,[group.id]);
+      ops=s.elements.filter(e=>ids.has(e.id)&&e.kind==='shape').map(e=>{const g=e.geometry,x=g.x+cmd.dx,y=g.y+cmd.dy;if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e7))fail('Group movement outside limits');return replace({...e,geometry:{...g,x,y}});});
+    }
+  }
+  return {changed:session.commit(cmd.type,ops),revision:session.project.revision,...(createdId?{createdId}:{})};
+}

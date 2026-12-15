@@ -1,4 +1,5 @@
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
+import { validateGroups } from './groups.mjs';
 export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -59,6 +60,7 @@ export function validateProject(p) {
         } else if (e.mode!=='snapshot'||e.sheetId!==undefined||!e.snapshot) fail('Invalid component snapshot');
       }
     }
+    validateGroups(elements);
     dependencies.set(s.id,links);
   }
   // Kahn topological check avoids recursion on long chains of sheets.

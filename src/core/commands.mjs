@@ -1,4 +1,5 @@
 import { MODULES, makeEntity, entityView } from './project.mjs';
+import { groupDescendants } from './groups.mjs';
 const fail = message => { throw new Error(message); };
 const id = () => globalThis.crypto.randomUUID();
 const str = (v, max=200) => { if(typeof v!=='string'||!v.trim()||v.length>max)fail('Invalid text');return v; };
@@ -46,7 +47,7 @@ export function executeCommand(session,cmd){
     }else if(cmd.type==='connect'){
       editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
     }else if(cmd.type==='deleteViews'){
-      const items=selected(s,cmd.ids),ids=new Set(items.map(e=>e.id));let changed=true;while(changed){changed=false;for(const e of s.elements)if(e.kind==='connector'&&!ids.has(e.id)&&(ids.has(e.from)||ids.has(e.to))){editable(s,e.layerId);ids.add(e.id);changed=true;}}
+      const items=selected(s,cmd.ids),ids=groupDescendants(s,items.map(e=>e.id));let changed=true;while(changed){changed=false;for(const e of s.elements)if(e.kind==='connector'&&!ids.has(e.id)&&(ids.has(e.from)||ids.has(e.to))){editable(s,e.layerId);ids.add(e.id);changed=true;}}
       ops=[...ids].map(key=>remove('elements',key,s.id));
     }
   }
