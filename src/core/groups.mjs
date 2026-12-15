@@ -1,3 +1,4 @@
+import { uuid } from './ids.mjs';
 import { boundsOf } from './canvas.mjs';
 const fail=message=>{throw new Error(message);};
 // Group members share their parent's layer; coordinates remain in sheet space.
@@ -34,7 +35,7 @@ export function executeGroupCommand(session,cmd){
   if(cmd.type==='group'){
     if(!Array.isArray(cmd.ids)||cmd.ids.length<2||new Set(cmd.ids).size!==cmd.ids.length||typeof cmd.label!=='string'||!cmd.label.trim()||cmd.label.length>200)fail('Invalid group selection');
     const items=cmd.ids.map(get),first=items[0];if(items.some(e=>!['shape','group'].includes(e.kind)||e.layerId!==first.layerId||e.parentGroupId!==first.parentGroupId))fail('Group requires siblings on one layer');
-    createdId=globalThis.crypto.randomUUID();const group={id:createdId,kind:'group',layerId:first.layerId,label:cmd.label,collapsed:false,resourceIds:[],...(first.parentGroupId===undefined?{}:{parentGroupId:first.parentGroupId})};
+    createdId=uuid();const group={id:createdId,kind:'group',layerId:first.layerId,label:cmd.label,collapsed:false,resourceIds:[],...(first.parentGroupId===undefined?{}:{parentGroupId:first.parentGroupId})};
     ops=[{action:'insert',collection:'elements',sheetId:s.id,record:group},...items.map(e=>replace({...e,parentGroupId:createdId}))];
   }else{
     const group=get(cmd.groupId);if(group.kind!=='group')fail('Not a group');

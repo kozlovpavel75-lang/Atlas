@@ -1,5 +1,13 @@
 import { validateProject } from './project.mjs';
-import { isDeepStrictEqual } from 'node:util';
+// Project records are JSON data; compare without a Node-only dependency.
+function isDeepStrictEqual(a,b){
+  if(Object.is(a,b))return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  if(Object.getPrototypeOf(a)!==Object.getPrototypeOf(b))return false;
+  if(!Array.isArray(a)&&![Object.prototype,null].includes(Object.getPrototypeOf(a)))return false;
+  const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&isDeepStrictEqual(a[k],b[k]));
+}
+const utf8 = new TextEncoder();
 const roots = new Set(['entities','relations','events','sources','resources','sheets']);
 const copy = structuredClone;
 const error = message => { throw new Error(message); };
@@ -91,7 +99,7 @@ export class ProjectHistory {
   get historyBytes(){return this.#used;}
   get journal(){return copy(this.#journal);}
   #log(action,label){this.#journal.push({action,label,revision:this.#project.revision}); if(this.#journal.length>this.#limit)this.#journal.shift();}
-  #entry(label,ops){return {label,ops,size:Buffer.byteLength(JSON.stringify({label,ops}))};}
+  #entry(label,ops){return {label,ops,size:utf8.encode(JSON.stringify({label,ops})).byteLength};}
   #trim(){while(this.#used>this.#bytes||this.#undo.length+this.#redo.length>this.#limit){const e=this.#undo.shift()??this.#redo.shift();if(!e)break;this.#used-=e.size;}}
   commit(label,operations){
     if(typeof label!=='string'||!label.trim()||label.length>200||!Array.isArray(operations))error('Invalid transaction');

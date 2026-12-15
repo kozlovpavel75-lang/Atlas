@@ -1,3 +1,4 @@
+import { uuid } from './ids.mjs';
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
 import { validateGroups } from './groups.mjs';
 import { validateAppearance, validateBackgrounds } from './appearance.mjs';
@@ -5,7 +6,7 @@ import { validateStyleLibrary, validateContainer, validateLegend } from './prese
 export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
-const id = () => globalThis.crypto.randomUUID();
+const id = () => uuid();
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const kinds = ['entity','relation','event'];
 

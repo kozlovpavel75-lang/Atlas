@@ -1,0 +1,47 @@
+import {validateProject} from './project.mjs';
+import {shapePaint,backgroundPaint} from './appearance.mjs';
+import {groupBounds,groupDescendants} from './groups.mjs';
+import {containerBounds,legendRows} from './presentation.mjs';
+import {boundsOf,perimeter} from './canvas.mjs';
+import {routeForEditor} from './routing.mjs';
+import {wrapText} from './text-fit.mjs';
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
+const validBox=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e6&&g.h<=1e6&&Math.abs(g.x)<=1e7&&Math.abs(g.y)<=1e7;
+const safeColor=(v,fallback)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:fallback;
+const opacity=v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):1;
+const kind=e=>e.shape??e.legacy?.kind??'rect';
+const center=g=>({x:g.x+g.w/2,y:g.y+g.h/2});
+function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,...extra})}/>`;}
+function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
+function shape(g,k,a){if(k==='ellipse')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;if(k==='diamond')return `<polygon${attrs({points:`${g.x+g.w/2},${g.y} ${g.x+g.w},${g.y+g.h/2} ${g.x+g.w/2},${g.y+g.h} ${g.x},${g.y+g.h/2}`,...a})}/>`;if(k==='line')return `<line${attrs({x1:g.x,y1:g.y+g.h,x2:g.x+g.w,y2:g.y,...a})}/>`;return box(g,{rx:k==='round'?Math.min(20,g.h/2):0,...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});}
+// Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
+export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport}={}){
+  validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
+  const warnings=[],defs=[],parts=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
+  const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
+  const getLabel=e=>typeof e.labelOverride==='string'?e.labelOverride:e.fact?(facts.get(e.fact.kind+':'+e.fact.id)?.label??''):e.label??'';
+  const visible=e=>!!layers.get(e.layerId)?.visible&&opacity(layers.get(e.layerId).opacity)>0&&opacity(e.style?.opacity)>0;
+  const hiddenBy=new Map();for(const e of sheet.elements){let parent=items.get(e.parentGroupId),last;while(parent){if(parent.collapsed)last=parent.id;parent=items.get(parent.parentGroupId);}if(last)hiddenBy.set(e.id,last);}
+  const shown=e=>visible(e)&&!hiddenBy.has(e.id);
+  const groups=new Map();for(const e of sheet.elements.filter(e=>e.kind==='group'&&shown(e))){const g=e.container?containerBounds(sheet,e.id):groupBounds(sheet,e.id,12);if(g){groups.set(e.id,e.collapsed?{x:g.x,y:g.y,w:Math.max(160,Math.min(g.w,280)),h:48}:g);}}
+  const shapes=sheet.elements.filter(e=>e.kind==='shape'&&shown(e)&&validBox(e.geometry));const shapeMap=new Map(shapes.map(e=>[e.id,e.geometry]));
+  for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
+  const bounds=boundsOf([...shapeMap.values(),...groups.values()])??{x:0,y:0,w:1000,h:650};
+  const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
+  const area=boundsOf([bounds,...(legend.length?[{...lp,w:248,h:40+Math.min(legend.length,200)*22}]:[])]);
+  const g=viewport??{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)};if(!validBox(g))throw Error('Invalid viewport');
+  const bg=backgroundPaint('aatlas',sheet.backgrounds,target);defs.push(bg.defs);
+  let seq=0;const next=()=>`aatlas-${++seq}`;const editor=target==='screen';
+  const groupDepth=e=>{let n=0;while(e.parentGroupId){n++;e=items.get(e.parentGroupId);}return n;};
+  const selectAttrs=e=>editor?{'data-element':e.id,'data-kind':e.kind}:{};
+  for(const l of sheet.layers){if(!l.visible||opacity(l.opacity)===0)continue;const layer=[];
+    for(const e of sheet.elements.filter(e=>e.layerId===l.id&&groups.has(e.id)).sort((a,b)=>groupDepth(a)-groupDepth(b))){const b=groups.get(e.id),c=e.container;layer.push(`<g${attrs(selectAttrs(e))}>${box(b,{rx:c?.radius??8,fill:c?.fill??'#edf3f7','fill-opacity':c?.opacity??.35,stroke:c?.stroke??'#829bad','stroke-dasharray':c?'none':'5 4'})}${label(b.x+10,b.y+18,(e.collapsed?'▸ ':'')+getLabel(e).slice(0,100),{fill:'#233b51','font-weight':600})}</g>`);}
+    for(const e of sheet.elements.filter(e=>e.layerId===l.id&&e.kind==='connector'&&shown(e))){const aId=hiddenBy.get(e.from)??e.from,bId=hiddenBy.get(e.to)??e.to;if(aId===bId)continue;const a=shapeMap.get(aId)??groups.get(aId),b=shapeMap.get(bId)??groups.get(bId);if(!a||!b)continue;const start=perimeter(a,groups.has(aId)?'rect':kind(items.get(aId)),center(b)),end=perimeter(b,groups.has(bId)?'rect':kind(items.get(bId)),center(a));const obs=[...shapeMap,...groups].filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);const routed=obs.length<=200?routeForEditor(start,end,obs):{ok:false};const points=routed.ok?routed.points:[start,end];if(!routed.ok)warnings.push('Route fallback: '+e.id);const d=points.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' '),tip=points.at(-2)??start,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI;const stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e');const mid=points[Math.floor((points.length-1)/2)],after=points[Math.min(points.length-1,Math.floor((points.length-1)/2)+1)];layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${getLabel(e)?label((mid.x+after.x)/2,(mid.y+after.y)/2-8,getLabel(e).slice(0,120),{'text-anchor':'middle',fill:'#233b51'}):''}</g>`);}
+    for(const e of shapes.filter(e=>e.layerId===l.id)){const b=e.geometry,k=kind(e),pid=next();const style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);const fraction=k==='diamond'?.5:k==='ellipse'?.7:1;const width=Math.max(1,(b.w-20)*fraction);const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));if(lines.length>cap||lines.some(s=>measure(s)>width))warnings.push('Text overflow: '+e.id);const visibleLines=lines.slice(0,cap);const clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);const title=k==='image'?'[Зображення]':null;layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${(title?[title]:visibleLines).map((s,i,all)=>label(b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);}
+    parts.push(`<g opacity="${opacity(l.opacity)}">${layer.join('')}</g>`);
+  }
+  if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:248,h:40+rows.length*22},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const y=lp.y+43+i*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');return box({x:lp.x+12,y:y-11,w:12,h:12},{rx:2,fill:c})+label(lp.x+32,y,(r.dimension?r.dimension+': ':'')+r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
+  if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill})}${parts.join('')}</svg>`,bounds:g,warnings};
+}

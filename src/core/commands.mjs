@@ -1,7 +1,8 @@
+import { uuid } from './ids.mjs';
 import { MODULES, makeEntity, entityView } from './project.mjs';
 import { groupDescendants } from './groups.mjs';
 const fail = message => { throw new Error(message); };
-const id = () => globalThis.crypto.randomUUID();
+const id = () => uuid();
 const str = (v, max=200) => { if(typeof v!=='string'||!v.trim()||v.length>max)fail('Invalid text');return v; };
 const num = (v, min=-1e7,max=1e7) => {if(!Number.isFinite(v)||v<min||v>max)fail('Invalid number');return v;};
 const kinds = ['rect','round','ellipse','diamond','text'];
