@@ -1,3 +1,4 @@
+import {mountTextParser} from './text-parser-panel.mjs';
 import {mountInfoFree} from './info-free-panel.mjs';
 import {mountFlowPlan} from './flow-plan-panel.mjs';
 import {mountTimeStructure} from './time-structure-panel.mjs';
@@ -83,4 +84,5 @@ const refreshGeo=mountGeoPanel({history:()=>history,sheet,layerId:()=>layerId,se
 const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
+mountTextParser({history:()=>history,openImported:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 new ResizeObserver(()=>{if(history)drawCanvas();}).observe(ui);demo();
