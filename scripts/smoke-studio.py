@@ -1,0 +1,202 @@
+"""Offline Chromium renderer integration smoke, not Electron/Windows acceptance.
+
+Uses the checkout's real HTML, ESM modules and panels with only relative import
+specifiers rewritten to an in-memory import map. No application code stubs.
+Run with Python playwright installed; set ATLAS_CHROMIUM to browser executable.
+"""
+import base64
+import json
+import os
+import posixpath
+import re
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1] / 'src'
+RELATIVE = re.compile(r"(?m)(\bfrom\s*|\bimport\s*|\bimport\(\s*)(['\"])(\.{1,2}/[^'\"]+)\2")
+
+
+def embedded_studio():
+    imports = {}
+    for f in sorted([*(ROOT/'core').glob('*.mjs'), *(ROOT/'studio').glob('*.mjs')]):
+        key = f.relative_to(ROOT).as_posix()
+        source = RELATIVE.sub(lambda m: m[1]+m[2]+'atlas/'+posixpath.normpath(posixpath.join(posixpath.dirname(key), m[3]))+m[2], f.read_text(encoding='utf-8'))
+        imports['atlas/'+key] = 'data:text/javascript;base64,'+base64.b64encode(source.encode()).decode()
+    html = (ROOT/'studio/index.html').read_text(encoding='utf-8')
+    marker = '<script type="module" src="./studio.mjs"></script>'
+    assert html.count(marker) == 1
+    return html.replace(marker, '<script type="importmap">'+json.dumps({'imports': imports})+'</script><script type="module">import "atlas/studio/studio.mjs";</script>')
+
+
+def smoke(page):
+    page.set_default_timeout(3500)
+    page.on('dialog', lambda d: d.accept())
+    errors, network = [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    page.on('request', lambda r: network.append(r.url) if r.url.startswith(('http:', 'https:', 'ws:', 'wss:')) else None)
+    page.set_content(embedded_studio(), wait_until='load')
+    q = page.locator
+    done = []
+    def check(label):
+        assert not errors, errors
+        assert not network, network
+        done.append(label)
+        print('PASS', label, flush=True)
+    def click(selector):
+        q(selector).click()
+    def category(name):
+        page.locator('.atlas-categories button').get_by_text(name, exact=True).click()
+    def reveal(selector):
+        # Open only existing disclosure controls using their summaries.
+        node = q(selector)
+        while True:
+            details = node.locator('xpath=ancestor::details[not(@open)]').first
+            if not details.count():
+                break
+            details.locator(':scope > summary').click()
+        expect(node).to_be_visible()
+        return node
+    def sheet(module, name=None):
+        category('Створення')
+        q('#wiz-module').select_option(module)
+        q('#wiz-name').fill(name or 'Smoke '+module)
+        q('#wiz-source').select_option('blank')
+        click('#wiz-create')
+        expect(q('#tabs button.active')).to_contain_text(module+' · '+(name or 'Smoke '+module))
+        category('Дані модуля')
+    def canvas_count(kind, n):
+        expect(q('#canvas [data-kind="'+kind+'"]')).to_have_count(n)
+    expect(q('#canvas svg')).to_have_count(1)
+    canvas_count('shape', 5)
+    canvas_count('connector', 4)
+    check('startup: actual demo and all modules mounted')
+    # Draw a sixth node, undo and redo it.
+    click('[data-tool="rect"]')
+    q('#newLabel').fill('Smoke block')
+    q('#canvas').click(position={'x': 55, 'y': 55})
+    canvas_count('shape', 6)
+    click('#undo'); canvas_count('shape', 5)
+    click('#redo'); canvas_count('shape', 6)
+    click('[data-tool="select"]')
+    check('FLOW: drawing, undo and redo')
+    # A second click should preserve explicit first-endpoint guidance.
+    click('[data-tool="connect"]')
+    q('#canvas [data-kind="shape"]').first.click()
+    expect(q('#status')).to_contain_text('Оберіть кінцевий об’єкт')
+    q('#canvas [data-kind="shape"]').nth(1).click()
+    canvas_count('connector', 5)
+    click('[data-tool="select"]')
+    check('FLOW: two-click connector guidance and creation')
+    # Reviewed text import creates three actual sheets and fact-backed views.
+    category('Створення')
+    reveal('#parser-text').fill('A -> B | works\n2026-12-01: Review event\n50.25,26.5')
+    click('#parser-scan')
+    expect(q('#parser-review input[type=checkbox]')).to_have_count(3)
+    click('#parser-all'); click('#parser-apply')
+    expect(q('#tabs button.active')).to_contain_text('LINK')
+    expect(q('#tabs button')).to_have_count(4)
+    canvas_count('shape', 2)
+    canvas_count('connector', 1)
+    check('LINK/TIME/GEO: reviewed parser creates three editable sheets')
+    category('Дані модуля')
+    click('#link-stats')
+    expect(q('#link-result')).to_contain_text('Компоненти')
+    check('LINK: graph statistics')
+    q('#tabs button').get_by_text('GEO · Імпорт', exact=False).click()
+    expect(q('#geo-add')).to_be_visible()
+    q('#geo-name').fill('Smoke point'); q('#geo-coords').fill('50.30,26.60'); click('#geo-add')
+    expect(q('#geo-result')).to_contain_text('Додано: 1')
+    canvas_count('geo', 2)
+    check('GEO: coordinate creation and rendering')
+    q('#tabs button').get_by_text('TIME · Імпорт', exact=False).click()
+    q('#ts-label').fill('Unknown event'); q('#ts-precision').select_option('unknown'); click('#ts-add')
+    expect(q('#canvas svg')).to_contain_text('Unknown event')
+    check('TIME: unknown date event')
+    sheet('STRUCTURE')
+    expect(q('#ts-relate')).to_be_visible()
+    expect(q('#ts-add')).not_to_be_visible()
+    category('Малювання')
+    q('#newLabel').fill('Manager'); click('#entity')
+    expect(q('#entities option:checked')).to_have_text('Manager')
+    click('#entityView'); click('#fit')
+    first = q('#canvas [data-kind="shape"]').first
+    bounds = first.bounding_box()
+    x, y = bounds['x']+bounds['width']/2, bounds['y']+bounds['height']/2
+    page.mouse.move(x,y); page.mouse.down(); page.mouse.move(x+110,y-100,steps=5); page.mouse.up()
+    q('#newLabel').fill('Worker'); click('#entity')
+    expect(q('#entities option:checked')).to_have_text('Worker')
+    click('#entityView'); click('#fit')
+    canvas_count('shape',2)
+    q('#canvas [data-kind="shape"]').first.click()
+    q('#canvas [data-kind="shape"]').nth(1).click(modifiers=['Shift'])
+    category('Дані модуля'); click('#ts-relate'); canvas_count('connector',1)
+    check('STRUCTURE: real hierarchy, shared facts and drag')
+    category('Малювання'); q('#canvas [data-kind="shape"]').first.click()
+    previous = q('#label').input_value()
+    click('#layers .layer button[title="locked"]')
+    q('#label').fill('Forbidden rename'); click('#rename')
+    expect(q('#status')).to_contain_text('Шар заблоковано')
+    expect(q('#canvas svg')).not_to_contain_text('Forbidden rename')
+    click('#layers .layer button[title="locked"]')
+    expect(q('#label')).to_have_value(previous)
+    check('workspace: locked shared view cannot be renamed')
+    # Change the active tool then switch sheet; clicking must not create a node.
+    click('[data-tool="rect"]'); q('#tabs button').first.click()
+    expect(q('[data-tool="select"]')).to_have_class('active')
+    check('workspace: tool reset after sheet change')
+    sheet('PLAN')
+    q('#fp-points').fill('0,0\n100,0'); q('#fp-meters').fill('5'); click('#fp-scale')
+    expect(q('#fp-result')).to_contain_text('Масштаб:')
+    q('#fp-mark').select_option('dimension'); q('#fp-name').fill('Wall width'); click('#fp-addmark')
+    canvas_count('planMark',1)
+    click('#fp-measure'); expect(q('#fp-result')).to_contain_text('5')
+    reveal('#media-angle').fill('0,0;1,0;1,1'); click('#media-measure'); expect(q('#media-result')).to_contain_text('90.00')
+    check('PLAN: calibration, dimension, angle')
+    sheet('INFO')
+    q('#if-label').fill('Smoke chart'); click('#if-add'); canvas_count('visual',1)
+    reveal('#cmp-source').select_option(index=0); q('#cmp-label').fill('Live view'); click('#cmp-add'); canvas_count('component',1)
+    check('INFO: chart and live component')
+    sheet('FREE')
+    q('#if-type').select_option('bezier'); q('#if-label').fill('Smoke curve'); q('#if-data').fill('[[0,0],[0,1],[1,0],[1,1]]'); click('#if-add'); canvas_count('visual',1)
+    check('FREE: editable curve')
+    # Search and switch back to a fact-backed element.
+    page.keyboard.press('Control+f'); q('.atlas-search input').fill('Review event')
+    q('.atlas-search-results button').first.click()
+    expect(q('#tabs button.active')).to_contain_text('TIME')
+    check('workspace: global search and cross-sheet navigation')
+    # No export preview can contaminate the canvas through duplicate SVG IDs.
+    category('Створення'); q('#wiz-module').select_option('FLOW'); q('#wiz-source').select_option('template'); click('#wiz-preview')
+    expect(q('#wiz-svg img')).to_have_count(1)
+    expect(q('#wiz-svg img')).to_have_js_property('complete', True)
+    assert q('#wiz-svg img').evaluate('(e)=>e.naturalWidth') > 0
+    check('workspace: isolated wizard preview')
+    # Exercise presentation in the real modal (no file dialog).
+    page.get_by_role('button',name='Режим: простий',exact=True).click()
+    category('Перевірка'); reveal('#rv-capture').click(); click('#rv-compare')
+    expect(q('#rv-preview img')).to_have_count(2)
+    expect(q('#rv-result')).to_contain_text('без змін 2')
+    check('review: side-by-side snapshots use isolated SVG images')
+    category('Експорт / показ'); reveal('#show-add').click(); click('#show-preview')
+    expect(q('dialog[open] #show-count')).to_have_text('1 / 1')
+    click('#show-close'); expect(q('dialog[open]')).to_have_count(0)
+    check('presentation: modal step playback')
+    # Export actual browser-generated SVG, verify contents, not only download.
+    with page.expect_download() as info:
+        click('#export')
+    svg = Path(info.value.path()).read_text(encoding='utf-8')
+    assert '<svg' in svg and 'Review event' in svg and 'data-element=' not in svg
+    check('export: actual SVG bytes')
+    return done
+
+
+if __name__ == '__main__':
+    with sync_playwright() as p:
+        exe = os.environ.get('ATLAS_CHROMIUM')
+        browser = p.chromium.launch(**({'executable_path': exe} if exe else {}), args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width':1440,'height':960}, accept_downloads=True)
+        try:
+            passed = smoke(page)
+            print(f'{len(passed)} integration scenarios passed; no observed web requests or uncaught browser errors')
+        finally:
+            browser.close()
