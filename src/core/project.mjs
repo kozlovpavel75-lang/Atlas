@@ -1,3 +1,4 @@
+import {validateInfoFree} from './info-free.mjs';
 import {validateFlowPlan} from './flow-plan.mjs';
 import {dateBounds} from './time-structure.mjs';
 import {validateGeoMeta} from './geo-meta.mjs';
@@ -78,6 +79,7 @@ export function validateProject(p) {
     }
     validateGroups(elements);
     validateFlowPlan(s,sheets);
+    validateInfoFree(s);
     dependencies.set(s.id,links);
   }
   // Kahn topological check avoids recursion on long chains of sheets.
