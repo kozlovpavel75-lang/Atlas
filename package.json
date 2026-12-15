@@ -14,7 +14,8 @@
     "desktop:next": "electron . --studio-next",
     "test:core": "node --test tests/*.test.mjs",
     "test": "npm run build && playwright test",
-    "package:win": "npm run build && node scripts/package-win.mjs"
+    "package:win": "npm run build && node scripts/package-win.mjs",
+    "package:engineering": "node scripts/package-engineering.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",

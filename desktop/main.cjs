@@ -10,7 +10,17 @@ const editorBridge = () => import('../src/core/editor-bridge.mjs')
 const exportLimit = 100 * 1024 * 1024
 const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.atlas-template', '.jpg', '.graphml', '.drawio'])
 let window
-const nextStudio=process.argv.includes('--studio-next')
+// The separately staged engineering package uses the new studio by default.
+// Existing developer/legacy packages keep the prior launch path and profile.
+const engineering=require('../package.json').atlasEngineering===true
+const nextStudio=engineering||process.argv.includes('--studio-next')
+if(engineering&&app.isPackaged){
+  try{require('./profile.cjs').prepareProfile(app)}catch(err){
+    dialog.showErrorBox('ATLAS Engineering','Не вдалося підготувати папку профілю: '+err.message)
+    app.exit(1)
+    return
+  }
+}
 let studioFiles, fileDialogBusy=false
 const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','media'])
 
