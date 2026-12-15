@@ -1,3 +1,4 @@
+import {validateBasemap} from './geo-basemap.mjs';
 import { uuid } from './ids.mjs';
 import { validateLinkRelation } from './link.mjs';
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
@@ -49,6 +50,7 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if(s.basemap!==undefined){if(s.module!=='GEO')fail('Basemap requires GEO sheet');validateBasemap(s.basemap);}
     if (s.backgrounds!==undefined) validateBackgrounds(s.backgrounds);
     if (s.styles!==undefined) validateStyleLibrary(s.styles);
     if (s.legendConfig!==undefined) validateLegend(s.legendConfig);

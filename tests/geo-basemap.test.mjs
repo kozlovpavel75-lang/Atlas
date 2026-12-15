@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseCoordinate} from '../src/core/geo.mjs';
+import {utmToWgs84} from '../src/core/utm.mjs';
+import {validateBasemap,setBasemap,basemapBox} from '../src/core/geo-basemap.mjs';
+import {renderGeo} from '../src/core/geo-render.mjs';
+import {createProject,validateProject} from '../src/core/project.mjs';
+import {ProjectHistory} from '../src/core/history.mjs';
+import {encodeProject,decodeProject} from '../src/core/container.mjs';
+const raster={data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=',west:30,east:31,south:50,north:51,opacity:.6,attribution:'Local <source>',visible:true};
+test('UTM known WGS84 reference in both hemispheres',()=>{for(const [z,h,x,y,lon,lat] of [[36,'N',285015.7632651729,5542944.018649102,30,50],[34,'S',219700.01049519266,6344714.145576467,18,-33],[31,'N',500000,0,3,0]]){const p=utmToWgs84(z,h,x,y);assert.ok(Math.abs(p[0]-lon)<1e-6&&Math.abs(p[1]-lat)<1e-6);}assert.ok(Math.abs(parseCoordinate('UTM 36N 285015.763 5542944.019')[1]-50)<1e-6);});
+test('invalid UTM and non-raster URLs rejected',()=>{assert.throws(()=>utmToWgs84(0,'N',500000,0));assert.throws(()=>utmToWgs84(36,'Q',500000,0));assert.throws(()=>validateBasemap({...raster,data:'https://example.org/map.png'}));assert.throws(()=>validateBasemap({...raster,data:'data:image/svg+xml;base64,AAAA'}));assert.throws(()=>validateBasemap({...raster,east:20}));});
+test('raster stored in project and included in viewport and escaped attribution',async()=>{const h=new ProjectHistory(createProject('Map','GEO')),id=h.project.sheets[0].id;setBasemap(h,{revision:0,sheetId:id,basemap:raster});const p=h.project,s=p.sheets[0],b=basemapBox(raster),r=renderGeo(p,s,{target:'export'});assert.ok(r.bounds.x<=b.x&&r.bounds.w>=b.w);assert.match(r.svg,/<image /);assert.match(r.svg,/Local &lt;source&gt;/);assert.deepEqual((await decodeProject(await encodeProject(p))).project,p);h.undo();assert.equal(h.project.sheets[0].basemap,undefined);h.redo();assert.deepEqual(h.project.sheets[0].basemap,raster);});
+test('hidden raster excluded and wrong module rejected',()=>{const p=createProject('Map','GEO');p.sheets[0].basemap={...raster,visible:false};assert.doesNotMatch(renderGeo(p,p.sheets[0]).svg,/<image /);p.sheets[0].module='LINK';assert.throws(()=>validateProject(p),/requires GEO/);});

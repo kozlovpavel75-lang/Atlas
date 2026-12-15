@@ -1,3 +1,4 @@
+import {parseUTM} from './utm.mjs';
 import {uuid} from './ids.mjs';
 const R=6371008.8,D=Math.PI/180,L=85.05112878,S=10000;
 const fail=m=>{throw Error(m);};
@@ -9,7 +10,7 @@ function angle(raw,axis){const s=raw.trim().toUpperCase().replace(/[′’]/g,"'
   else{if(!/^[+-]?\d+(?:\.\d+)?$/.test(s))fail('Expected decimal degrees or DMS');v=Number(s);}
   if(Math.abs(v)>limit)fail('Coordinate outside range');return v;}
 // Text entry explicitly lat first; stored geometry is GeoJSON lon first.
-export function parseCoordinate(input){if(typeof input!=='string'||input.length>200)fail('Invalid coordinate text');const s=input.trim();const halves=s.split(/\s*[,;]\s*/);if(halves.length===2)return coordinate(angle(halves[1],'lon'),angle(halves[0],'lat'));const m=s.match(/^(.+?[NS])\s+(.+?[EW])$/i);if(m)return coordinate(angle(m[2],'lon'),angle(m[1],'lat'));const dd=s.split(/\s+/);if(dd.length===2)return coordinate(angle(dd[1],'lon'),angle(dd[0],'lat'));fail('Expected latitude, longitude');}
+export function parseCoordinate(input){if(typeof input!=='string'||input.length>200)fail('Invalid coordinate text');const s=input.trim();if(/^UTM\s/i.test(s))return parseUTM(s);const halves=s.split(/\s*[,;]\s*/);if(halves.length===2)return coordinate(angle(halves[1],'lon'),angle(halves[0],'lat'));const m=s.match(/^(.+?[NS])\s+(.+?[EW])$/i);if(m)return coordinate(angle(m[2],'lon'),angle(m[1],'lat'));const dd=s.split(/\s+/);if(dd.length===2)return coordinate(angle(dd[1],'lon'),angle(dd[0],'lat'));fail('Expected latitude, longitude');}
 export function projectGeo(p){const [lon,lat]=coordinate(p[0],p[1]);if(Math.abs(lat)>L)fail('Latitude outside Web Mercator');return {x:lon*S,y:-Math.log(Math.tan(Math.PI/4+lat*D/2))/D*S};}
 export function inverseGeo({x,y}){return coordinate(x/S,(2*Math.atan(Math.exp(-y/S*D))-Math.PI/2)/D);}
 export function distanceMeters(a,b){coordinate(...a);coordinate(...b);const dlat=(b[1]-a[1])*D,dlon=(b[0]-a[0])*D,h=Math.sin(dlat/2)**2+Math.cos(a[1]*D)*Math.cos(b[1]*D)*Math.sin(dlon/2)**2;return 2*R*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));}
