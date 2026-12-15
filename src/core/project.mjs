@@ -1,3 +1,4 @@
+import {validateComponent} from './components.mjs';
 import {validateInfoFree} from './info-free.mjs';
 import {validateFlowPlan} from './flow-plan.mjs';
 import {dateBounds} from './time-structure.mjs';
@@ -71,6 +72,7 @@ export function validateProject(p) {
       references(e.resourceIds,resource,'element resource');
       if (e.kind==='connector' && (!elements.has(e.from)||!elements.has(e.to))) fail('Missing connector endpoint');
       if (e.kind==='component') {
+        validateComponent(e,s);
         if (e.mode==='live') {
           if (!sheets.has(e.sheetId)) fail('Missing component sheet');
           links.push(e.sheetId);
