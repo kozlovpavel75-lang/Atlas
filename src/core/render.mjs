@@ -1,3 +1,4 @@
+import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBounds,groupDescendants} from './groups.mjs';
@@ -18,6 +19,7 @@ function shape(g,k,a){if(k==='ellipse')return `<ellipse${attrs({cx:g.x+g.w/2,cy:
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
+  if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport});
   const warnings=[],defs=[],parts=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
   const getLabel=e=>typeof e.labelOverride==='string'?e.labelOverride:e.fact?(facts.get(e.fact.kind+':'+e.fact.id)?.label??''):e.label??'';
