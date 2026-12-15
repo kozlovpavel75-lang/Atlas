@@ -1,0 +1,38 @@
+// Renderer-independent 2D geometry; no DOM, Node API or external dependencies.
+const finite = n => typeof n==='number' && Number.isFinite(n);
+const point = p => { if(!p||!finite(p.x)||!finite(p.y))throw new Error('Invalid point');return p; };
+const rect = r => { point(r);if(!finite(r.w)||!finite(r.h)||r.w<=0||r.h<=0)throw new Error('Invalid rectangle');return r; };
+const view = v => {point(v);if(!finite(v.zoom)||v.zoom<=0)throw new Error('Invalid zoom');return v;};
+export const worldToScreen = (p,v) => {point(p);view(v);return {x:p.x*v.zoom+v.x,y:p.y*v.zoom+v.y};};
+export const screenToWorld = (p,v) => {point(p);view(v);return {x:(p.x-v.x)/v.zoom,y:(p.y-v.y)/v.zoom};};
+export function zoomAt(v,cursor,factor,{min=.05,max=16}={}){
+  const p=screenToWorld(cursor,v);if(!finite(factor)||factor<=0||!finite(min)||!finite(max)||min<=0||max<min)throw new Error('Invalid zoom range');
+  const zoom=Math.max(min,Math.min(max,v.zoom*factor));return {x:cursor.x-p.x*zoom,y:cursor.y-p.y*zoom,zoom};
+}
+export function snapPoint(p,step){point(p);if(!finite(step)||step<=0)throw new Error('Invalid grid');return {x:Math.round(p.x/step)*step,y:Math.round(p.y/step)*step};}
+export function boundsOf(items){if(!items.length)return null;let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;for(const item of items){const g=rect(item);x=Math.min(x,g.x);y=Math.min(y,g.y);r=Math.max(r,g.x+g.w);b=Math.max(b,g.y+g.h);}return {x,y,w:r-x,h:b-y};}
+export function fitView(bounds,width,height,padding=32){rect(bounds);if(!finite(width)||!finite(height)||!finite(padding)||padding<0||width<=2*padding||height<=2*padding)throw new Error('Invalid viewport');const zoom=Math.min((width-2*padding)/bounds.w,(height-2*padding)/bounds.h,16);return {zoom,x:(width-bounds.w*zoom)/2-bounds.x*zoom,y:(height-bounds.h*zoom)/2-bounds.y*zoom};}
+export function shapeContains(g,kind,p){rect(g);point(p);const x=Math.abs((p.x-g.x-g.w/2)/(g.w/2)),y=Math.abs((p.y-g.y-g.h/2)/(g.h/2));if(kind==='ellipse')return x*x+y*y<=1;if(kind==='diamond')return x+y<=1;return x<=1&&y<=1;}
+export function perimeter(g,kind,toward){rect(g);point(toward);const cx=g.x+g.w/2,cy=g.y+g.h/2,dx=toward.x-cx,dy=toward.y-cy;if(dx===0&&dy===0)return {x:g.x+g.w,y:cy};const nx=Math.abs(dx)/(g.w/2),ny=Math.abs(dy)/(g.h/2);const scale=kind==='ellipse'?Math.hypot(nx,ny):kind==='diamond'?nx+ny:Math.max(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};}
+const visible = (s,layers) => {const l=layers.get(s.layerId);return l?.visible&&l.opacity>0&&s.style?.opacity!==0;};
+function shapes(sheet){const layers=new Map(sheet.layers.map(l=>[l.id,l]));return sheet.elements.filter(e=>e.kind==='shape'&&visible(e,layers)).map(e=>({e,l:layers.get(e.layerId)}));}
+export function hitShape(sheet,p,{editableOnly=false}={}){const order=new Map(sheet.layers.map((l,i)=>[l.id,i]));const items=shapes(sheet).sort((a,b)=>order.get(a.e.layerId)-order.get(b.e.layerId));for(let i=items.length-1;i>=0;i--){const {e,l}=items[i];if((!editableOnly||!l.locked)&&shapeContains(e.geometry,e.shape??e.legacy?.kind,p))return e.id;}return null;}
+export function marquee(sheet,a,b,{contained=true,editableOnly=false}={}){point(a);point(b);const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),r=Math.max(a.x,b.x),t=Math.max(a.y,b.y);return shapes(sheet).filter(({e,l})=>{if(editableOnly&&l.locked)return false;const g=rect(e.geometry);return contained?g.x>=x&&g.y>=y&&g.x+g.w<=r&&g.y+g.h<=t:g.x<=r&&g.y<=t&&g.x+g.w>=x&&g.y+g.h>=y;}).map(({e})=>e.id);}
+// Axis-aligned routing on a bounded visibility grid. Only visible non-endpoint
+// obstacles are supplied by the caller. A failed route is explicit, never a fake success.
+function clear(a,b,boxes){if(a.x!==b.x&&a.y!==b.y)return false;return !boxes.some(o=>a.x===b.x?a.x>o.x&&a.x<o.x+o.w&&Math.max(a.y,b.y)>o.y&&Math.min(a.y,b.y)<o.y+o.h:a.y>o.y&&a.y<o.y+o.h&&Math.max(a.x,b.x)>o.x&&Math.min(a.x,b.x)<o.x+o.w);}
+const inside=(p,o)=>p.x>o.x&&p.x<o.x+o.w&&p.y>o.y&&p.y<o.y+o.h;
+function compact(points){const out=[];for(const p of points){const b=out.at(-1),a=out.at(-2);if(b&&p.x===b.x&&p.y===b.y)continue;if(a&&((a.x===b.x&&b.x===p.x)||(a.y===b.y&&b.y===p.y)))out.pop();out.push(p);}return out;}
+export function routeOrthogonal(start,end,obstacles=[],{clearance=12,maxObstacles=24}={}){
+  point(start);point(end);if(!finite(clearance)||clearance<0||!Number.isInteger(maxObstacles)||maxObstacles<0||maxObstacles>40)throw new Error('Invalid routing budget');
+  if(obstacles.length>maxObstacles)return {ok:false,reason:'routing-budget',points:[]};
+  const boxes=obstacles.map(o=>{rect(o);return {x:o.x-clearance,y:o.y-clearance,w:o.w+2*clearance,h:o.h+2*clearance};});
+  if(boxes.some(o=>inside(start,o)||inside(end,o)))return {ok:false,reason:'blocked-endpoint',points:[]};
+  const xs=[...new Set([start.x,end.x,...boxes.flatMap(o=>[o.x,o.x+o.w])])].sort((a,b)=>a-b),ys=[...new Set([start.y,end.y,...boxes.flatMap(o=>[o.y,o.y+o.h])])].sort((a,b)=>a-b);
+  const w=xs.length,n=w*ys.length,at=(x,y)=>y*w+x,pos=i=>({x:xs[i%w],y:ys[Math.floor(i/w)]});
+  const valid=Array.from({length:n},(_,i)=>!boxes.some(o=>inside(pos(i),o))),a=at(xs.indexOf(start.x),ys.indexOf(start.y)),b=at(xs.indexOf(end.x),ys.indexOf(end.y));
+  // Dijkstra over adjacent grid intersections. Bounded by maxObstacles.
+  const dist=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),seen=new Uint8Array(n);dist[a]=0;
+  for(let k=0;k<n;k++){let u=-1,best=Infinity;for(let i=0;i<n;i++)if(!seen[i]&&dist[i]<best){u=i;best=dist[i];}if(u<0||u===b)break;seen[u]=1;const x=u%w,y=Math.floor(u/w),p=pos(u);for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){if(nx<0||nx>=w||ny<0||ny>=ys.length)continue;const v=at(nx,ny),q=pos(v);if(!valid[v]||seen[v]||!clear(p,q,boxes))continue;const cost=best+Math.abs(p.x-q.x)+Math.abs(p.y-q.y);if(cost<dist[v]){dist[v]=cost;prev[v]=u;}}}
+  if(!Number.isFinite(dist[b]))return {ok:false,reason:'no-route',points:[]};const points=[];for(let i=b;i!==-1;i=prev[i])points.push(pos(i));return {ok:true,points:compact(points.reverse()),length:dist[b]};
+}
