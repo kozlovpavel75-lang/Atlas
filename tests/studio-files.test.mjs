@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {StudioFiles} from '../desktop/studio-files.mjs';
+import {createProject,makeEntity} from '../src/core/project.mjs';
+import {ProjectHistory} from '../src/core/history.mjs';
+import {encodeProject} from '../src/core/container.mjs';
+const temp=async t=>{const d=await mkdtemp(path.join(tmpdir(),'atlas-studio-'));t.after(()=>rm(d,{recursive:true,force:true}));return path.join(d,'p.atlas');};
+const fixture=()=>{const h=new ProjectHistory(createProject('PRIVATE TITLE','FLOW'));h.commit('Add',[{action:'insert',collection:'entities',record:makeEntity('PRIVATE FACT')}]);return h;};
+const req=(h,token=null,password)=>({project:h.project,history:h.snapshot(),token,password});
+test('protected native save, reopen and history; subsequent save keeps password',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h,null,'strong password'));assert.equal(saved.protected,true);assert.equal((await readFile(f)).includes(Buffer.from('PRIVATE FACT')),false);h.undo();await s.save(f,req(h,saved.token));await assert.rejects(s.load(f,'wrong'),/Wrong password/);const r=await s.load(f,'strong password');const restored=ProjectHistory.restore(r.project,r.history);assert.equal(restored.canRedo,true);restored.redo();assert.equal(restored.project.entities[0].label,'PRIVATE FACT');});
+test('new save cannot overwrite existing file; externally changed file is preserved',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture();const saved=await s.save(f,req(h));await assert.rejects(s.save(f,req(h)),/new filename/);await writeFile(f,'external');await assert.rejects(s.save(f,req(h,saved.token)),/new filename/);assert.equal((await readFile(f)).toString(),'external');});
+test('stale token and password changes are rejected',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h));await assert.rejects(s.save(f,req(h,'stale')),/Stale/);await assert.rejects(s.save(f,req(h,saved.token,'new')),/migration/);s.clear();await assert.rejects(s.save(f,req(h,saved.token)),/Stale/);});
+test('binary attachments retained in main and preserved on save',async t=>{const f=await temp(t),s=new StudioFiles(),p=createProject('P','FLOW');p.resources.push({id:'pic',kind:'image',storage:'binary'});await writeFile(f,await encodeProject(p,{blobs:new Map([['pic',Buffer.from('attachment')]])}));const r=await s.load(f),h=new ProjectHistory(r.project);assert.equal(Object.hasOwn(r,'blobs'),false);await s.save(f,req(h,r.token));const bytes=await readFile(f);assert.ok(bytes.includes(Buffer.from('attachment')));});
+test('malformed history fails without changing file',async t=>{const f=await temp(t),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h));const before=await readFile(f),bad=req(h,saved.token);bad.history.revision=0;await assert.rejects(s.save(f,bad),/Invalid saved history/);assert.deepEqual(await readFile(f),before);});

@@ -10,6 +10,9 @@ const editorBridge = () => import('../src/core/editor-bridge.mjs')
 const exportLimit = 100 * 1024 * 1024
 const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson'])
 let window
+const nextStudio=process.argv.includes('--studio-next')
+let studioFiles, fileDialogBusy=false
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -40,6 +43,32 @@ async function atomicWrite(destination, data) {
   } finally { await fs.rm(tmp, { force:true }) }
 }
 
+function authorizeNext(event) {
+  authorize(event)
+  if(!nextStudio || new URL(event.senderFrame.url).pathname!=='/studio/index.html')throw Error('Invalid studio window')
+}
+async function nativeFileAction(event,action) {
+  authorizeNext(event)
+  if(fileDialogBusy)throw Error('File operation already in progress')
+  fileDialogBusy=true
+  try {
+    const { StudioFiles }=await import('../desktop/studio-files.mjs')
+    studioFiles??=new StudioFiles()
+    return await action(studioFiles)
+  }finally{fileDialogBusy=false}
+}
+ipcMain.handle('atlas:next:open',(event,password)=>nativeFileAction(event,async files=>{
+  const result=await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'ATLAS',extensions:['atlas']}]})
+  if(result.canceled||!result.filePaths.length)return null
+  return files.load(result.filePaths[0],password)
+}))
+ipcMain.handle('atlas:next:save',(event,request)=>nativeFileAction(event,async files=>{
+  const name=safeName(String(request?.project?.title??'Atlas')+'.atlas','Atlas.atlas',new Set(['.atlas']))
+  const result=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'ATLAS',extensions:['atlas']}]})
+  if(result.canceled||!result.filePath)return null
+  return files.save(result.filePath,request)
+}))
+ipcMain.handle('atlas:next:clear',(event)=>nativeFileAction(event,files=>{files.clear();return true}))
 async function offerSave(data, name, allowed, verifyDestination) {
   const extension = path.extname(name).slice(1)
   const result = await dialog.showSaveDialog(window, {
@@ -54,6 +83,7 @@ async function offerSave(data, name, allowed, verifyDestination) {
 
 ipcMain.handle('atlas:open', async event => {
   authorize(event)
+  if(nextStudio)throw Error('Legacy file API disabled in new studio')
   const result = await dialog.showOpenDialog(window,{
     properties:['openFile'],filters:[{name:'ATLAS',extensions:['atlas']}],
   })
@@ -65,6 +95,7 @@ ipcMain.handle('atlas:open', async event => {
 
 ipcMain.handle('atlas:save', async (event, text, label) => {
   authorize(event)
+  if(nextStudio)throw Error('Legacy file API disabled in new studio')
   const { encodeEditorDocument, assertEditorOverwrite } = await editorBridge()
   const bytes = await encodeEditorDocument(text)
   const allowed = new Set(['.atlas'])
@@ -90,8 +121,8 @@ function launch() {
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
-  window.on('closed', () => { window = null })
-  void window.loadURL(origin + '/index.html')
+  window.on('closed', () => { window = null; studioFiles=undefined })
+  void window.loadURL(origin + (nextStudio?'/studio/index.html':'/index.html'))
 }
 
 app.whenReady().then(() => {
@@ -99,10 +130,17 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(()=>false)
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*','ftp://*/*']},
     (_details,reply)=>reply({cancel:true}))
-  protocol.handle('atlas', request => {
+  protocol.handle('atlas', async request => {
     try {
       const url = new URL(request.url)
       if (url.hostname !== 'studio' || request.method !== 'GET') return new Response(null,{status:404})
+      if(nextStudio){
+        const p=url.pathname
+        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
+        if(!allowed)return new Response(null,{status:404})
+        const file=path.resolve(__dirname,'../src',p.slice(1))
+        return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff'}})
+      }
       const full = path.resolve(dist, '.' + decodeURIComponent(url.pathname))
       const relative = path.relative(dist,full)
       if (relative !== 'index.html' && !/^assets[\\/][A-Za-z0-9_.-]+$/.test(relative)) {
