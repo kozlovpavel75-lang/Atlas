@@ -1,0 +1,46 @@
+import {uuid} from './ids.mjs';
+const fail=m=>{throw Error(m);};
+const day=86400000;
+// All calculations use UTC. Retain original date strings and precision in the fact.
+export function dateBounds(d){
+  if(!d||!['unknown','exact','approximate','interval'].includes(d.kind))fail('Invalid date precision');
+  if(d.kind==='unknown'){if(d.start!==undefined||d.end!==undefined)fail('Unknown date must not contain a timestamp');return null;}
+  function value(s){
+    if(typeof s!=='string')fail('Date required');
+    const m=s.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/);
+    if(m){const y=+m[1],mo=+(m[2]??1),dd=+(m[3]??1);if(y<1000||y>9998||mo<1||mo>12||dd<1||dd>31)fail('Invalid date');const a=Date.UTC(y,mo-1,dd);if(new Date(a).getUTCDate()!==dd)fail('Invalid date');return [a,m[3]?a+day-1:m[2]?Date.UTC(y,mo,1)-1:Date.UTC(y+1,0,1)-1];}
+    const t=s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/);if(!t)fail('Use ISO date or timestamp with timezone');value(t[1]);if(+t[2]>23||+t[3]>59||+(t[4]??0)>59||!Number.isFinite(Date.parse(s)))fail('Invalid timestamp');const a=Date.parse(s);return [a,a+(t[4]===undefined?59999:s.includes('.')?0:999)];
+  }
+  const a=value(d.start);if(d.kind==='exact'){if(d.end!==undefined)fail('Exact date has no end');return a;}const b=value(d.end);if(b[1]<a[0])fail('Reversed interval');return [a[0],b[1]];
+}
+function sheetOf(h,revision,id,module){if(h.project.revision!==revision)fail('Stale revision');const s=h.project.sheets.find(s=>s.id===id);if(s?.module!==module)fail(module+' sheet required');return s;}
+function editable(s,id){const l=s.layers.find(l=>l.id===id);if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');}
+const insert=(collection,record,sheetId)=>({action:'insert',collection,record,...(sheetId?{sheetId}:{})});
+const replace=(collection,record,sheetId)=>({action:'replace',collection,id:record.id,record,...(sheetId?{sheetId}:{})});
+export function addEvent(h,{revision,sheetId,layerId,label,date,participantIds=[],sourceIds=[],eventId}){
+  const s=sheetOf(h,revision,sheetId,'TIME');editable(s,layerId);let event,ops=[];
+  if(eventId!==undefined){event=h.project.events.find(e=>e.id===eventId);if(!event)fail('Unknown event');dateBounds(event.date);}else{if(typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);event={id:uuid(),label,date,participantIds:[...new Set(participantIds)],sourceIds,resourceIds:[]};ops.push(insert('events',event));}
+  const view={id:uuid(),kind:'time',layerId,fact:{kind:'event',id:event.id},resourceIds:[]};ops.push(insert('elements',view,s.id));h.commit('TIME event',ops);return view.id;
+}
+export function timeline(p,s,{participantId,from,to}={}){
+  const a=from?dateBounds({kind:'exact',start:from})[0]:-Infinity,b=to?dateBounds({kind:'exact',start:to})[1]:Infinity;if(a>b)fail('Reversed filter');const facts=new Map(p.events.map(e=>[e.id,e])),layers=new Map(s.layers.map(l=>[l.id,l]));const rows=[];
+  for(const e of s.elements){const l=layers.get(e.layerId),f=facts.get(e.fact?.kind==='event'?e.fact.id:null);if(e.kind!=='time'||!l?.visible||l.opacity===0||!f||participantId&&!f.participantIds.includes(participantId))continue;const bounds=dateBounds(f.date);if(bounds?(bounds[1]<a||bounds[0]>b):(from||to))continue;rows.push({id:e.id,event:f,bounds});}return rows.sort((a,b)=>(a.bounds?.[0]??Infinity)-(b.bounds?.[0]??Infinity)||a.id.localeCompare(b.id));
+}
+export function temporalOverlaps(rows,limit=200){const out=[];let work=0;for(let i=0;i<rows.length;i++){if(!rows[i].bounds)continue;for(let j=i+1;j<rows.length;j++){if(++work>50000)return {pairs:out,truncated:true};if(!rows[j].bounds||rows[i].event.id===rows[j].event.id)continue;const a=Math.max(rows[i].bounds[0],rows[j].bounds[0]),b=Math.min(rows[i].bounds[1],rows[j].bounds[1]);if(a<=b){out.push([rows[i].id,rows[j].id]);if(out.length>=limit)return {pairs:out,truncated:true};}}}return {pairs:out,truncated:false};}
+const types=['direct','functional','temporary','ownership','appointment'];
+export function structureRelation(h,{revision,sheetId,layerId,from,to,type,validFrom,validTo,weight}){
+  const s=sheetOf(h,revision,sheetId,'STRUCTURE');editable(s,layerId);const a=s.elements.find(e=>e.id===from),b=s.elements.find(e=>e.id===to);if(a?.fact?.kind!=='entity'||b?.fact?.kind!=='entity'||a.fact.id===b.fact.id||!types.includes(type))fail('Invalid structure endpoints or type');
+  if(type==='ownership'&&weight!==undefined&&(!Number.isFinite(weight)||weight<0||weight>100))fail('Invalid ownership share');
+  const labels={direct:'Пряме підпорядкування',functional:'Функціональне',temporary:'Тимчасове',ownership:'Власність',appointment:'Призначення'};const r={id:uuid(),from:a.fact.id,to:b.fact.id,type:'structure:'+type,label:labels[type],direction:'directed',confidence:'unverified',sourceIds:[],resourceIds:[],...(validFrom?{validFrom}:{}),...(validTo?{validTo}:{}),...(type==='ownership'&&weight!==undefined?{weight,weightUnit:'%'}:{})};
+  if(type==='direct'){const g=directLevels([...h.project.relations,r]);if(g.cyclic)fail('Direct hierarchy cycle');}
+  const e={id:uuid(),kind:'connector',layerId,from,to,fact:{kind:'relation',id:r.id},resourceIds:[],style:{stroke:'#315b71',opacity:1}};h.commit('STRUCTURE relation',[insert('relations',r),insert('elements',e,s.id)]);return e.id;
+}
+export function directLevels(relations,ids=[]){const nodes=new Set(ids),edges=relations.filter(r=>r.type==='structure:direct');for(const r of edges){nodes.add(r.from);nodes.add(r.to);}const degree=new Map([...nodes].map(id=>[id,0])),adj=new Map([...nodes].map(id=>[id,[]])),levels=new Map([...nodes].map(id=>[id,0]));for(const r of edges){degree.set(r.to,degree.get(r.to)+1);adj.get(r.from).push(r.to);}const q=[...nodes].filter(id=>degree.get(id)===0);for(let i=0;i<q.length;i++){for(const n of adj.get(q[i])){levels.set(n,Math.max(levels.get(n),levels.get(q[i])+1));degree.set(n,degree.get(n)-1);if(!degree.get(n))q.push(n);}}return {levels,cyclic:q.length!==nodes.size};}
+export function layoutStructure(h,{revision,sheetId,horizontal=false}){const s=sheetOf(h,revision,sheetId,'STRUCTURE'),nodes=s.elements.filter(e=>e.kind==='shape'&&e.fact?.kind==='entity'&&s.layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0));if(!nodes.length)return false;if(nodes.length>500)fail('Layout limit');if(nodes.some(e=>e.parentGroupId||e.pinned||s.layers.find(l=>l.id===e.layerId).locked))fail('Unlock or ungroup before structure layout');const ids=new Set(nodes.map(e=>e.id)),facts=new Map(h.project.relations.map(r=>[r.id,r]));const rel=s.elements.filter(e=>e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to)&&facts.get(e.fact?.id)?.type==='structure:direct').map(e=>({from:e.from,to:e.to,type:'structure:direct'}));const {levels,cyclic}=directLevels(rel,[...ids]);if(cyclic)fail('Direct hierarchy cycle');const count=new Map(),w=Math.max(...nodes.map(e=>e.geometry.w))+70,H=Math.max(...nodes.map(e=>e.geometry.h))+80;return h.commit('STRUCTURE layout',nodes.map(e=>{const level=levels.get(e.id),i=count.get(level)??0;count.set(level,i+1);return replace('elements',{...e,geometry:{...e.geometry,x:100+(horizontal?level:i)*w,y:100+(horizontal?i:level)*H}},s.id);}));}
+// Known path products only, never a claim of complete beneficial ownership.
+export function knownOwnership(p,owner,target,asOf){
+  if(!p.entities.some(e=>e.id===owner)||!p.entities.some(e=>e.id===target)||owner===target)fail('Invalid ownership endpoints');dateBounds({kind:'exact',start:asOf});if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))fail('Use exact calendar date');
+  const edges=p.relations.filter(r=>r.type==='structure:ownership'&&(!r.validFrom||r.validFrom<=asOf)&&(!r.validTo||r.validTo>=asOf));const adj=new Map(),incoming=new Map(),seen=new Set();
+  for(const r of edges){const key=r.from+'|'+r.to;if(seen.has(key)||!r.validFrom||r.confidence!=='confirmed'||r.weightUnit!=='%'||!Number.isFinite(r.weight)||r.weight<0||r.weight>100)return {status:'insufficient',reason:'Unconfirmed, undated, duplicate or missing share'};seen.add(key);if(!adj.has(r.from))adj.set(r.from,[]);adj.get(r.from).push(r);incoming.set(r.to,(incoming.get(r.to)??0)+r.weight);if(incoming.get(r.to)>100+1e-8)return {status:'insufficient',reason:'Incoming shares exceed 100%'};}
+  const {levels,cyclic}=directLevels(edges.map(r=>({...r,type:'structure:direct'})),p.entities.map(e=>e.id));if(cyclic)return {status:'insufficient',reason:'Cyclic ownership'};const shares=new Map([[owner,1]]);for(const [id] of [...levels].sort((a,b)=>a[1]-b[1]))for(const r of adj.get(id)??[])shares.set(r.to,(shares.get(r.to)??0)+(shares.get(id)??0)*r.weight/100);return {status:'partial',knownPercent:(shares.get(target)??0)*100,reason:'Sum of products of recorded shares; completeness and common denominator not established'};
+}

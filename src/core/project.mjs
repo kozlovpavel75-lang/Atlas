@@ -1,3 +1,4 @@
+import {dateBounds} from './time-structure.mjs';
 import {validateGeoMeta} from './geo-meta.mjs';
 import {validateBasemap} from './geo-basemap.mjs';
 import { uuid } from './ids.mjs';
@@ -43,6 +44,7 @@ export function validateProject(p) {
   for (const r of relation.values()) { if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint'); validateLinkRelation(r); }
   for (const r of event.values()) {
     references(r.participantIds,entity,'participant');
+    dateBounds(r.date);
     if (!r.date || !['unknown','exact','approximate','interval'].includes(r.date.kind)) fail('Invalid date precision');
     if (r.date.kind==='unknown' && (r.date.start!==undefined||r.date.end!==undefined)) fail('Unknown date must not contain a timestamp');
     if (r.date.kind!=='unknown' && (typeof r.date.start!=='string'||!r.date.start.trim())) fail('Missing date value');

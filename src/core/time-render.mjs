@@ -1,0 +1,12 @@
+import {timeline} from './time-structure.mjs';
+import {backgroundPaint} from './appearance.mjs';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+export function renderTime(p,s,{target='screen',selection=[],viewport}={}){
+  const all=timeline(p,s),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[];for(const e of s.elements)if(e.kind!=='time')warnings.push('Unsupported TIME element: '+e.id);
+  const dated=rows.filter(r=>r.bounds),start=dated.length?Math.min(...dated.map(r=>r.bounds[0])):0,end=dated.length?Math.max(...dated.map(r=>r.bounds[1])):1,span=Math.max(1,end-start),x=t=>340+740*(t-start)/span;
+  const bounds={x:0,y:0,w:1160,h:Math.max(300,110+rows.length*56)},v=viewport??bounds,bg=backgroundPaint('atime',s.backgrounds,target),names=new Map(p.entities.map(e=>[e.id,e.label]));
+  if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid viewport');const text=(x,y,t,size=14)=>`<text x="${x}" y="${y}" font-family="Arial" font-size="${size}" fill="#20384b">${esc(t)}</text>`;
+  const parts=[text(24,34,'Хронологія · UTC',23),text(340,62,dated.length?new Date(start).toISOString().slice(0,19):'Немає дат',12),text(880,62,dated.length?new Date(end).toISOString().slice(0,19):'',12)];
+  for(let i=0;i<rows.length;i++){const r=rows[i],f=r.event,y=90+i*56,a=r.bounds?x(r.bounds[0]):340,b=r.bounds?x(r.bounds[1]):340,active=target==='screen'&&selection.includes(r.id);parts.push(`<g${target==='screen'?` data-element="${esc(r.id)}" data-kind="time"`:''}><rect x="15" y="${y-16}" width="1120" height="52" rx="5" fill="${active?'#d6e9ed':i%2?'#eaf0f4':'#f5f8fa'}"/>${text(24,y,f.label.slice(0,38))}${text(24,y+18,f.participantIds.map(id=>names.get(id)??id).join(', ').slice(0,42),11)}${r.bounds?`<line x1="340" x2="1080" y1="${y}" y2="${y}" stroke="#c6d2da"/><rect x="${a}" y="${y-6}" width="${Math.max(4,b-a)}" height="12" rx="4" fill="${f.date.kind==='approximate'?'#b58a37':'#29758a'}"${f.date.kind==='approximate'?' stroke="#78571d" stroke-dasharray="3 2"':''}/>${text(340,y+19,f.date.start+(f.date.end?' – '+f.date.end:'')+(f.date.kind==='approximate'?' · приблизно':''),12)}`:text(340,y+8,'Дата невідома',12)}</g>`);}
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
+}
