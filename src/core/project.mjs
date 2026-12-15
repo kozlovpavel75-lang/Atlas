@@ -1,0 +1,124 @@
+// ATLAS 1.0 foundation. Independent of renderer, storage and network.
+export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
+const fail = message => { throw new Error(message); };
+const clone = value => JSON.parse(JSON.stringify(value));
+const id = () => globalThis.crypto.randomUUID();
+const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const kinds = ['entity','relation','event'];
+
+export function createProject(title, module = 'FREE') {
+  const p = { version:2, id:id(), title, revision:0, entities:[], relations:[], events:[], sources:[], resources:[], sheets:[{id:id(), module, name:'Аркуш 1', layers:[{id:id(),name:'Основний шар',visible:true,locked:false,opacity:1}], elements:[]}] };
+  validateProject(p);
+  return p;
+}
+
+function index(records, scope) {
+  if (!Array.isArray(records)) fail('Invalid collection: '+scope);
+  const m = new Map();
+  for (const r of records) {
+    if (!r || !validId(r.id) || m.has(r.id)) fail('Invalid or duplicate ID: '+scope);
+    m.set(r.id,r);
+  }
+  return m;
+}
+function references(values, map, scope) {
+  if (!Array.isArray(values) || values.some(v=>!map.has(v))) fail('Missing reference: '+scope);
+}
+export function validateProject(p) {
+  if (!p || p.version!==2 || !validId(p.id) || typeof p.title!=='string' || !Number.isSafeInteger(p.revision) || p.revision<0) fail('Invalid project header');
+  const entity = index(p.entities,'entities'), relation = index(p.relations,'relations'), event = index(p.events,'events'), source = index(p.sources,'sources'), resource = index(p.resources,'resources'), sheets = index(p.sheets,'sheets');
+  if (!sheets.size) fail('Project needs a sheet');
+  const facts={entity,relation,event};
+  for (const map of Object.values(facts)) for (const r of map.values()) {
+    if (typeof r.label!=='string') fail('Invalid fact label');
+    references(r.sourceIds,source,'source'); references(r.resourceIds,resource,'resource');
+  }
+  for (const r of relation.values()) if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint');
+  for (const r of event.values()) {
+    references(r.participantIds,entity,'participant');
+    if (!r.date || !['unknown','exact','approximate','interval'].includes(r.date.kind)) fail('Invalid date precision');
+    if (r.date.kind==='unknown' && (r.date.start!==undefined||r.date.end!==undefined)) fail('Unknown date must not contain a timestamp');
+    if (r.date.kind!=='unknown' && (typeof r.date.start!=='string'||!r.date.start.trim())) fail('Missing date value');
+    if (r.date.kind==='interval' && (typeof r.date.end!=='string'||!r.date.end.trim())) fail('Missing interval end');
+  }
+  const dependencies = new Map();
+  for (const s of sheets.values()) {
+    if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    const layers=index(s.layers,'layers'), elements=index(s.elements,'elements');
+    if (!layers.size) fail('Sheet needs a layer');
+    const links=[];
+    for (const e of elements.values()) {
+      if (!layers.has(e.layerId)) fail('Missing layer');
+      if (e.fact && (!kinds.includes(e.fact.kind)||!facts[e.fact.kind].has(e.fact.id))) fail('Missing fact');
+      references(e.resourceIds,resource,'element resource');
+      if (e.kind==='connector' && (!elements.has(e.from)||!elements.has(e.to))) fail('Missing connector endpoint');
+      if (e.kind==='component') {
+        if (e.mode==='live') {
+          if (!sheets.has(e.sheetId)) fail('Missing component sheet');
+          links.push(e.sheetId);
+        } else if (e.mode!=='snapshot'||e.sheetId!==undefined||!e.snapshot) fail('Invalid component snapshot');
+      }
+    }
+    dependencies.set(s.id,links);
+  }
+  // Kahn topological check avoids recursion on long chains of sheets.
+  const degree=new Map([...sheets.keys()].map(k=>[k,0]));
+  for (const links of dependencies.values()) for (const k of links) degree.set(k,degree.get(k)+1);
+  const queue=[...degree].filter(([,v])=>v===0).map(([k])=>k);
+  for (let i=0;i<queue.length;i++) for (const k of dependencies.get(queue[i])) { degree.set(k,degree.get(k)-1); if (degree.get(k)===0) queue.push(k); }
+  if (queue.length!==sheets.size) fail('Cyclic live component');
+  return p;
+}
+
+// Clone-and-validate transaction: deliberately simple reference implementation.
+// Replace with indexed operation log before large-data acceptance.
+export function transact(project, change) {
+  const draft=clone(project);
+  change(draft);
+  draft.revision=project.revision+1;
+  return validateProject(draft);
+}
+export function makeEntity(label, category='') {
+  return {id:id(),label,category,description:'',fields:[],tags:[],sourceIds:[],resourceIds:[],confidence:'unverified'};
+}
+export function entityView(entityId, layerId, geometry, style={}) {
+  return {id:id(),kind:'shape',layerId,fact:{kind:'entity',id:entityId},geometry:clone(geometry),style:clone(style),resourceIds:[]};
+}
+export function resolvedLabel(project, element) {
+  if (typeof element.labelOverride==='string') return element.labelOverride;
+  if (!element.fact) return element.label??'';
+  const map={entity:project.entities,relation:project.relations,event:project.events};
+  return map[element.fact.kind]?.find(f=>f.id===element.fact.id)?.label??'';
+}
+export function detachEntity(project, sheetId, elementId) {
+  return transact(project,p=>{
+    const e=p.sheets.find(s=>s.id===sheetId)?.elements.find(v=>v.id===elementId);
+    if (e?.fact?.kind!=='entity') fail('Not an entity view');
+    const entity=p.entities.find(f=>f.id===e.fact.id);
+    if (!entity) fail('Missing entity');
+    const copied={...clone(entity),id:id()};
+    p.entities.push(copied); e.fact.id=copied.id;
+  });
+}
+
+// Migration expects a v1 document already validated by the legacy parseProject.
+// All legacy records and assets remain in the new document; no relationship is
+// inferred from a decorative edge or a label. The caller must keep the original.
+export function migrateValidatedV1(old) {
+  if (old?.version!==1 || !Array.isArray(old.sheets)) fail('Expected validated v1 project');
+  const p={version:2,id:old.id,title:old.title,revision:0,entities:[],relations:[],events:[],sources:[],resources:Object.entries(old.assets).map(([id,asset])=>({id,kind:'legacy-image',name:asset.name,legacy:clone(asset)})),sheets:[]};
+  for (const s of old.sheets) {
+    const {nodes,edges,features,rasters,layers,...settings}=s;
+    const sheet={id:s.id,name:s.name,module:s.type==='geo'?'GEO':'FLOW',layers:clone(layers),elements:[],legacySettings:clone(settings)};
+    const element=(item,kind,extra={})=>({id:item.id,layerId:item.layerId,kind,label:item.label??'',resourceIds:item.assetId?[item.assetId]:[],legacy:clone(item),...extra});
+    if (s.type==='flow') {
+      sheet.elements.push(...nodes.map(n=>element(n,'shape',{geometry:{x:n.x,y:n.y,w:n.w,h:n.h},style:{fill:n.fill,stroke:n.stroke,ink:n.ink,opacity:n.opacity}})));
+      sheet.elements.push(...edges.map(e=>element(e,'connector',{from:e.from,to:e.to})));
+    } else if (s.type==='geo') {
+      sheet.elements.push(...features.map(f=>element(f,'geo',{geometry:clone(f.geometry)})));
+      sheet.elements.push(...rasters.map(r=>element(r,'raster')));
+    } else fail('Unsupported legacy sheet');
+    p.sheets.push(sheet);
+  }
+  return validateProject(p);
+}
