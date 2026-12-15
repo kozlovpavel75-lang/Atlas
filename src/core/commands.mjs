@@ -1,0 +1,54 @@
+import { MODULES, makeEntity, entityView } from './project.mjs';
+const fail = message => { throw new Error(message); };
+const id = () => globalThis.crypto.randomUUID();
+const str = (v, max=200) => { if(typeof v!=='string'||!v.trim()||v.length>max)fail('Invalid text');return v; };
+const num = (v, min=-1e7,max=1e7) => {if(!Number.isFinite(v)||v<min||v>max)fail('Invalid number');return v;};
+const kinds = ['rect','round','ellipse','diamond','text'];
+const styles = ['fill','stroke','ink','opacity'];
+const record = (items,key) => {const r=items.find(x=>x.id===key);if(!r)fail('Unknown record');return r;};
+const insert = (collection,record,sheetId) => ({action:'insert',collection,record,...(sheetId?{sheetId}:{})});
+const replace = (collection,record,sheetId) => ({action:'replace',collection,id:record.id,record,...(sheetId?{sheetId}:{})});
+const remove = (collection,id,sheetId) => ({action:'remove',collection,id,...(sheetId?{sheetId}:{})});
+function shapeGeometry(g){if(!g||typeof g!=='object')fail('Missing geometry');return {x:num(g.x),y:num(g.y),w:num(g.w,1,1e6),h:num(g.h,1,1e6)};}
+function stylePatch(s={}){
+  if(!s||typeof s!=='object'||Array.isArray(s))fail('Invalid style');const result={};
+  for(const [k,v] of Object.entries(s)){
+    if(!styles.includes(k))fail('Unknown style property');
+    if(k==='opacity')result[k]=num(v,0,1);else{if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Invalid color');result[k]=v;}
+  }return result;
+}
+function editable(sheet,layerId){const layer=record(sheet.layers,layerId);if(layer.locked||!layer.visible||layer.opacity===0)fail('Layer is not editable');return layer;}
+function selected(sheet,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');return ids.map(key=>{const e=record(sheet.elements,key);editable(sheet,e.layerId);return e;});}
+const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label'],deleteViews:['sheetId','ids']});
+// Converts a narrow command into one atomic transaction. No arbitrary patches,
+// filesystem paths, network operations or implicit fact creation.
+export function executeCommand(session,cmd){
+  if(!cmd||typeof cmd!=='object'||!Object.hasOwn(allowed,cmd.type)||Object.keys(cmd).some(k=>k!=='type'&&k!=='revision'&&!allowed[cmd.type].includes(k)))fail('Unknown command or field');
+  const p=session.project;if(cmd.revision!==p.revision)fail('Stale project revision');let ops=[],createdId;
+  if(cmd.type==='sheet'){
+    if(!MODULES.includes(cmd.module))fail('Invalid module');createdId=id();ops=[insert('sheets',{id:createdId,module:cmd.module,name:str(cmd.name),layers:[{id:id(),name:'Основний шар',visible:true,locked:false,opacity:1}],elements:[]})];
+  }else if(cmd.type==='entity'){
+    const e=makeEntity(str(cmd.label,500),cmd.category===undefined?'':str(cmd.category));createdId=e.id;ops=[insert('entities',e)];
+  }else if(cmd.type==='renameEntity'){
+    const e=record(p.entities,cmd.entityId);ops=[replace('entities',{...e,label:str(cmd.label,500)})];
+  }else{
+    const s=record(p.sheets,cmd.sheetId);
+    if(cmd.type==='shape'){
+      editable(s,cmd.layerId);if(!kinds.includes(cmd.shape))fail('Invalid shape');
+      const g=shapeGeometry(cmd.geometry),style={fill:'#dbe8f0',stroke:'#315b71',ink:'#172d3f',opacity:1,...stylePatch(cmd.style)};
+      let e;if(cmd.entityId!==undefined){record(p.entities,cmd.entityId);if(cmd.label!==undefined)fail('Shared label belongs to entity');e=entityView(cmd.entityId,cmd.layerId,g,style);}else{e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};}
+      e.shape=cmd.shape;createdId=e.id;ops=[insert('elements',e,s.id)];
+    }else if(cmd.type==='detach'){
+      const [e]=selected(s,[cmd.elementId]);if(e.fact?.kind!=='entity')fail('Not an entity view');const copy={...structuredClone(record(p.entities,e.fact.id)),id:id()};createdId=copy.id;ops=[insert('entities',copy),replace('elements',{...e,fact:{kind:'entity',id:copy.id}},s.id)];
+    }else if(cmd.type==='move'||cmd.type==='style'){
+      const items=selected(s,cmd.ids);const patch=cmd.type==='style'?stylePatch(cmd.style):null;
+      for(const e of items){if(e.kind!=='shape')fail('Only shapes supported by this command');const next=cmd.type==='move'?{...e,geometry:shapeGeometry({...e.geometry,x:e.geometry.x+num(cmd.dx),y:e.geometry.y+num(cmd.dy)})}:{...e,style:{...e.style,...patch}};ops.push(replace('elements',next,s.id));}
+    }else if(cmd.type==='connect'){
+      editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
+    }else if(cmd.type==='deleteViews'){
+      const items=selected(s,cmd.ids),ids=new Set(items.map(e=>e.id));let changed=true;while(changed){changed=false;for(const e of s.elements)if(e.kind==='connector'&&!ids.has(e.id)&&(ids.has(e.from)||ids.has(e.to))){editable(s,e.layerId);ids.add(e.id);changed=true;}}
+      ops=[...ids].map(key=>remove('elements',key,s.id));
+    }
+  }
+  const changed=session.commit(cmd.type,ops);return {changed,revision:session.project.revision,...(createdId?{createdId}:{})};
+}
