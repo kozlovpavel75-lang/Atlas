@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('atlasStudio', Object.freeze({
   clear: () => ipcRenderer.invoke('atlas:next:clear'),
   importDocument: language => ipcRenderer.invoke('atlas:next:document',language),
   viewOsm: tile => ipcRenderer.invoke('atlas:osm:view',tile),
+  visibleOsm: tiles => ipcRenderer.invoke('atlas:osm:visible',tiles),
   clearOsmCache: () => ipcRenderer.invoke('atlas:osm:clear-cache'),
   exportVectorPdf: pages => ipcRenderer.invoke('atlas:next:vector-pdf',pages),
   exportSvg: (data,name) => ipcRenderer.invoke('atlas:export',data,name),

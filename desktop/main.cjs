@@ -59,7 +59,7 @@ function authorizeNext(event) {
   authorize(event)
   if(!nextStudio || new URL(event.senderFrame.url).pathname!=='/studio/index.html')throw Error('Invalid studio window')
 }
-let osmService,osmSession,osmDialogBusy=false
+let osmService,osmSession,osmDialogBusy=false,osmLiveConsent=false
 function getOsmSession(){
   if(osmSession)return osmSession
   osmSession=session.fromPartition('persist:atlas-osm-cache',{cache:true})
@@ -85,6 +85,22 @@ ipcMain.handle('atlas:osm:view',async(event,tile)=>{
     osmService??=new OsmService((url,opts)=>getOsmSession().fetch(url,opts))
     return osmService.view(tile,{consent:true})
   }finally{osmDialogBusy=false}
+})
+ipcMain.handle('atlas:osm:visible',async(event,tiles)=>{
+  authorizeNext(event);
+  const {validateTileBatch}=await import('../src/core/osm.mjs');validateTileBatch(tiles);
+  if(osmDialogBusy)throw Error('OSM request already in progress');
+  osmDialogBusy=true;
+  try{
+    if(!osmLiveConsent){
+      const answer=await dialog.showMessageBox(window,{type:'warning',buttons:['Лише офлайн','Дозволити онлайн-карту'],defaultId:0,cancelId:0,message:'Увімкнути інтерактивну карту OpenStreetMap на цей сеанс?',detail:'Під час панорамування та масштабування OSM отримує IP і номери видимих тайлів. Кеш не шифрується паролем проєкту. Не використовуйте для конфіденційних ділянок. Вимкнути онлайн-карту можна в меню підкладки.'});
+      if(answer.response!==1)return null;
+      authorizeNext(event);osmLiveConsent=true;
+    }
+    const {OsmService}=await import('./osm-service.mjs');
+    osmService??=new OsmService((url,opts)=>getOsmSession().fetch(url,opts));
+    return await osmService.visible(tiles,{consent:true});
+  }finally{osmDialogBusy=false;}
 })
 ipcMain.handle('atlas:osm:clear-cache',async event=>{
   authorizeNext(event)
@@ -232,7 +248,7 @@ app.whenReady().then(() => {
       if(nextStudio){
         const p=url.pathname
         if(printDocuments.has(p))return new Response(printDocuments.get(p),{headers:{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'}})
-        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||p==='/studio/link-panel.mjs'||p==='/studio/geo-panel.mjs'||p==='/studio/time-structure-panel.mjs'||p==='/studio/flow-plan-panel.mjs'||p==='/studio/info-free-panel.mjs'||p==='/studio/text-parser-panel.mjs'||p==='/studio/wizard-panel.mjs'||p==='/studio/components-panel.mjs'||p==='/studio/review-panel.mjs'||p==='/studio/export-panel.mjs'||p==='/studio/show-panel.mjs'||p==='/studio/canvas-menu.mjs'||p==='/studio/workspace.mjs'||p==='/studio/media-panel.mjs'||p==='/studio/object-card.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
+        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||p==='/studio/link-panel.mjs'||p==='/studio/geo-panel.mjs'||p==='/studio/geo-live.mjs'||p==='/studio/time-structure-panel.mjs'||p==='/studio/flow-plan-panel.mjs'||p==='/studio/info-free-panel.mjs'||p==='/studio/text-parser-panel.mjs'||p==='/studio/wizard-panel.mjs'||p==='/studio/components-panel.mjs'||p==='/studio/review-panel.mjs'||p==='/studio/export-panel.mjs'||p==='/studio/show-panel.mjs'||p==='/studio/canvas-menu.mjs'||p==='/studio/workspace.mjs'||p==='/studio/media-panel.mjs'||p==='/studio/object-card.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
         if(!allowed)return new Response(null,{status:404})
         const file=path.resolve(__dirname,'../src',p.slice(1))
         return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff',...(p.endsWith('.html')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'; base-uri 'none'"}:{})}})

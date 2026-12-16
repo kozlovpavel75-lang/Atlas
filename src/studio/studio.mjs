@@ -1,3 +1,4 @@
+import {liveMap} from './geo-live.mjs';
 import {anchorAngle,anchorPoint,nearestSegment} from '../core/routing.mjs';
 import {mountObjectCard} from './object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
@@ -47,8 +48,12 @@ const svgNS='http://www.w3.org/2000/svg';
 const drawingSheet=()=>!['GEO','TIME'].includes(sheet().module);
 const native=window.atlasStudio;
 let osmView=null;
-const currentOsm=()=>osmView?.projectId===history?.project.id&&osmView?.sheetId===sheet().id?osmView.raster:undefined;
-function showOsm(raster){osmView=raster?{projectId:history.project.id,sheetId:sheet().id,raster}:null;if(raster){const a=projectGeo([raster.west,raster.north]),b=projectGeo([raster.east,raster.south]);const z=Math.min(ui.clientWidth/(b.x-a.x),ui.clientHeight/(b.y-a.y))*.9;camera={zoom:z,x:ui.clientWidth/2-(a.x+b.x)/2*z,y:ui.clientHeight/2-(a.y+b.y)/2*z};}drawCanvas();}
+const mapKey=()=>history.project.id+'/'+sheet().id;
+const live=liveMap(native,()=>{if(history&&sheet().module==='GEO'){refreshGeo();drawCanvas();}});
+const currentOsm=()=>sheet().module==='GEO'&&!fileProtected&&sheet().geoOverview!==false&&!sheet().basemap?.visible?live.tiles():undefined;
+function setOnline(on){if(on){if(fileProtected){status('Для захищеного проєкту онлайн-карту вимкнено');return;}live.enable(mapKey());}else live.disable(mapKey());drawCanvas();refreshGeo();}
+function onlineState(){return fileProtected?'protected':!native?.visibleOsm?'offline':live.state();}
+function showOsm(raster){setOnline(!!raster);}
 const sheet=()=>history.project.sheets.find(s=>s.id===sheetId)??history.project.sheets[0];
 let indexedElements, elementsById;
 function get(id){
@@ -105,6 +110,7 @@ function drawCanvas(project=history.project,cameraOnly=false){
   const geo=active.module==='GEO';
   const width=Math.max(1,ui.clientWidth),height=Math.max(1,ui.clientHeight);
   const view={x:-camera.x/zoom,y:-camera.y/zoom,w:width/zoom,h:height/zoom};
+  live.update(mapKey(),view,zoom,geo&&!fileProtected&&active.geoOverview!==false&&!active.basemap?.visible);
   const reusable=drawingSheet()&&active.backgrounds?.screen?.kind!=='gradient';
   const spread=reusable?Math.max(0,Math.min(96/zoom,(1e6-Math.max(view.w,view.h))/2)):0;
   const old=paintedView,zoomRatio=old?zoom/old.zoom:0;
@@ -140,7 +146,7 @@ function scheduleCameraPaint(){
 }
 function changeZoom(cursor,factor){
   const geo=sheet().module==='GEO';
-  camera=zoomAt(camera,cursor,factor,{min:geo?.00001:Math.max(ui.clientWidth,ui.clientHeight,1)/1e6,max:geo?20:5});
+  camera=zoomAt(camera,cursor,factor,{min:geo?.00001:Math.max(ui.clientWidth,ui.clientHeight,1)/1e6,max:geo?38:5});
   canvasMenu.close();scheduleCameraPaint();
   clearTimeout(zoomDetailTimer);
   if(drawingSheet())zoomDetailTimer=setTimeout(()=>{
@@ -689,7 +695,7 @@ window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();}
 window.addEventListener('blur',stopSpacePan);
 const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
-const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>{setTool(tool==='geo-pin'?'select':'geo-pin');status(tool==='geo-pin'?'Натисніть на карті':'Готово');},currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,showOsm});
+const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>{setTool(tool==='geo-pin'?'select':'geo-pin');status(tool==='geo-pin'?'Натисніть на карті':'Готово');},currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,showOsm,setOnline,onlineState,clearOnline:()=>{live.reset();setOnline(false);},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
 const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});

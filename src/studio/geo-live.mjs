@@ -1,0 +1,40 @@
+import {viewportTiles,tileKey} from '../core/osm.mjs';
+// Only the current visible viewport is requested. No prefetch or background area download.
+// Raster payloads stay in a bounded transient cache, not in the project or its history.
+export function liveMap(native,changed){
+ const cache=new Map(),failed=new Map(),off=new Set();let timer=null,busy=false,blocked=false,scope='',wanted=[],signature='',generation=0,state='offline',eligible=false;
+ const notify=s=>{if(state!==s){state=s;changed();}};
+ const stopTimer=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
+ const schedule=(delay=300)=>{stopTimer();if(eligible&&!blocked&&!busy&&wanted.some(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t))))timer=setTimeout(()=>{timer=null;void pump();},delay);};
+ async function pump(){
+  if(!eligible||blocked||busy)return;
+  const tiles=wanted.filter(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t))).slice(0,4);if(!tiles.length)return;
+  busy=true;const epoch=generation;notify('loading');
+  try{const result=await native.visibleOsm(tiles);
+   if(epoch!==generation)return;
+   if(result===null){blocked=true;notify('denied');return;}
+   const keys=new Set();for(const entry of result){const key=tileKey(entry.tile);if(!tiles.some(t=>tileKey(t)===key))continue;keys.add(key);cache.delete(key);cache.set(key,entry.raster);}
+   for(const t of tiles)if(!keys.has(tileKey(t)))failed.set(tileKey(t),Date.now());
+   while(cache.size>96)cache.delete(cache.keys().next().value);
+   while(failed.size>128)failed.delete(failed.keys().next().value);
+   if(!eligible){state='offline';return;}
+   notify(wanted.some(t=>cache.has(tileKey(t)))?'online':'unavailable');changed();
+  }catch{if(epoch===generation){for(const t of tiles)failed.set(tileKey(t),Date.now());notify('unavailable');}}
+  finally{busy=false;schedule(350);}
+ }
+ return {
+  update(key,view,zoom,allow){const next=!!native?.visibleOsm&&allow&&!off.has(key);if(key!==scope||next!==eligible){scope=key;eligible=next;signature='';wanted=[];stopTimer();if(!next)state='offline';}
+   if(!next||blocked)return;
+   const tiles=viewportTiles(view,zoom),sig=tiles.map(tileKey).join(',');
+   if(sig===signature)return;signature=sig;wanted=tiles;
+   for(const t of tiles){const k=tileKey(t);if(failed.has(k)&&Date.now()-failed.get(k)>30000)failed.delete(k);}
+   state=tiles.some(t=>cache.has(tileKey(t)))?'online':'loading';schedule(180);
+  },
+  tiles(){if(!eligible||blocked)return undefined;const rasters=wanted.map(t=>cache.get(tileKey(t))).filter(Boolean);return rasters.length?rasters:undefined;},
+  state(){return eligible?(blocked?'denied':state):'offline';},
+  enabled(key){return !off.has(key)&&!blocked;},
+  disable(key){off.add(key);eligible=false;wanted=[];signature='';generation++;stopTimer();state='offline';},
+  enable(key){off.delete(key);blocked=false;failed.clear();signature='';},
+  reset(){generation++;cache.clear();failed.clear();wanted=[];signature='';stopTimer();state='offline';}
+ };
+}

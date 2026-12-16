@@ -89,7 +89,8 @@ export function renderGeo(project,sheet,{
   measure=text=>Array.from(text).length*9,geoLabelExclusions=[],
 }={}) {
   const warnings=[],features=visibleFeatures(sheet,warnings),editor=target==='screen';
-  const online=editor&&onlineRaster,image=online||sheet.basemap;
+  const tiles=editor&&Array.isArray(onlineRaster)?onlineRaster.slice(0,48):[];
+  const online=editor&&!Array.isArray(onlineRaster)&&onlineRaster,image=online||sheet.basemap;
   const raster=online?onlineBox(online):image?.visible&&image.opacity>0?basemapBox(image):null;
   const bounds=mapBounds(features,raster);
   if(boundsOnly)return {bounds,warnings};
@@ -98,7 +99,7 @@ export function renderGeo(project,sheet,{
   const longest=Math.max(v.w,v.h);
   const unit=editor&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?Math.max(1/pixelsPerUnit,longest/4096):longest/900;
   const overview=!raster&&sheet.geoOverview!==false;
-  const cities=overview&&v.w<=360000&&v.w>=25000?REGION_LABELS.filter(p=>pointInView(p,v)):[];
+  const cities=overview&&!tiles.length&&v.w<=360000&&v.w>=25000?REGION_LABELS.filter(p=>pointInView(p,v)):[];
   const marks=new Set(editor?selection:[]);
   const entityNames=new Map(project.entities.map(entity=>[entity.id,entity.label]));
   for(const feature of features){
@@ -110,7 +111,7 @@ export function renderGeo(project,sheet,{
   const sourceNotice=features.some(hasOsmSource);
   const types={Point:0,LineString:1,Polygon:2};
   const layout=geoLabelLayout(v,unit,measure);
-  const attribution=`WGS 84 · Web Mercator · ${raster?image.attribution:overview?OVERVIEW_ATTRIBUTION:'Координатна сітка'}`;
+  const attribution=`WGS 84 · Web Mercator · ${tiles.length?OSM_ATTRIBUTION:raster?image.attribution:overview?OVERVIEW_ATTRIBUTION:'Координатна сітка'}`;
   const footLines=sourceNotice?[OSM_ATTRIBUTION,attribution]:[attribution];
   const footWidth=(24+Math.max(...footLines.map(text=>measure(text)*12/14)))*unit;
   const footHeight=(sourceNotice?46:30)*unit;
@@ -148,6 +149,7 @@ export function renderGeo(project,sheet,{
   if(overview)parts.push(overviewMap(v,unit,cities));
   else if(raster)parts.push(`<image x="${raster.x}" y="${raster.y}" width="${raster.w}" height="${raster.h}" preserveAspectRatio="none" href="${esc(target==='export'?pngForExport(image.data):image.data)}" opacity="${image.opacity}"/>`);
   else parts.push(coordinateGrid(v,unit));
+  if(tiles.length)parts.push('<g data-osm-tiles="true" pointer-events="none">'+tiles.map(t=>{const b=onlineBox(t);return `<image x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" href="${esc(t.data)}"/>`;}).join('')+'</g>');
   for(const feature of features)parts.push(featureShape(feature,unit,editor));
   parts.push(cityCaptions.join(''),captions.reverse().join(''));
   for(const [index,text] of footLines.entries()){
