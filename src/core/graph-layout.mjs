@@ -31,11 +31,14 @@ export function clusterLayout(graph,{gap=48,clusterGap=120,pinned=new Set()}={})
   for(const group of groups){
     const ids=group.filter(id=>!pinned.has(id)).sort((a,b)=>graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b));
     if(!ids.length)continue;
-    const w=Math.max(...ids.map(id=>graph.nodes.get(id).geometry.w))+gap;
-    const h=Math.max(...ids.map(id=>graph.nodes.get(id).geometry.h))+gap;
-    const cols=Math.ceil(Math.sqrt(ids.length)),width=cols*w,height=Math.ceil(ids.length/cols)*h;
+    // Lay out each community using its induced graph, not an arbitrary grid.
+    const members=new Set(ids),sub={nodes:new Map(ids.map(id=>[id,graph.nodes.get(id)])),adjacency:new Map(ids.map(id=>[id,new Set([...graph.adjacency.get(id)].filter(other=>members.has(other)))]))};
+    const local=forceLayout(sub,{gap,iterations:Math.min(100,Math.max(30,Math.ceil(2000/ids.length)))});
+    const boxes=ids.map(id=>({...graph.nodes.get(id).geometry,...local.positions.get(id),id}));
+    const minX=Math.min(...boxes.map(b=>b.x)),minY=Math.min(...boxes.map(b=>b.y));
+    const width=Math.max(...boxes.map(b=>b.x+b.w))-minX,height=Math.max(...boxes.map(b=>b.y+b.h))-minY;
     if(x>originX&&x+width>originX+targetWidth){x=originX;y+=rowHeight+clusterGap;rowHeight=0;}
-    ids.forEach((id,i)=>positions.set(id,{x:x+(i%cols)*w,y:y+Math.floor(i/cols)*h}));
+    for(const b of boxes)positions.set(b.id,{x:x+b.x-minX,y:y+b.y-minY});
     bounds.push({ids,x,y,w:width,h:height});x+=width+clusterGap;rowHeight=Math.max(rowHeight,height);
   }
   return {positions,groups,bounds};
