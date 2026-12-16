@@ -122,6 +122,15 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const byLayer=new Map(),shapesByLayer=new Map();
   const bucket=(map,e)=>{let list=map.get(e.layerId);if(!list)map.set(e.layerId,list=[]);list.push(e);};
   for(const e of sheet.elements)bucket(byLayer,e);for(const e of shapes)bucket(shapesByLayer,e);
+  // Graph-level visual hierarchy: reserve a restrained brass outline for
+  // highly connected hubs; it is derived from links, not saved to the document.
+  const hubDegrees=new Map(shapes.map(e=>[e.id,0]));
+  if(sheet.module==='LINK')for(const edge of sheet.elements)if(edge.kind==='connector'&&shown(edge)&&hubDegrees.has(edge.from)&&hubDegrees.has(edge.to)&&edge.from!==edge.to){
+    hubDegrees.set(edge.from,hubDegrees.get(edge.from)+1);
+    hubDegrees.set(edge.to,hubDegrees.get(edge.to)+1);
+  }
+  const rankedHubs=[...hubDegrees].filter(([,degree])=>degree>=4).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const hubIds=new Set(rankedHubs.slice(0,Math.max(1,Math.ceil(shapes.length*.06))).map(([id])=>id));
   const obstacleEntries=shapeMap.size<=202?[...shapeMap]:null;
   // Large LINK sheets previously disabled obstacle avoidance entirely.
   // Keep a bounded local candidate list for each automatic edge.
@@ -194,6 +203,8 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     }
     for(const e of shapesByLayer.get(l.id)??[]){
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
+      const hubMark=sheet.module==='LINK'&&hubIds.has(e.id)&&!e.appearance?.halo&&k!=='text'&&(!editor||b.w*pixelsPerUnit>35)
+        ?shape({x:b.x-7,y:b.y-7,w:b.w+14,h:b.h+14},k,{fill:'none',stroke:'#b68b45','stroke-width':2.3,'stroke-opacity':.68,'pointer-events':'none'}):'';
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
       // LINK overview: avoid decoding photos and rendering unreadable card metadata.
       // Export and selected cards retain their original presentation.
@@ -203,7 +214,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         const title=String(getLabel(e)).slice(0,500),available=Math.max(1,b.w-16);
         const chars=Array.from(title),total=chars.length;while(chars.length&&measure(chars.join('')+(chars.length<total?'…':''))>available)chars.pop();
         const short=chars.join('')+(chars.length<total?'…':'');
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
         continue;
       }
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
@@ -212,7 +223,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
         defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
         const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs);
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
         continue;
       }
       const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(1,Math.min(Math.max(1,b.h-16),Math.max(1,b.w*.36),112)):0;
@@ -222,7 +233,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const visibleLines=lines.slice(0,cap),clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
       let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:b.x+8,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
       const title=k==='image'?'[Зображення]':null;
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?b.x+shift+10:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?b.x+shift+10:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);
     }
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
