@@ -84,7 +84,7 @@ const movable=e=>['shape','visual','rasterImage','component','flowLane','planMar
 function create(label,shape='rect',x=60,y=60,parentId,options={}){
   const newEntity=shape!=='text'&&['STRUCTURE','LINK'].includes(sheet().module);
   return edit('shape',{
-    layerId,shape,label,geometry:{x,y,w:shape==='circle'?110:190,h:shape==='text'?46:shape==='circle'?110:75},
+    layerId,shape,label,geometry:{x,y,w:shape==='circle'?110:options.category?244:190,h:shape==='text'?46:shape==='circle'?110:options.category?100:75},
     ...(newEntity?{newEntity:true,category:options.category??(sheet().module==='STRUCTURE'?'Посада / підрозділ':'Об’єкт')}:{}),...(parentId?{parentId}:{}),...(sheet().module==='FLOW'&&shape!=='text'?{processRole:options.processRole??'step'}:{}),
   },false).createdId;
 }
@@ -865,6 +865,7 @@ mountExport({history:()=>history,sheet,measure,openSheet:id=>{dirty=true;sheetId
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=[elementId];pending=null;draw();fit();}});
 const refreshWorkspace=mountWorkspace({
+  label:e=>resolvedLabel(history.project,e),openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
   project:()=>history.project,sheet,selection:chosen,label:resolvedLabel,
   create:module=>replaceProject(()=>{$('module').value=module;newProject();fit();}),
   addSheet:module=>act(()=>{$('module').value=module;buttons.addSheet();}),locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=elementId?[elementId]:[];pending=null;draw();fit();status(elementId?'Знайдено: '+resolvedLabel(history.project,get(elementId))+' · приховані об’єкти можуть не відображатися':'Аркуш відкрито');}});

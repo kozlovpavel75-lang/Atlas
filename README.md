@@ -1,6 +1,6 @@
 # ATLAS Analytical Visualization Studio
 
-**ATLAS Engineering 1.0.0-dev.33.** [Windows Standard / Portable](docs/ENGINEERING_WINDOWS.uk.md) · [Посібник Studio](docs/USER_GUIDE_1.0.uk.md) · [Архітектура](docs/ARCHITECTURE_1.0.uk.md) · [Матриця ТЗ](docs/REQUIREMENTS_1.0.uk.md) · [Приймання](docs/ACCEPTANCE_1.0.uk.md). Далі описано вихідну версію 0.2.
+**ATLAS Engineering 1.0.0-dev.34.** [Windows Standard / Portable](docs/ENGINEERING_WINDOWS.uk.md) · [Посібник Studio](docs/USER_GUIDE_1.0.uk.md) · [Архітектура](docs/ARCHITECTURE_1.0.uk.md) · [Матриця ТЗ](docs/REQUIREMENTS_1.0.uk.md) · [Приймання](docs/ACCEPTANCE_1.0.uk.md). Далі описано вихідну версію 0.2.
 
 
 ATLAS 0.2 — попередня робоча версія локального редактора схем і карт для Windows. Проєкти `.atlas` містять аркуші FLOW і GEO, шари, джерела та імпортовані зображення.

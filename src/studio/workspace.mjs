@@ -17,6 +17,7 @@ const glyphs={
   PLAN:'M3 3h18v18H3z M3 12h8v9 M16 3v9h5',
   INFO:'M4 20h17 M6 16v-5h3v5 M11 16V5h3v11 M16 16V8h3v8',
   FREE:'M4 19l2-6 10-10 5 5-10 10-7 1z M13 6l5 5 M6 13l5 5',
+  person:'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21v-3a8 8 0 0 1 16 0v3',organization:'M4 21V5h16v16 M8 9h1 M15 9h1 M8 13h1 M15 13h1 M10 21v-4h4v4',document:'M5 3h10l4 4v14H5z M15 3v5h4 M8 12h8 M8 16h8',line:'M4 19 20 5 M3 19h2 M19 5h2',polygon:'M4 8 12 3 20 8 17 20 7 20z',circle:'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0z',wall:'M3 5h18v14H3z M3 12h18 M8 5v7 M16 12v7',door:'M4 21V3h16v18 M6 21V5l10 3v13 M12 13h.01',window:'M3 4h18v16H3z M12 4v16 M3 12h18',dimension:'M3 6v12 M21 6v12 M3 12h18 M7 9l-4 3 4 3 M17 9l4 3-4 3',lane:'M3 4h18v16H3z M3 12h18 M8 4v16',check:'M4 12l5 5L20 6',image:'M3 4h18v16H3z M7 8h.01 M3 17l6-6 4 4 3-3 5 5',table:'M3 4h18v16H3z M3 10h18 M3 15h18 M10 4v16',kpi:'M4 20V4h16v16z M8 14l4-5 4 5 M12 9v8',edit:'M4 20l2-6 11-11 4 4-11 11z',scale:'M3 6h18v12H3z M7 6v5 M11 6v3 M15 6v5 M19 6v3', 
   select:'M5 3l14 11-7 1-4 6z', rect:'M4 5h16v14H4z', text:'M4 6h16M12 6v13M8 19h8',
   connect:'M4 17L19 6M13 6h6v6', shapes:'M3 5h8v8H3z M13 15l4-4 4 4-4 4z',
   actions:'M5 12h.01M12 12h.01M19 12h.01', map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
@@ -328,13 +329,51 @@ body[data-ui-theme=light] #warnings{color:#89520d}
   .workspace-actions #workspaceSearch{display:none}
 }
 `;
+
+const premiumCss=`
+/* The application chrome and exported diagrams are intentionally independent. */
+header.topbar{min-height:52px;padding:7px 16px;background:var(--chrome)}
+strong.brand{font-size:16px;letter-spacing:.19em}
+.sheetbar{min-height:44px;padding:3px 12px}
+#tabs button{min-height:34px;border-radius:7px}
+#tabs button.active{background:var(--active);border-color:var(--border)}
+#tabs button.active::after{height:2px;inset:auto 8px 0}
+.canvas-toolbar,.canvas-actions{border-radius:10px;box-shadow:0 5px 18px #10182032,inset 0 1px var(--edge-light);gap:3px}
+.canvas-toolbar{max-width:calc(100% - 24px);padding:5px}
+.canvas-toolbar button,.canvas-toolbar summary{min-height:34px;gap:6px;font-weight:500;display:inline-flex;align-items:center}
+.canvas-toolbar button[hidden],.canvas-toolbar span[hidden],.canvas-toolbar details[hidden]{display:none!important}
+.canvas-toolbar button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);background:var(--active)}
+.canvas-toolbar details[open]>div{border-radius:9px;padding:5px;max-height:65vh;overflow:auto}
+.canvas-toolbar details button{min-height:32px}
+.panel{padding:12px;background:var(--panel)}
+.panel.right{border-radius:10px;box-shadow:0 8px 32px #10182038}
+.atlas-categories{gap:3px;padding-bottom:10px}
+.atlas-categories button{font-size:12px;padding:6px 9px}
+.atlas-section>details,.atlas-section>section,.atlas-inspector>details{background:var(--base);padding:10px;border-radius:8px}
+.atlas-inspector summary{font-size:12px;letter-spacing:.015em}
+.atlas-inspector input:not([type=checkbox]):not([type=range]),.atlas-inspector select,.atlas-inspector textarea{background:var(--surface);min-height:30px}
+.atlas-inspector button{min-height:30px}
+.atlas-context{border:1px solid var(--border);border-radius:9px;padding:12px;margin-bottom:10px;background:var(--surface)}
+.atlas-context-top{display:flex;align-items:center;gap:9px}
+.atlas-context-icon{width:34px;height:34px;display:grid;place-items:center;color:var(--accent);background:var(--active);border:1px solid var(--line);border-radius:8px;flex:none}
+.atlas-context-icon svg{width:20px;height:20px}
+.atlas-context-title{font-size:14px;font-weight:650;overflow-wrap:anywhere;line-height:1.3}
+.atlas-context-meta{font-size:11px;color:var(--muted);margin-top:4px}
+.atlas-context-action{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:10px}
+.atlas-sheet-caption{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.empty-canvas{border-radius:12px;box-shadow:0 12px 36px #16263717}
+#emptyCanvasIcon{width:50px;height:50px}
+#nativeSave,button.primary{font-weight:650}
+@media(max-width:1250px){.canvas-toolbar button,.canvas-toolbar summary{gap:4px;padding-inline:6px}.canvas-toolbar .atlas-icon{width:14px;height:14px}}
+`;
+
 export function mountWorkspace(api){
   const ws=document.querySelector('.workspace');
   const left=ws.querySelector('.panel:not(.right)'),right=ws.querySelector('.right');
   const canvas=document.getElementById('canvas');
   const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const button=(text,action)=>{const b=el('button',text);b.type='button';b.onclick=action;return b;};
-  const style=el('style');style.textContent=css;document.head.append(style);canvas.tabIndex=0;
+  const style=el('style');style.textContent=css+premiumCss;document.head.append(style);canvas.tabIndex=0;
   const stage=canvas.parentElement;
   for(const [selector,name] of [
     ['.brand-mark','brand'],['#undo','undo'],['#redo','redo'],['#addSheet','plus'],['#canvasPan','pan'],
@@ -342,6 +381,8 @@ export function mountWorkspace(api){
     ['[data-tool=connect]','connect'],['#shapePicker summary','shapes'],['#canvasMenuButton','actions'],
     ['#geoQuickPin','GEO'],['#geoQuickMap','map'],['#infoQuickChart','INFO'],['#nativeSave','save'],['#fit','fit'],
   ])stage.ownerDocument.querySelector(selector).prepend(icon(name));
+  const toolIcons={'[data-preset=person]':'person','[data-preset=organization]':'organization','[data-preset=location]':'GEO','[data-preset=document]':'document','[data-preset=decision]':'shapes','#flowLane':'lane','#flowCheck':'check','#structureChild':'plus','#structureLayout':'STRUCTURE','#linkFact':'connect','#quickImage':'image','#infoQuickTable':'table','#infoQuickKpi':'kpi','#timeQuickAdd':'plus','#timeQuickEdit':'edit','#timeQuickView':'TIME','[data-plan-tool=select]':'select','[data-plan-tool=wall]':'wall','[data-plan-tool=room-rect]':'PLAN','[data-plan-tool=door]':'door','[data-plan-tool=window]':'window','[data-plan-tool=dimension]':'dimension','[data-plan-tool=scale]':'scale','[data-geo-tool=select]':'pan','[data-geo-tool=line]':'line','[data-geo-tool=polygon]':'polygon','[data-free-tool=polyline]':'line','[data-free-tool=polygon]':'polygon'};
+  for(const [selector,name] of Object.entries(toolIcons))document.querySelector(selector)?.prepend(icon(name));
   const empty=document.getElementById('emptyCanvas');
   const emptyIcon=document.getElementById('emptyCanvasIcon');
   const emptyTitle=document.getElementById('emptyCanvasTitle');
@@ -397,7 +438,7 @@ export function mountWorkspace(api){
     const key=Object.keys(assignments).find(id=>child.querySelector('#'+id));
     groups.get(assignments[key]??'draw').append(child);
   }
-  left.append(nav,...groups.values());
+  const sectionCaption=el('div');sectionCaption.className='atlas-sheet-caption';left.append(sectionCaption,nav,...groups.values());
 
   const inspector=el('div');inspector.className='atlas-inspector';
   let group;
@@ -410,7 +451,7 @@ export function mountWorkspace(api){
     }else (group??inspector).append(child);
   }
   const noSelection=el('p','Виберіть об’єкт на полотні.');
-  noSelection.className='hint';right.append(noSelection,inspector);
+  noSelection.className='hint';const context=el('section');context.className='atlas-context';const contextTop=el('div');contextTop.className='atlas-context-top';const contextIcon=el('div');contextIcon.className='atlas-context-icon';const contextText=el('div'),contextTitle=el('div'),contextMeta=el('div');contextTitle.className='atlas-context-title';contextMeta.className='atlas-context-meta';contextText.append(contextTitle,contextMeta);contextTop.append(contextIcon,contextText);const contextAction=button('Відкрити картку',()=>api.openSelected?.());contextAction.className='atlas-context-action';contextAction.prepend(icon('edit'));context.append(contextTop,contextAction);right.append(noSelection,context,inspector);
   const bars=el('div');bars.className='workspace-actions';
   const mode=button('Інші інструменти',()=>{pro=!pro;sync();});
   mode.id='workspaceMode';
@@ -552,11 +593,12 @@ export function mountWorkspace(api){
     document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
     document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';
-    document.getElementById('timeQuickView').textContent=sheet.timelineView==='scale'?'Хронологічні картки':'Шкала часу';
+    const timeView=document.getElementById('timeQuickView');timeView.lastChild.nodeValue=sheet.timelineView==='scale'?'Хронологічні картки':'Шкала часу';
     document.getElementById('geoPalette').hidden=sheet.module!=='GEO';
     document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
     document.getElementById('snapOptions').hidden=!pro;
+    sectionCaption.textContent=descriptions[module][0];context.hidden=!hasSelection;const one=available.length===1?available[0]:null;contextTitle.textContent=one?(api.label?.(one)||'Об’єкт'):available.length+' об’єктів';contextMeta.textContent=one?((one.kind==='shape'?({person:'Особа',round:'Картка',document:'Документ'}[one.shape]??'Фігура'):({connector:'Зв’язок',time:'Подія',geo:'Геооб’єкт',planMark:'Елемент плану',visual:'Діаграма',rasterImage:'Зображення',flowLane:'Доріжка',group:'Група'}[one.kind]??'Об’єкт'))+' · '+(sheet.layers.find(l=>l.id===one.layerId)?.name??'')):'Групове виділення';contextIcon.replaceChildren(icon(one?.kind==='shape'&&one.shape==='person'?'person':module));contextAction.hidden=!one||!['shape','time','visual'].includes(one.kind);contextAction.disabled=!!one&&sheet.layers.find(l=>l.id===one.layerId)?.locked===true;
     const rightOpen=rightPreference;
     right.hidden=!rightOpen;inspector.hidden=!hasSelection&&!pro;
     noSelection.hidden=hasSelection||pro;

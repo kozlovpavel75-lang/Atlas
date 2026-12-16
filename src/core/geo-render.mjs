@@ -72,8 +72,8 @@ function featureShape({e,g,points,opacity,name,active},unit,editor) {
   const polygon=g.type==='Polygon',tag=polygon?'polygon':'polyline',width=(d?.width??2)*unit;
   const dash=d?.dash==='dash'?` stroke-dasharray="${8*unit} ${5*unit}"`:d?.dash==='dot'?` stroke-dasharray="${unit} ${4*unit}"`:'';
   let shape=g.type==='Point'
-    ? d?.mode==='text'?editor?`<circle cx="${a.x}" cy="${a.y}" r="${4*unit}" fill="transparent" stroke="${active?stroke:'none'}" stroke-width="${unit}"/>`:'':`<circle cx="${a.x}" cy="${a.y}" r="${6*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`
-    : `<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity="${d?.fillOpacity??.25}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`;
+    ? d?.mode==='text'?editor?`<circle cx="${a.x}" cy="${a.y}" r="${4*unit}" fill="transparent" stroke="${active?stroke:'none'}" stroke-width="${unit}"/>`:'':`<circle cx="${a.x}" cy="${a.y}" r="${7*unit}" fill="${stroke}" stroke="#ffffff" stroke-width="${2*unit}"/><circle cx="${a.x}" cy="${a.y}" r="${2.5*unit}" fill="#ffffff"/>`
+    : `${g.type==='LineString'?`<polyline points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${width+3*unit}" stroke-linecap="round" stroke-linejoin="round"/>`:''}<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity="${d?.fillOpacity??.25}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`;
   if(g.type==='LineString'&&editor)shape+=`<polyline points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="none" stroke="transparent" stroke-width="${Math.max(12*unit,width)}" pointer-events="stroke"/>`;
   if(d?.mode==='arrow'&&points.length>1){const b=points.at(-1),prev=points.slice(0,-1).reverse().find(q=>q.x!==b.x||q.y!==b.y);if(prev){const angle=Math.atan2(b.y-prev.y,b.x-prev.x)*180/Math.PI;shape+=`<path d="M 0 0 L ${-15*unit} ${-6*unit} L ${-15*unit} ${6*unit} Z" fill="${stroke}" transform="translate(${b.x} ${b.y}) rotate(${angle})"/>`;}}
   const selected=active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}" pointer-events="none"/>`:'';
@@ -89,7 +89,7 @@ function mapLabel(label,unit,{color,weight,feature,editor=false}) {
   const local=editor?` data-geo-caption="${feature?'feature':'city'}"${feature?` data-element="${esc(feature.e.id)}"`:''}`:'';
   const state=feature?` opacity="${feature.opacity}"`:' pointer-events="none"';
   const title=feature&&label.text!==feature.name?`<title>${esc(feature.name)}</title>`:'';
-  return `<text${local}${state} x="${label.x}" y="${label.y}" font-family="Arial, sans-serif" font-size="${label.size*unit}" font-weight="${weight}" fill="${color}" stroke="#faf7ee" stroke-width="${3*unit}" stroke-linejoin="round" paint-order="stroke">${title}${esc(label.text)}</text>`;
+  return `<text${local}${state} x="${label.x}" y="${label.y}" font-family="Segoe UI, Arial, sans-serif" font-size="${label.size*unit}" font-weight="${weight}" fill="${color}" stroke="#faf7ee" stroke-width="${3*unit}" stroke-linejoin="round" paint-order="stroke">${title}${esc(label.text)}</text>`;
 }
 
 export function renderGeo(project,sheet,{

@@ -50,7 +50,7 @@ export function executeCommand(session,cmd){
     const s=record(p.sheets,cmd.sheetId);
     if(cmd.type==='shape'){
       editable(s,cmd.layerId);if(!kinds.includes(cmd.shape))fail('Invalid shape');
-      const g=shapeGeometry(cmd.geometry),style={fill:'#dbe8f0',stroke:'#315b71',ink:'#172d3f',opacity:1,...stylePatch(cmd.style)};
+      const g=shapeGeometry(cmd.geometry),style={fill:cmd.category?'#f7fafb':'#edf3f6',stroke:cmd.category?'#7894a5':'#45657b',ink:'#172d3f',opacity:1,...stylePatch(cmd.style)};
       if(cmd.newEntity!==undefined&&typeof cmd.newEntity!=='boolean')fail('Invalid entity creation option');
       if(cmd.newEntity&&cmd.entityId!==undefined)fail('Choose a new or existing entity');
       if(cmd.parentId!==undefined&&(s.module!=='STRUCTURE'||!cmd.newEntity))fail('Subordinate requires a new structure entity');
