@@ -786,7 +786,7 @@ export function mountWorkspace(api){
     noSelection.hidden=hasSelection||pro;
     inspector.children[1].hidden=!available.some(e=>e.kind==='shape')&&!pro;
     inspector.children[2].hidden=inspector.children[1].hidden;
-    inspector.children[3].hidden=!pro;
+    inspector.children[3].hidden=!available.some(e=>e.kind==='shape')&&!pro;
     indexCards(sheet,one);
     if(rightOpen)paintDetails(one,sheet,pro);else paintDetails(null,sheet,pro);
     document.getElementById('rev').hidden=!pro;
