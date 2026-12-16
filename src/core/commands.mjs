@@ -1,3 +1,4 @@
+import {SHAPE_NAMES} from './canvas.mjs';
 import { uuid } from './ids.mjs';
 import { MODULES, makeEntity, entityView } from './project.mjs';
 import { groupDescendants } from './groups.mjs';
@@ -6,7 +7,7 @@ const fail = message => { throw new Error(message); };
 const id = () => uuid();
 const str = (v, max=200) => { if(typeof v!=='string'||!v.trim()||v.length>max)fail('Invalid text');return v; };
 const num = (v, min=-1e7,max=1e7) => {if(!Number.isFinite(v)||v<min||v>max)fail('Invalid number');return v;};
-const kinds = ['rect','round','ellipse','diamond','text'];
+const kinds = Object.keys(SHAPE_NAMES);
 const styles = ['fill','stroke','ink','opacity'];
 const record = (items,key) => {const r=items.find(x=>x.id===key);if(!r)fail('Unknown record');return r;};
 const insert = (collection,record,sheetId) => ({action:'insert',collection,record,...(sheetId?{sheetId}:{})});

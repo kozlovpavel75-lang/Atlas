@@ -1,0 +1,28 @@
+import {SHAPE_NAMES} from './canvas.mjs';
+import {validateMedia} from './media.mjs';
+const text=(v,max)=>typeof v==='string'&&v.length<=max;
+export function validateCard(card){
+ if(!card||typeof card!=='object'||Array.isArray(card)||Object.keys(card).some(k=>!['category','description','tags','confidence','fields'].includes(k))||!text(card.category,200)||!text(card.description,20000)||!Array.isArray(card.tags)||card.tags.length>100||card.tags.some(t=>!text(t,100))||!['unverified','confirmed','hypothesis','disputed'].includes(card.confidence)||!Array.isArray(card.fields)||card.fields.length>100||card.fields.some(f=>!f||Object.keys(f).some(k=>!['name','value'].includes(k))||!text(f.name,200)||!f.name.trim()||!text(f.value,10000)))throw Error('Invalid object card');
+ return card;
+}
+export function validateObjectDetails(e,s){
+ if(e.card!==undefined){if(e.kind!=='shape'||e.fact?.kind==='entity')throw Error('Invalid local card');validateCard(e.card);}
+ if(e.photo!==undefined){const p=e.photo;if(e.kind!=='shape'||!p||Object.keys(p).some(k=>!['data','fit','layout'].includes(k))||!['avatar','background'].includes(p.layout))throw Error('Invalid block photo');validateMedia({kind:'rasterImage',geometry:e.geometry,label:'Photo',image:{data:p.data,fit:p.fit,rotation:0,opacity:1}},s);}
+}
+export function objectCard(project,e){
+ const f=e.fact?.kind==='entity'?project.entities.find(f=>f.id===e.fact.id):null;
+ return f?{category:f.category??'',description:f.description??'',tags:f.tags??[],confidence:f.confidence??'unverified',fields:f.cardFields??[]}:e.card??{category:'',description:'',tags:[],confidence:'unverified',fields:[]};
+}
+export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo}){
+ const p=h.project,s=p.sheets.find(s=>s.id===sheetId),e=s?.elements.find(e=>e.id===id),l=s?.layers.find(l=>l.id===e?.layerId);
+ if(p.revision!==revision||e?.kind!=='shape'||!l?.visible||l.locked||!l.opacity)throw Error('Об’єкт або аркуш змінився чи заблокований');
+ if(!Object.hasOwn(SHAPE_NAMES,shape))throw Error('Invalid shape');
+ if(!text(label,500)||!label.trim())throw Error('Вкажіть назву');
+ validateCard(card);
+ const next={...e,shape};if(photo)next.photo=photo;else delete next.photo;
+ const ops=[];if(e.fact?.kind==='entity'){const f=p.entities.find(f=>f.id===e.fact.id);const {fields,...rest}=card;ops.push({action:'replace',collection:'entities',id:f.id,record:{...f,...rest,label,cardFields:fields}});delete next.labelOverride;}
+ else{next.label=label;next.card=card;delete next.labelOverride;}
+ validateObjectDetails(next,s);
+ ops.push({action:'replace',collection:'elements',sheetId,id,record:next});
+ return h.commit('Object card',ops);
+}

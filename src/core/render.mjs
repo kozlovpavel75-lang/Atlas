@@ -1,4 +1,4 @@
-import {renderMedia} from './media.mjs';
+import {renderMedia,pngForExport} from './media.mjs';
 import {renderVisual,visualWarnings} from './info-free-render.mjs';
 import {extraBox,renderExtra} from './flow-plan-render.mjs';
 import {renderTime} from './time-render.mjs';
@@ -7,7 +7,7 @@ import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBounds,groupDescendants} from './groups.mjs';
 import {containerBounds,legendRows} from './presentation.mjs';
-import {boundsOf,perimeter} from './canvas.mjs';
+import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {routeForEditor} from './routing.mjs';
 import {wrapText} from './text-fit.mjs';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -32,7 +32,13 @@ function connectionLabel(points,text){
     'text-anchor':vertical?'start':'middle',fill:'#233b51',
   });
 }
-function shape(g,k,a){if(k==='ellipse')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;if(k==='diamond')return `<polygon${attrs({points:`${g.x+g.w/2},${g.y} ${g.x+g.w},${g.y+g.h/2} ${g.x+g.w/2},${g.y+g.h} ${g.x},${g.y+g.h/2}`,...a})}/>`;if(k==='line')return `<line${attrs({x1:g.x,y1:g.y+g.h,x2:g.x+g.w,y2:g.y,...a})}/>`;return box(g,{rx:k==='round'?Math.min(20,g.h/2):0,...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});}
+function shape(g,k,a){
+ if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
+ if(k==='line')return `<line${attrs({x1:g.x,y1:g.y+g.h,x2:g.x+g.w,y2:g.y,...a})}/>`;
+ if(k==='round')return box(g,{rx:Math.min(20,g.w/2,g.h/2),...a});
+ const points=shapePolygon(g,k);if(points)return `<polygon${attrs({points:points.map(p=>p.x+','+p.y).join(' '),...a})}/>`;
+ return box(g,{...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});
+}
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}}}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
@@ -86,7 +92,19 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       }
       layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false||relation?.direction==='undirected'?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${connectionLabel(points,caption)}</g>`);
     }
-    for(const e of shapesByLayer.get(l.id)??[]){if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next();const style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);const fraction=k==='diamond'?.5:k==='ellipse'?.7:1;const width=Math.max(1,(b.w-20)*fraction);const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));if(lines.length>cap||lines.some(s=>measure(s)>width))warnings.push('Text overflow: '+e.id);const visibleLines=lines.slice(0,cap);const clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);const title=k==='image'?'[Зображення]':null;layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${(title?[title]:visibleLines).map((s,i,all)=>label(b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);}
+    for(const e of shapesByLayer.get(l.id)??[]){
+      if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
+      if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
+      const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
+      const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(0,Math.min(b.h-12,b.w*.37,96)):0;
+      const shift=avatar?size+8:0,fraction=shapeTextFraction(k),width=Math.max(1,(b.w-20-shift)*fraction);
+      const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));
+      if(lines.length>cap||lines.some(s=>measure(s)>width))warnings.push('Text overflow: '+e.id);
+      const visibleLines=lines.slice(0,cap),clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
+      let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:b.x+6,y:b.y+(b.h-size)/2,w:size,h:size}:b;image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet','pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
+      const title=k==='image'?'[Зображення]':null;
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(b.x+b.w/2+shift/2,b.y+b.h/2+(i-(all.length-1)/2)*18+5,s,{'text-anchor':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':600})).join('')}</g></g>`);
+    }
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
       const b=e.geometry;if(!validBox(b)){warnings.push('Unsupported component frame: '+e.id);continue;}

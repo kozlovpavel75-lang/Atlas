@@ -12,8 +12,39 @@ export function zoomAt(v,cursor,factor,{min=.05,max=16}={}){
 export function snapPoint(p,step){point(p);if(!finite(step)||step<=0)throw new Error('Invalid grid');return {x:Math.round(p.x/step)*step,y:Math.round(p.y/step)*step};}
 export function boundsOf(items){if(!items.length)return null;let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;for(const item of items){const g=rect(item);x=Math.min(x,g.x);y=Math.min(y,g.y);r=Math.max(r,g.x+g.w);b=Math.max(b,g.y+g.h);}return {x,y,w:r-x,h:b-y};}
 export function fitView(bounds,width,height,padding=32){rect(bounds);if(!finite(width)||!finite(height)||!finite(padding)||padding<0||width<=2*padding||height<=2*padding)throw new Error('Invalid viewport');const zoom=Math.min((width-2*padding)/bounds.w,(height-2*padding)/bounds.h,16);return {zoom,x:(width-bounds.w*zoom)/2-bounds.x*zoom,y:(height-bounds.h*zoom)/2-bounds.y*zoom};}
-export function shapeContains(g,kind,p){rect(g);point(p);const x=Math.abs((p.x-g.x-g.w/2)/(g.w/2)),y=Math.abs((p.y-g.y-g.h/2)/(g.h/2));if(kind==='ellipse')return x*x+y*y<=1;if(kind==='diamond')return x+y<=1;return x<=1&&y<=1;}
-export function perimeter(g,kind,toward){rect(g);point(toward);const cx=g.x+g.w/2,cy=g.y+g.h/2,dx=toward.x-cx,dy=toward.y-cy;if(dx===0&&dy===0)return {x:g.x+g.w,y:cy};const nx=Math.abs(dx)/(g.w/2),ny=Math.abs(dy)/(g.h/2);const scale=kind==='ellipse'?Math.hypot(nx,ny):kind==='diamond'?nx+ny:Math.max(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};}
+// Shared shape catalogue. Normalized outlines keep attachment geometry and SVG in agreement.
+export const SHAPE_NAMES=Object.freeze({rect:'Прямокутник',round:'Картка',ellipse:'Еліпс',circle:'Коло',diamond:'Ромб',triangle:'Трикутник',hexagon:'Шестикутник',octagon:'Восьмикутник',parallelogram:'Паралелограм',trapezoid:'Трапеція',document:'Документ',database:'База даних',cloud:'Хмара',star:'Зірка',shield:'Щит',pin:'Мітка',person:'Особа',text:'Текст'});
+const regular=(count,offset=-Math.PI/2,inner=1)=>Array.from({length:count},(_,i)=>{const a=offset+i*Math.PI*2/count,r=i%2?inner:1;return [.5+.5*r*Math.cos(a),.5+.5*r*Math.sin(a)];});
+const poly={
+ diamond:[[.5,0],[1,.5],[.5,1],[0,.5]],triangle:[[.5,0],[1,1],[0,1]],
+ hexagon:[[.25,0],[.75,0],[1,.5],[.75,1],[.25,1],[0,.5]],
+ octagon:[[.28,0],[.72,0],[1,.28],[1,.72],[.72,1],[.28,1],[0,.72],[0,.28]],
+ parallelogram:[[.2,0],[1,0],[.8,1],[0,1]],trapezoid:[[.2,0],[.8,0],[1,1],[0,1]],
+ document:[[0,0],[1,0],[1,.85],[.8,.94],[.55,.98],[.25,.88],[0,.96]],
+ database:[[0,.17],[.07,.07],[.25,.015],[.5,0],[.75,.015],[.93,.07],[1,.17],[1,.83],[.93,.93],[.75,.985],[.5,1],[.25,.985],[.07,.93],[0,.83]],
+ cloud:[[.02,.48],[.08,.31],[.22,.27],[.29,.1],[.45,.02],[.59,.08],[.7,.2],[.84,.19],[.96,.32],[1,.5],[.94,.68],[.85,.75],[.79,.9],[.61,.98],[.44,.91],[.29,.96],[.13,.83],[.04,.67]],
+ star:regular(10,-Math.PI/2,.47),shield:[[0,0],[1,0],[.95,.56],[.8,.78],[.5,1],[.2,.78],[.05,.56]],
+ pin:[[.5,1],[.13,.52],[.06,.35],[.13,.15],[.29,.035],[.5,0],[.71,.035],[.87,.15],[.94,.35],[.87,.52]],
+ person:[[.09,1],[.09,.13],[.18,0],[.82,0],[.91,.13],[.91,1]],
+};
+export function shapePolygon(g,kind){
+ if(kind==='round'){const r=Math.min(20,g.w/2,g.h/2);return [[g.x+g.w-r,g.y+r,-Math.PI/2],[g.x+g.w-r,g.y+g.h-r,0],[g.x+r,g.y+g.h-r,Math.PI/2],[g.x+r,g.y+r,Math.PI]].flatMap(([x,y,a])=>Array.from({length:9},(_,i)=>({x:x+r*Math.cos(a+i*Math.PI/16),y:y+r*Math.sin(a+i*Math.PI/16)})));}
+ const points=poly[kind];return points?.map(([x,y])=>({x:g.x+x*g.w,y:g.y+y*g.h}))??null;
+}
+export function shapeContains(g,kind,p){
+ rect(g);point(p);const x=Math.abs((p.x-g.x-g.w/2)/(g.w/2)),y=Math.abs((p.y-g.y-g.h/2)/(g.h/2));
+ if(kind==='ellipse'||kind==='circle')return x*x+y*y<=1;
+ const polygon=shapePolygon(g,kind);if(!polygon)return x<=1&&y<=1;
+ let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;
+}
+export function perimeter(g,kind,toward){
+ rect(g);point(toward);const cx=g.x+g.w/2,cy=g.y+g.h/2;let dx=toward.x-cx,dy=toward.y-cy;if(dx===0&&dy===0)dx=1;
+ const nx=Math.abs(dx)/(g.w/2),ny=Math.abs(dy)/(g.h/2);
+ if(kind==='ellipse'||kind==='circle'){const scale=Math.hypot(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};}
+ const polygon=shapePolygon(g,kind);if(polygon){let t=Infinity;for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length],ex=b.x-a.x,ey=b.y-a.y,ax=a.x-cx,ay=a.y-cy,det=dx*ey-dy*ex;if(Math.abs(det)<1e-10)continue;const u=(ax*ey-ay*ex)/det,v=(ax*dy-ay*dx)/det;if(u>=0&&v>=-1e-9&&v<=1+1e-9)t=Math.min(t,u);}if(Number.isFinite(t))return {x:cx+dx*t,y:cy+dy*t};}
+ const scale=Math.max(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};
+}
+export const shapeTextFraction=k=>['diamond','triangle','star','pin'].includes(k)?.50:['ellipse','circle','shield','cloud','hexagon','octagon','trapezoid','parallelogram'].includes(k)?.72:1;
 const visible = (s,layers) => {const l=layers.get(s.layerId);return l?.visible&&l.opacity>0&&s.style?.opacity!==0;};
 function shapes(sheet){const layers=new Map(sheet.layers.map(l=>[l.id,l]));return sheet.elements.filter(e=>e.kind==='shape'&&visible(e,layers)).map(e=>({e,l:layers.get(e.layerId)}));}
 export function hitShape(sheet,p,{editableOnly=false}={}){const order=new Map(sheet.layers.map((l,i)=>[l.id,i]));const items=shapes(sheet).sort((a,b)=>order.get(a.e.layerId)-order.get(b.e.layerId));for(let i=items.length-1;i>=0;i--){const {e,l}=items[i];if((!editableOnly||!l.locked)&&shapeContains(e.geometry,e.shape??e.legacy?.kind,p))return e.id;}return null;}

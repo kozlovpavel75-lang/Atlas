@@ -185,6 +185,23 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
   border-radius:8px;padding:4px;min-width:130px;box-shadow:var(--shadow);
 }
 .canvas-toolbar details button{width:100%;justify-content:start;margin:1px 0}
+#shapePicker[open]>div{width:min(290px,55vw);max-height:calc(100vh - 190px);overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+#shapePicker .shape-group{grid-column:1/-1;padding:6px 7px 2px;border-top:1px solid var(--line);font-size:11px}
+#shapePicker button{font-size:12px;gap:6px;white-space:normal;text-align:left}
+#shapePicker button span{width:22px;flex-shrink:0;text-align:center;font-size:18px;color:var(--accent)}
+.object-card-dialog{width:min(790px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:var(--shadow)}
+.object-card-dialog::backdrop{background:var(--scrim)}
+.object-card-grid{display:grid;grid-template-columns:180px minmax(0,1fr);gap:20px}
+.object-card-dialog label{display:block;flex:1;font-size:12px;color:var(--muted);margin:5px 0}
+.object-card-dialog input,.object-card-dialog select,.object-card-dialog textarea{display:block;width:100%;padding:8px;margin-top:5px;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;font:inherit}
+.object-card-dialog textarea{resize:vertical;min-height:86px}
+.object-card-dialog img,.object-card-dialog [data-card=placeholder]{width:100%;height:156px;object-fit:contain;border:1px solid var(--line);background:var(--surface);border-radius:8px}
+.object-card-dialog [data-card=placeholder]:not([hidden]){display:grid;place-content:center;color:var(--muted)}
+.object-card-fields-heading{display:flex;justify-content:space-between;align-items:center;margin:16px 0 4px}
+.object-card-field button{flex:0 0 36px;margin-top:5px}
+.object-card-dialog [data-card=error]{color:#d66e63}
+@media(max-width:600px){.object-card-grid{grid-template-columns:1fr}.object-card-dialog img,.object-card-dialog [data-card=placeholder]{height:110px}}
+
 #canvasMenuButton{border-left:1px solid var(--border);border-top-left-radius:0;border-bottom-left-radius:0}
 #geoQuickMap,#infoQuickChart{color:var(--accent)}
 #canvasMenu{

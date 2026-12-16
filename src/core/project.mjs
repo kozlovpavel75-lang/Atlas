@@ -1,5 +1,6 @@
 import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
+import {validateObjectDetails,validateCard} from './object-card.mjs';
 import {validateComponent} from './components.mjs';
 import {validateInfoFree} from './info-free.mjs';
 import {validateFlowPlan} from './flow-plan.mjs';
@@ -47,6 +48,7 @@ export function validateProject(p) {
     if (typeof r.label!=='string') fail('Invalid fact label');
     references(r.sourceIds,source,'source'); references(r.resourceIds,resource,'resource');
   }
+  for(const r of entity.values())if(r.cardFields!==undefined)validateCard({category:r.category??'',description:r.description??'',tags:r.tags??[],confidence:r.confidence??'unverified',fields:r.cardFields});
   for (const r of relation.values()) { if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint'); validateLinkRelation(r); }
   for (const r of event.values()) {
     references(r.participantIds,entity,'participant');
@@ -70,6 +72,7 @@ export function validateProject(p) {
     for (const e of elements.values()) {
       if (!layers.has(e.layerId)) fail('Missing layer');
       validateMedia(e,s);
+      validateObjectDetails(e,s);
       if(e.geoMeta!==undefined){if(e.kind!=='geo')fail('GEO metadata requires geographic element');validateGeoMeta(e.geoMeta);}
       if(e.container!==undefined){if(e.kind!=='group')fail('Container requires a group');validateContainer(e.container);}
       if (e.appearance!==undefined) { if(e.kind!=='shape') fail('Appearance requires a shape'); validateAppearance(e.appearance); }

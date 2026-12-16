@@ -1,3 +1,5 @@
+import {mountObjectCard} from './object-card.mjs';
+import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {createStudioDemo} from '../core/demo-project.mjs';
 import {mountMedia} from './media-panel.mjs';
 import {mountWorkspace} from './workspace.mjs';
@@ -38,7 +40,7 @@ let drawOwner=null, drawSheetId=null, inlineId=null, lastCanvasClick=null;
 let paintedView=null, cameraFrame=null, zoomDetailTimer=null, spacePan=false;
 const sheetCameras=new Map();
 const editor=$('canvasLabel'),resizeHandle=$('resizeShape'),canvasMenu=mountCanvasMenu(ui);
-const drawingNames={rect:'Блок',round:'Картка',ellipse:'Еліпс',diamond:'Ромб',text:'Текст'};
+const drawingNames={...SHAPE_NAMES,rect:'Блок'};
 const svgNS='http://www.w3.org/2000/svg';
 const drawingSheet=()=>!['GEO','TIME'].includes(sheet().module);
 const native=window.atlasStudio;
@@ -68,7 +70,7 @@ const movable=e=>['shape','visual','rasterImage','component','flowLane','planMar
 function create(label,shape='rect',x=60,y=60,parentId){
   const newEntity=shape!=='text'&&['STRUCTURE','LINK'].includes(sheet().module);
   return edit('shape',{
-    layerId,shape,label,geometry:{x,y,w:190,h:shape==='text'?46:75},
+    layerId,shape,label,geometry:{x,y,w:shape==='circle'?110:190,h:shape==='text'?46:shape==='circle'?110:75},
     ...(newEntity?{newEntity:true}:{}),...(parentId?{parentId}:{}),
   },false).createdId;
 }
@@ -428,7 +430,7 @@ function handleCanvasClick(event,finished){
   lastCanvasClick=null;
   if(id){
     const e=get(id);
-    if(renameable(e)&&editable(e)){pick(id);startInline(e);}
+    if(renameable(e)&&editable(e)){pick(id);if(e.kind==='shape'&&e.shape!=='text')openObjectCard(e);else startInline(e);}
   }else placeShape('rect',point(event),{center:true});
   return true;
 }
@@ -467,6 +469,8 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     if(only&&renameable(only))add('rename','Редагувати підпис',()=>startInline(only),locked);
     if(only?.kind==='shape'){
       if(sheet().module==='STRUCTURE'&&only.fact?.kind==='entity')add('subordinate','Додати підлеглий блок',()=>addSubordinate(only),locked||!editable());
+      add('object-card','Відкрити картку…',()=>openObjectCard(only),locked);
+      add('object-photo','Вставити / змінити фото…',()=>openObjectCard(only,{photo:true}),locked);
       add('connect','Почати зв’язок',()=>startConnection(only.id),!editable());
     }
     if(only&&movable(only))add('duplicate','Дублювати',()=>{
@@ -589,7 +593,7 @@ function setTool(next){
     t.classList.toggle('active',t.dataset.tool===next);
     t.setAttribute('aria-pressed',String(t.dataset.tool===next));
   }
-  $('shapePicker').dataset.active=String(['round','ellipse','diamond'].includes(next));
+  $('shapePicker').dataset.active=String(Object.hasOwn(drawingNames,next)&&!['rect','text'].includes(next));
   ui.dataset.placing=String(next==='connect'||Object.hasOwn(drawingNames,next));
   if(history)syncCanvasOverlays(history.project);
   ui.classList.toggle('geo-pin',next==='geo-pin');
@@ -647,6 +651,7 @@ window.addEventListener('keydown',event=>{
 });
 window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();});
 window.addEventListener('blur',stopSpacePan);
+const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>{setTool(tool==='geo-pin'?'select':'geo-pin');status(tool==='geo-pin'?'Натисніть на карті':'Готово');},currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,showOsm});
 const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
