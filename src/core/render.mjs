@@ -1,6 +1,6 @@
 import {renderMedia,pngForExport} from './media.mjs';
 import {renderVisual,visualWarnings} from './info-free-render.mjs';
-import {extraBox,renderExtra} from './flow-plan-render.mjs';
+import {extraBox,renderExtra,planOrder} from './flow-plan-render.mjs';
 import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
@@ -79,7 +79,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   if(sheet.page)parts.push(box({x:0,y:0,...sheet.page},{fill:'none',stroke:editor?'#8da5b7':'none'}));
   for(const l of sheet.layers){if(!l.visible||opacity(l.opacity)===0)continue;const layer=[],members=byLayer.get(l.id)??[];
     for(const e of members.filter(e=>shown(e)&&e.kind==='rasterImage'))layer.push(renderMedia(e,editor,selectedIds.has(e.id)));
-    for(const e of members.filter(e=>shown(e)&&extraBox(e)))layer.push(renderExtra(e,sheet,editor,selectedIds.has(e.id)));
+    for(const e of members.filter(e=>shown(e)&&extraBox(e)).sort((a,b)=>planOrder(a)-planOrder(b)))layer.push(renderExtra(e,sheet,editor,selectedIds.has(e.id)));
     for(const e of members.filter(e=>groups.has(e.id)).sort((a,b)=>groupDepth(a)-groupDepth(b))){const b=groups.get(e.id),c=e.container;layer.push(`<g${attrs(selectAttrs(e))}>${box(b,{rx:c?.radius??8,fill:c?.fill??'#edf3f7','fill-opacity':c?.opacity??.35,stroke:c?.stroke??'#829bad','stroke-dasharray':c?'none':'5 4'})}${label(b.x+10,b.y+18,(e.collapsed?'▸ ':'')+getLabel(e).slice(0,100),{fill:'#233b51','font-weight':600})}</g>`);}
     for(const e of members.filter(e=>e.kind==='connector'&&shown(e))){const aId=hiddenBy.get(e.from)??e.from,bId=hiddenBy.get(e.to)??e.to;if(aId===bId)continue;const a=shapeMap.get(aId)??groups.get(aId),b=shapeMap.get(bId)??groups.get(bId);if(!a||!b)continue;
       const cull=editor&&viewport&&!selectedIds.has(e.id)&&!selectedIds.has(e.from)&&!selectedIds.has(e.to);

@@ -37,7 +37,7 @@ const emptyStart={
   TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','timeQuickAdd'],
   STRUCTURE:['Хто на чолі ієрархії?','Додайте верхній блок. Підлеглі блоки можна додати через правий клік.', 'Додати блок','rect'],
   FLOW:['З чого починається процес?','Поставте перший блок і введіть його назву.', 'Додати блок','rect'],
-  PLAN:['Почніть план','Намалюйте об’єкт або задайте відомий розмір для масштабу.', 'Додати блок','rect'],
+  PLAN:['Почніть план приміщення','Намалюйте стіни або кімнату. Для реальних розмірів встановіть масштаб.', 'Намалювати стіну','planWall'],
   INFO:['Покажіть дані наочно','Виберіть діаграму за зразком і введіть свої дані.', 'Обрати діаграму','infoQuickChart'],
   FREE:['Почніть із фігури або тексту','Розміщуйте об’єкти на полотні та змінюйте їхні розміри мишею.', 'Додати блок','rect'],
 };
@@ -205,7 +205,7 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 
 #canvasMenuButton{border-left:1px solid var(--border);border-top-left-radius:0;border-bottom-left-radius:0}
 #timeQuickAdd,#geoQuickMap,#infoQuickChart{color:var(--accent)}
-#geoPalette{flex-wrap:wrap}#geoPalette details>div{min-width:180px}#geoPalette .geo-style-popup{min-width:220px;padding:10px}#geoPalette .geo-style-popup label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;color:var(--muted)}#geoPalette input[type=number]{width:70px}#geoPalette input[type=range]{width:100px}#canvas [data-geo-vertex]{cursor:grab;touch-action:none}#canvas [data-kind=geo]{cursor:move}
+#planPalette{flex-wrap:wrap}#planMore>div{min-width:220px}#canvas [data-plan-vertex]{cursor:grab;touch-action:none}#geoPalette{flex-wrap:wrap}#geoPalette details>div{min-width:180px}#geoPalette .geo-style-popup{min-width:220px;padding:10px}#geoPalette .geo-style-popup label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;color:var(--muted)}#geoPalette input[type=number]{width:70px}#geoPalette input[type=range]{width:100px}#canvas [data-geo-vertex]{cursor:grab;touch-action:none}#canvas [data-kind=geo]{cursor:move}
 #canvasMenu{
   position:fixed;z-index:60;min-width:204px;max-width:270px;max-height:calc(100dvh - 16px);
   overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--border);border-radius:10px;
@@ -517,7 +517,7 @@ export function mountWorkspace(api){
 
   function sync(){
     const sheet=api.sheet(),available=api.selection(),hasSelection=available.length>0;
-    const specialized=['TIME','GEO'].includes(sheet.module);
+    const specialized=['TIME','GEO','PLAN'].includes(sheet.module);
     const start=emptyStart[sheet.module];
     empty.hidden=!start||sheet.elements.length>0;
     if(sheet.id!==sheetKey){
@@ -531,6 +531,7 @@ export function mountWorkspace(api){
       emptyTitle.textContent=title;emptyHint.textContent=hint;emptyAction.textContent=label;
       emptyIcon.replaceChildren(icon(sheet.module));
       emptyAction.onclick=()=>{
+        if(target==='planWall'){document.querySelector('[data-plan-tool=wall]').click();canvas.focus({preventScroll:true});return;}
         if(target==='timeQuickAdd'){document.getElementById(target).click();return;}
         if(target==='infoQuickChart'){document.getElementById(target).click();return;}
         document.querySelector(`[data-tool="${target}"]`).click();canvas.focus({preventScroll:true});
@@ -545,6 +546,7 @@ export function mountWorkspace(api){
     const drawings=document.getElementById('drawingTools');
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
+    document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
     document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';
     document.getElementById('timeQuickView').textContent=sheet.timelineView==='scale'?'Хронологічні картки':'Шкала часу';
