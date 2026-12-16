@@ -12,7 +12,7 @@ on:
       include_standard:
         description: Also build and verify the Standard installer
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - run: npm run test:core
       - name: Prepare verified NSIS toolchain
-        if: github.event_name == 'push' || inputs.include_standard
+        if: github.event_name == 'workflow_dispatch' && inputs.include_standard
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'atlas-nsis.7z'
@@ -46,11 +46,11 @@ jobs:
       - name: Build Windows packages
         shell: pwsh
         run: |
-          if ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.include_standard }}' -eq 'true') { npm run package:engineering }
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.include_standard }}' -eq 'true') { npm run package:engineering }
           else { npm run package:engineering -- --portable-only }
           if ($LASTEXITCODE) { throw 'Packaging failed' }
       - name: Install, run and remove Standard
-        if: github.event_name == 'push' || inputs.include_standard
+        if: github.event_name == 'workflow_dispatch' && inputs.include_standard
         shell: pwsh
         run: |
           $setup = (Get-ChildItem out/engineering/*Standard-x64.exe).FullName
@@ -93,7 +93,7 @@ jobs:
       - name: Upload verified Windows Engineering packages
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-Engineering-dev39-Windows-x64
+          name: ATLAS-Engineering-dev40-Windows-x64
           path: |
             out/engineering/*Standard-x64.exe
             out/engineering/*Portable-x64.zip
@@ -102,5 +102,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-
-# dev.39: rebuild after core regression fixes.

@@ -41,7 +41,7 @@ export function executeCommand(session,cmd){
   if(!cmd||typeof cmd!=='object'||!Object.hasOwn(allowed,cmd.type)||Object.keys(cmd).some(k=>k!=='type'&&k!=='revision'&&!allowed[cmd.type].includes(k)))fail('Unknown command or field');
   const p=session.project;if(cmd.revision!==p.revision)fail('Stale project revision');let ops=[],createdId;
   if(cmd.type==='sheet'){
-    if(!MODULES.includes(cmd.module))fail('Invalid module');createdId=id();ops=[insert('sheets',{id:createdId,module:cmd.module,name:str(cmd.name),layers:[{id:id(),name:'Основний шар',visible:true,locked:false,opacity:1}],elements:[]})];
+    if(!MODULES.includes(cmd.module))fail('Invalid module');createdId=id();ops=[insert('sheets',{id:createdId,module:cmd.module,...(cmd.module==='TIME'?{timelineView:'lanes'}:{}),name:str(cmd.name),layers:[{id:id(),name:'Основний шар',visible:true,locked:false,opacity:1}],elements:[]})];
   }else if(cmd.type==='entity'){
     const e=makeEntity(str(cmd.label,500),cmd.category===undefined?'':str(cmd.category));createdId=e.id;ops=[insert('entities',e)];
   }else if(cmd.type==='renameEntity'){

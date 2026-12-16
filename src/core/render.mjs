@@ -56,7 +56,9 @@ function cardExcerpt(text,width,measure,count){
 }
 function detailedCard(e,b,id,title,fact,measure,editor,defs){
  const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
- const avatar=photo&&!backdrop&&!banner;
+ const category=String(fact?.category??e.card?.category??'').trim().slice(0,200);
+ const symbol=!photo&&layout==='standard'&&b.w>=290&&['Особа','Організація','Транспорт','Місце','Документ','Об’єкт'].includes(category);
+ const avatar=(photo&&!backdrop&&!banner)||symbol;
  const padding=15,size=avatar?Math.min(112,b.w*.28,b.h-39):0;
  const x=b.x+padding+(avatar?size+13:0),y=b.y+padding+(banner?Math.min(90,b.h*.27)+8:0);
  const width=b.x+b.w-padding-x;
@@ -72,14 +74,23 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs){
    ...(avatar||banner?{'clip-path':'url(#'+clip+')'}:{}),'pointer-events':'none'})}/>`;
   if(backdrop)out+=box(b,{fill:'#101b2b',opacity:.80,'pointer-events':'none'});
  }
- const category=String(fact?.category??e.card?.category??'').trim().slice(0,200), badge=certaintyBadge[fact?.confidence??e.card?.confidence];
+ if(symbol){
+   const glyph=category==='Особа'?'<circle cx="32" cy="22" r="10"/><path d="M13 54v-6c0-16 38-16 38 0v6"/>':
+     category==='Організація'?'<path d="M15 54V10h34v44M8 54h48M24 21h3m10 0h3M24 31h3m10 0h3M28 54V42h8v12"/>':
+     category==='Місце'?'<path d="M32 55Q12 34 15 23a17 17 0 0 1 34 0Q52 34 32 55Z"/><circle cx="32" cy="24" r="6"/>':
+     category==='Транспорт'?'<path d="M11 46V32l7-13h28l7 13v14H11ZM11 32h42M17 40h4m22 0h4M17 46v5m30-5v5"/>':
+     '<path d="M16 9h22l10 10v36H16ZM37 9v12h11M23 31h17M23 41h11"/>';
+   out+=box({x:b.x+padding,y,w:size,h:size},{rx:10,fill:accent,opacity:.12});
+   out+='<g transform="translate('+(b.x+padding)+' '+y+') scale('+(size/64)+')" fill="none" stroke="'+accent+'" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">'+glyph+'</g>';
+ }
+ const badge=certaintyBadge[fact?.confidence??e.card?.confidence];
  const titleTop=y+16;
  const titleRows=cardExcerpt(title,width,s=>measure(s)*1.24,2);
  out+=titleRows.map((line,i)=>label(x,titleTop+i*20,line,{'font-size':17,'font-weight':750,fill:ink})).join('');
  const footerY=b.y+b.h-28;
  let start=titleTop+titleRows.length*20;
- if(category&&start+17<footerY){const row=cardExcerpt(category,Math.max(1,width-14),s=>measure(s)*.84,1)[0]??'',cw=Math.min(width,Math.max(32,measure(row)*.84+14));out+=box({x,y:start-3,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':'#e5edf2'});out+=label(x+7,start+10,row,{'font-size':11,'font-weight':650,fill:ink});start+=23;}
- const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);const lines=[];for(const f of fields)lines.push(...wrapText(f.name+': '+f.value,width,s=>measure(s)*.86).slice(0,2));const summary=e.cardDisplay.summary.trim();if(summary)lines.push(...wrapText(summary,width,s=>measure(s)*.86));const cap=Math.max(0,Math.floor((footerY-start-4)/15)+1);out+=lines.slice(0,cap).map((line,i)=>label(x,start+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
+ if(category&&start+17<footerY){const row=cardExcerpt(category,Math.max(1,width-14),s=>measure(s)*.84,1)[0]??'',cw=Math.min(width,Math.max(32,measure(row)*.84+14));out+=box({x,y:start-3,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});out+=label(x+7,start+10,row,{'font-size':11,'font-weight':650,fill:ink});start+=23;}
+ const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);const lines=[];for(const f of fields)lines.push(...wrapText(f.name+': '+f.value,width,s=>measure(s)*.86).slice(0,2));const summary=e.cardDisplay.summary.trim();if(summary)lines.push(...wrapText(summary,width,s=>measure(s)*.86));const cap=Math.max(0,Math.floor((footerY-start-14)/15)+1);out+=lines.slice(0,cap).map((line,i)=>label(x,start+10+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
  const sourceCount=fact?.sourceIds?.length??0;
  const footerLabel=sourceCount?('Джерел: '+sourceCount):'';
  if(badge){

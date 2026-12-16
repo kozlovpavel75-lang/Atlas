@@ -324,7 +324,7 @@ try {
     await window.keyboard.press('Control+f');
     await window.locator('.atlas-search[open] input').fill('Марія Левченко');
     await window.locator('.atlas-search-results button').filter({hasText:'Зв’язки'}).click();
-    await window.locator('#workspaceProperties').click();
+    if(!await window.locator('.panel.right').isVisible())await window.locator('#workspaceProperties').click();
     await window.locator('.atlas-context-action').click();
     const card = window.locator('.object-card-dialog[open]');
     await card.waitFor();
@@ -349,6 +349,23 @@ try {
     equal(project.sheets.length, 12);
     check('Mayak feature-demo opens, renders media, charts and plan, and saves a card edit');
   }
+
+  await window.locator('#addSheet').click();
+  await window.locator('[data-pick-module="LINK"]').click();
+  await window.locator('#emptyCanvasAction').click();
+  await window.locator('#canvasLabel').fill('Олена');
+  await window.locator('#canvasLabel').press('Enter');
+  await window.locator('#nodePlus').click();
+  await window.locator('#linkCategory').selectOption('Організація');
+  await window.locator('#linkName').fill('Студія');
+  await window.locator('#linkSuggestions button').first().click();
+  await window.locator('#linkRelationSave').click();
+  await canvas.locator('[data-kind="connector"]').waitFor({state:'attached'});
+  equal(await canvas.locator('[data-card-view="detailed"]').count(),2);
+  await window.locator('#undo').click();
+  equal(await canvas.locator('[data-kind="connector"]').count(),0);
+  equal(await canvas.locator('[data-card-view="detailed"]').count(),1);
+  check('first LINK card and atomic creation of its neighbour in packaged Studio');
 
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);

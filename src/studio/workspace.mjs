@@ -1,3 +1,4 @@
+import {selectionPanel} from './selection-panel.mjs';
 const descriptions={
   LINK:['Граф зв’язків','Покажіть, хто з ким пов’язаний.'],
   GEO:['Карта','Позначте місця, маршрути й зони.'],
@@ -34,11 +35,11 @@ const glyphs={
 };
 const moduleColors={LINK:'jade',GEO:'mint',TIME:'amber',STRUCTURE:'blue',FLOW:'lime',PLAN:'cyan',INFO:'violet',FREE:'rose'};
 const emptyStart={
-  LINK:['Почніть із першої сутності','Оберіть особу, організацію або об’єкт. Фактичний зв’язок має назву та достовірність.', 'Додати об’єкт','rect'],
+  LINK:['Хто буде на схемі?','Введіть ім’я. Натисніть «+» біля картки, щоб додати наступну разом зі зв’язком.', 'Особа','person'],
   TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','timeQuickAdd'],
   STRUCTURE:['Хто на чолі ієрархії?','Додайте верхній блок. Підлеглі блоки можна додати через правий клік.', 'Додати блок','rect'],
   FLOW:['З чого починається процес?','Додайте початок, дії та рішення. З’єднайте кроки переходами.', 'Додати дію','rect'],
-  PLAN:['Почніть план приміщення','Намалюйте стіни або кімнату. Для реальних розмірів встановіть масштаб.', 'Намалювати стіну','planWall'],
+  PLAN:['Намалюйте першу кімнату','Затисніть кнопку миші в одному куті та протягніть до протилежного. Потім додайте двері й вікна.', 'Кімната','room'],
   INFO:['Покажіть дані наочно','Виберіть діаграму за зразком і введіть свої дані.', 'Обрати діаграму','infoQuickChart'],
   FREE:['Почніть із фігури або тексту','Розміщуйте об’єкти на полотні та змінюйте їхні розміри мишею.', 'Додати блок','rect'],
 };
@@ -371,13 +372,101 @@ strong.brand{font-size:16px;letter-spacing:.19em}
 @media(max-width:1250px){.canvas-toolbar button,.canvas-toolbar summary{gap:4px;padding-inline:6px}.canvas-toolbar .atlas-icon{width:14px;height:14px}}
 `;
 
+const guidedCss=`
+body:not([data-ui-theme]),body[data-ui-theme=brass]{
+ --chrome:#10161a;--base:#151d21;--panel:#172025;--control:#233035;--surface:#1e292f;--line:#2b373c;
+ --accent:#e6c486;--accent-light:#ffe6b4;--active:#393327;--muted:#b4c1c6;--paper:#f5f5ee;--paper-highlight:#fcfbf6;--dot:#d4d8d4
+}
+.workspace [hidden],#linkTarget[hidden]{display:none!important}
+header.topbar{min-height:48px;padding-block:5px}
+.brand-mark{border:none;background:transparent;box-shadow:none}
+.brand-mark .atlas-icon{width:28px;height:28px}
+.workspace{--right-width:302px}
+.workspace.inspector-open{grid-template-columns:var(--left-width,248px) minmax(0,1fr) min(var(--right-width),40vw)}
+.workspace.inspector-open.hide-left{grid-template-columns:0 minmax(0,1fr) min(var(--right-width),40vw)}
+.workspace.inspector-open .panel.right{position:relative;inset:auto;width:auto;margin:0;border-radius:0;border-width:0 0 0 1px;box-shadow:none}
+.workspace.inspector-open .canvas-actions{right:12px}
+.stage{container-type:inline-size}
+.canvas-toolbar,.canvas-actions{background:linear-gradient(165deg,var(--surface),var(--chrome));border-radius:9px}
+.canvas-toolbar button,.canvas-toolbar summary{padding-inline:8px}
+.canvas-toolbar #timeQuickAdd,.canvas-toolbar #geoFinish,.canvas-toolbar #planFinish{background:linear-gradient(var(--accent-light),var(--accent));color:var(--on-accent);font-weight:650}
+#emptyAlternate{margin-left:7px;background:transparent;color:var(--canvas-ink);border:1px solid var(--dot)}
+.empty-canvas button,.detail-body button,#nodeActions button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.empty-canvas{width:min(404px,calc(100% - 32px));padding:26px 20px}
+#nodePlus,#nodeActions,#guideBar,#measureBadge{position:absolute;z-index:3;background:var(--chrome);color:var(--fg);box-shadow:0 4px 12px #10182029;border:1px solid var(--border);border-radius:8px}
+#nodePlus{cursor:crosshair;background:var(--accent);color:var(--on-accent);width:28px;height:28px;line-height:20px;font-size:20px;border-radius:50%;padding:0;touch-action:none}
+#nodeActions{padding:2px;display:flex;gap:2px}
+#nodeActions button{padding:4px 7px;min-height:26px;font-size:12px;background:transparent;border-color:transparent}
+#nodeActions button:hover{background:var(--active);color:var(--accent)}
+#guideBar,#measureBadge{left:12px;bottom:12px;display:flex;align-items:center;gap:10px;padding:7px 10px;font-size:12px;max-width:calc(100% - 24px)}
+#guideBar{background:var(--canvas-card);color:var(--canvas-ink);border-color:var(--dot)}
+#guideBar button{white-space:nowrap;font-size:12px;color:var(--canvas-focus);background:none;border:1px solid var(--dot);padding:5px}
+#measureBadge{bottom:74px;font-variant-numeric:tabular-nums;pointer-events:none}
+#guideText{pointer-events:none}
+#linkTarget .row label:nth-child(2){flex:2}
+.suggestions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.suggestions button{font-size:12px;min-height:26px;padding:3px 8px;border-radius:14px;color:var(--accent)}
+.detail-nav{display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.detail-nav button{border:0;background:none;font-size:12px;padding:5px 7px;border-radius:5px;white-space:nowrap}
+.detail-nav [aria-pressed=true]{color:var(--accent);background:var(--active);box-shadow:inset 0 -2px var(--accent)}
+.atlas-context-icon:has(img){height:56px;width:48px;flex:none;overflow:hidden;border-radius:7px}
+.atlas-context-icon img{width:100%;height:100%;object-fit:cover}
+.panel.right>.hint,.detail-body:not(:empty){display:grid;gap:9px;padding:12px;border:1px solid var(--line);background:var(--base);border-radius:9px;margin:0 0 10px;overflow-wrap:anywhere}
+.panel.right>.hint strong{color:var(--fg);font-size:13px}
+.panel.right>.hint span{margin-bottom:8px}
+.detail-row{display:grid;gap:3px}
+.detail-row small{font-size:12px}
+.detail-body button,.detail-body input{width:100%;white-space:normal;padding:7px}
+.detail-body form{display:grid;gap:6px}
+#geoOsm{color:var(--accent)}
+.link-list input{width:100%;margin-block:9px}
+.link-list>div{max-height:42vh;overflow:auto}
+.link-list>div button{display:flex;align-items:center;gap:8px;width:100%;padding:6px;background:transparent;border-color:transparent}
+.link-list>div button[aria-pressed=true],.link-list>div button:hover{background:var(--active);border-color:var(--border);color:var(--accent)}
+.link-list>div img,.link-list>div svg{width:28px;height:32px;object-fit:cover;border-radius:5px;flex:none}
+.link-list>div svg{padding:4px;background:var(--surface)}
+.link-list>div button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.object-card-dialog .card-save{position:sticky;bottom:-20px;background:var(--panel);padding:10px 0;border-top:1px solid var(--border)}
+.object-card-dialog .drop-photo{outline:2px dashed var(--accent);outline-offset:4px}
+.object-card-dialog details>summary{cursor:pointer;color:var(--accent);padding:8px 0}
+.object-card-dialog .card-upload{cursor:pointer;color:var(--accent)}
+
+#cursorGeo:not(:empty){position:absolute;bottom:66px;right:12px;padding:6px 10px;border-radius:6px;background:var(--chrome);color:var(--fg);pointer-events:none;font-variant-numeric:tabular-nums;font-size:12px}
+#canvas:not(:hover)~#cursorGeo{display:none}
+@container(max-width:830px){#cursorGeo{display:none}}
+#guideBar{pointer-events:none}
+#guideCancel{pointer-events:auto}
+.canvas-toolbar details[open]>div{max-width:calc(100cqw - 18px)}
+.panel.right .atlas-context-icon{flex-shrink:0}
+.detail-nav{flex-wrap:wrap}
+
+@container(max-width:1050px){
+ .canvas-toolbar button,.canvas-toolbar summary{padding-inline:5px;font-size:12px}
+ #guideBar{bottom:68px}
+ #measureBadge{bottom:130px}
+}
+@container(max-width:850px){
+ .canvas-toolbar .atlas-icon{display:none}
+ .canvas-toolbar button,.canvas-toolbar summary{padding-inline:4px;min-height:29px}
+ .canvas-actions button{padding-inline:4px;font-size:12px}
+}
+@container(max-width:590px){
+ .canvas-actions .atlas-icon,#nodeActions .atlas-icon{display:none}
+ .canvas-toolbar{left:5px;top:5px;max-width:calc(100% - 10px)}
+ .canvas-actions{flex-wrap:wrap}
+}
+@media(max-width:1100px){
+ .workspace{--right-width:245px;--left-width:216px}
+ .detail-nav button{font-size:11px;padding-inline:3px}
+}
+`;
 export function mountWorkspace(api){
   const ws=document.querySelector('.workspace');
   const left=ws.querySelector('.panel:not(.right)'),right=ws.querySelector('.right');
   const canvas=document.getElementById('canvas');
   const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const button=(text,action)=>{const b=el('button',text);b.type='button';b.onclick=action;return b;};
-  const style=el('style');style.textContent=css+premiumCss;document.head.append(style);canvas.tabIndex=0;
+  const style=el('style');style.textContent=css+premiumCss+guidedCss;document.head.append(style);canvas.tabIndex=0;
   const stage=canvas.parentElement;
   for(const [selector,name] of [
     ['.brand-mark','brand'],['#undo','undo'],['#redo','redo'],['#addSheet','plus'],['#canvasPan','pan'],
@@ -392,6 +481,9 @@ export function mountWorkspace(api){
   const emptyTitle=document.getElementById('emptyCanvasTitle');
   const emptyHint=document.getElementById('emptyCanvasHint');
   const emptyAction=document.getElementById('emptyCanvasAction');
+  const alternate=button('');alternate.id='emptyAlternate';empty.append(alternate);
+
+  for(const [id,key] of [['nodeCard','person'],['nodeDetails','properties'],['geoOsm','map'],['timeRange','dimension'],['timeFilters','properties']])document.getElementById(id).prepend(icon(key));
   const tabsBar=document.getElementById('tabs');
   const sheetButtons=new Map();
   let visibleTabId;
@@ -426,6 +518,21 @@ export function mountWorkspace(api){
     'fp-flow':'data','if-page':'data','cmp-source':'data','media-file':'data','rv-capture':'review','ex-format':'output','show-mode':'output',
   };
   let sheetKey,active='draw',pro=false,leftVisible=false,rightPreference=false,focusRestore;
+  // Position popovers against the canvas, including when the inspector is docked.
+  const toolMenus=stage.querySelectorAll('.canvas-toolbar details');
+  function placeMenu(d){
+    const pop=d.querySelector(':scope > div');if(!pop||!d.open)return;
+    pop.style.translate='0 0';
+    const a=stage.getBoundingClientRect(),b=pop.getBoundingClientRect();
+    pop.style.translate=Math.max(a.left+5-b.left,Math.min(0,a.right-5-b.right))+'px 0';
+    pop.style.maxHeight=Math.max(80,a.bottom-b.top-8)+'px';
+  }
+  for(const menu of toolMenus)menu.addEventListener('toggle',()=>{
+    if(!menu.open)return;
+    for(const d of toolMenus)if(d!==menu)d.open=false;
+    placeMenu(menu);
+  });
+  new ResizeObserver(()=>toolMenus.forEach(placeMenu)).observe(stage);
   const primaryPanel=new Set(['GEO']);
   const dataNames={GEO:'Карта',TIME:'Події',INFO:'Діаграми',PLAN:'Розміри',LINK:'Зв’язки',STRUCTURE:'Ієрархія',FLOW:'Процес',FREE:'Композиція'};
   function select(k){
@@ -436,13 +543,51 @@ export function mountWorkspace(api){
   }
   for(const [k,title] of categories){
     const section=el('div');section.className='atlas-section';section.dataset.category=k;groups.set(k,section);
-    const b=button(title,()=>select(k));b.dataset.categoryTab=k;tabs.set(k,b);nav.append(b);
+    const b=button(title,()=>{select(k);sync();});b.dataset.categoryTab=k;tabs.set(k,b);nav.append(b);
   }
   for(const child of original){
     const key=Object.keys(assignments).find(id=>child.querySelector('#'+id));
     groups.get(assignments[key]??'draw').append(child);
   }
   const sectionCaption=el('div');sectionCaption.className='atlas-sheet-caption';left.append(sectionCaption,nav,...groups.values());
+
+  const catalogue=el('section'),list=el('div'),filter=el('input'),count=el('strong');
+  catalogue.className='link-list';filter.placeholder='Знайти картку';filter.setAttribute('aria-label',filter.placeholder);
+  catalogue.append(count,filter,list);groups.get('draw').prepend(catalogue);
+  let indexedSheet,entities,rows=[];
+  function listCards(){
+    const term=filter.value.toLocaleLowerCase('uk').trim();
+    const matches=term?rows.filter(r=>r.text.toLocaleLowerCase('uk').includes(term)):rows;
+    count.textContent='Картки · '+matches.length;
+    list.replaceChildren(...matches.slice(0,80).map(({v,text,org})=>{
+      const b=button('',()=>api.navigate(v));b.title=text;
+      if(v.photo){const img=el('img');img.src=v.photo.data;img.alt='';b.append(img);}
+      else b.append(icon(org?'organization':'person'));
+      b.append(el('span',text));b.dataset.view=v.id;return b;
+    }));
+    if(matches.length>80)list.append(el('small','Перші 80 збігів. Уточніть пошук.'));
+  }
+  filter.oninput=listCards;
+  function indexCards(sheet,one){
+    catalogue.hidden=sheet.module!=='LINK';
+    if(catalogue.hidden||active!=='draw'||!leftVisible){
+      if(indexedSheet){rows=[];indexedSheet=entities=null;list.replaceChildren();filter.value='';}
+      return;
+    }
+    const people=api.project().entities;
+    if(indexedSheet!==sheet||entities!==people){
+      if(indexedSheet?.id!==sheet.id)filter.value='';
+      indexedSheet=sheet;entities=people;
+      const byId=new Map(people.map(f=>[f.id,f]));
+      const layers=new Set(sheet.layers.filter(l=>l.visible&&l.opacity).map(l=>l.id));
+      rows=sheet.elements.filter(v=>v.fact?.kind==='entity'&&layers.has(v.layerId)).map(v=>{
+        const f=byId.get(v.fact.id);
+        return {v,text:v.labelOverride??f.label,org:/організаці|компані|підприємств/i.test(f.category)||/^ТОВ /.test(f.label)};
+      });
+      listCards();
+    }
+    for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.view===one?.id));
+  }
 
   const inspector=el('div');inspector.className='atlas-inspector';
   let group;
@@ -456,12 +601,13 @@ export function mountWorkspace(api){
   }
   const noSelection=el('p','Виберіть об’єкт на полотні.');
   noSelection.className='hint';const context=el('section');context.className='atlas-context';const contextTop=el('div');contextTop.className='atlas-context-top';const contextIcon=el('div');contextIcon.className='atlas-context-icon';const contextText=el('div'),contextTitle=el('div'),contextMeta=el('div');contextTitle.className='atlas-context-title';contextMeta.className='atlas-context-meta';contextText.append(contextTitle,contextMeta);contextTop.append(contextIcon,contextText);const contextAction=button('Відкрити картку',()=>api.openSelected?.());contextAction.className='atlas-context-action';contextAction.prepend(icon('edit'));context.append(contextTop,contextAction);right.append(noSelection,context,inspector);
+  const paintDetails=selectionPanel({api,el,button,icon,right,context,inspector,contextIcon,contextMeta,contextAction});
   const bars=el('div');bars.className='workspace-actions';
   const mode=button('Інші інструменти',()=>{pro=!pro;sync();});
   mode.id='workspaceMode';
-  const panels=button('Інструменти',()=>{leftVisible=!leftVisible;focusRestore=null;sync();});
+  const panels=button('Інструменти',()=>{leftVisible=!leftVisible;if(leftVisible&&innerWidth<1100)rightPreference=false;focusRestore=null;sync();});
   panels.id='workspacePanels';panels.prepend(icon('panel'));
-  const properties=button('Властивості',()=>{rightPreference=right.hidden;focusRestore=null;sync();});
+  const properties=button('Властивості',()=>{rightPreference=right.hidden;if(rightPreference&&innerWidth<1100)leftVisible=false;focusRestore=null;sync();});
   properties.id='workspaceProperties';properties.prepend(icon('properties'));
   const focus=button('Полотно',()=>{
     if(focusRestore){
@@ -481,7 +627,7 @@ export function mountWorkspace(api){
   }
   theme.onchange=()=>{document.body.dataset.uiTheme=theme.value;};
   options.append(focus,mode,theme);
-  for(const [side,title,initial] of [['left','Ширина інструментів',248],['right','Ширина властивостей',266]]){
+  for(const [side,title,initial] of [['left','Ширина інструментів',248],['right','Ширина властивостей',302]]){
     const l=el('label',title),r=el('input');
     r.type='range';r.min='210';r.max='330';r.value=String(initial);
     r.oninput=()=>ws.style.setProperty('--'+side+'-width',r.value+'px');
@@ -498,7 +644,7 @@ export function mountWorkspace(api){
   find.id='workspaceSearch';find.title='Пошук (Ctrl+F)';find.prepend(icon('search'));
   function reveal(node){
     const section=node.closest('.atlas-section');
-    if(section){leftVisible=true;select(section.dataset.category);}else rightPreference=true;
+    if(section){leftVisible=true;if(innerWidth<1100)rightPreference=false;select(section.dataset.category);}else{rightPreference=true;if(innerWidth<1100)leftVisible=false;}
     sync();
     for(let p=node.parentElement;p&&p!==ws;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
     search.close();node.scrollIntoView({block:'nearest'});node.focus({preventScroll:true});
@@ -566,23 +712,32 @@ export function mountWorkspace(api){
     const start=emptyStart[sheet.module];
     empty.hidden=!start||sheet.elements.length>0;
     if(sheet.id!==sheetKey){
-      sheetKey=sheet.id;rightPreference=false;leftVisible=primaryPanel.has(sheet.module);focusRestore=null;
-      select('data');
+      sheetKey=sheet.id;rightPreference=window.innerWidth>=1400&&['LINK','TIME','PLAN'].includes(sheet.module);leftVisible=primaryPanel.has(sheet.module)||(sheet.module==='LINK'&&window.innerWidth>=1450);focusRestore=null;
+      select(sheet.module==='LINK'?'draw':'data');
       for(const section of left.querySelectorAll('details[open]'))section.open=false;
+      if(sheet.module==='LINK')document.getElementById('layerTools').open=true;
     }
     if(start&&empty.dataset.module!==sheet.module){
       empty.dataset.module=sheet.module;
       const [title,hint,label,target]=start;
       emptyTitle.textContent=title;emptyHint.textContent=hint;emptyAction.textContent=label;
       emptyIcon.replaceChildren(icon(sheet.module));
+      alternate.hidden=!['LINK','PLAN'].includes(sheet.module);
+      if(!alternate.hidden){
+        const link=sheet.module==='LINK';
+        emptyAction.prepend(icon(link?'person':'PLAN'));alternate.textContent=link?'Організація':'Стіна';
+        alternate.prepend(icon(link?'organization':'wall'));
+        alternate.onclick=()=>link?api.firstCard('organization'):document.querySelector('[data-plan-tool=wall]').click();
+      }
       emptyAction.onclick=()=>{
-        if(target==='planWall'){document.querySelector('[data-plan-tool=wall]').click();canvas.focus({preventScroll:true});return;}
+        if(target==='room'){document.querySelector('[data-plan-tool=room-rect]').click();canvas.focus({preventScroll:true});return;}
+        if(target==='person'){api.firstCard('person');return;}
         if(target==='timeQuickAdd'){document.getElementById(target).click();return;}
         if(target==='infoQuickChart'){document.getElementById(target).click();return;}
         document.querySelector(`[data-tool="${target}"]`).click();canvas.focus({preventScroll:true});
       };
     }
-    tabs.get('draw').textContent='Шари';
+    tabs.get('draw').textContent=sheet.module==='LINK'?'Огляд':'Шари';
     tabs.get('data').textContent=dataNames[sheet.module]??'Дані модуля';
     tabs.get('review').hidden=!pro&&active!=='review';
     tabs.get('output').hidden=!pro&&active!=='output';
@@ -592,7 +747,7 @@ export function mountWorkspace(api){
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
     const module=sheet.module;for(const [id,m] of [['linkQuick','LINK'],['structureQuick','STRUCTURE'],['flowQuick','FLOW'],['freeQuick','FREE'],['infoQuick','INFO']])document.getElementById(id).hidden=module!==m;
-    const rect=document.querySelector('[data-tool=rect]'),connect=document.querySelector('[data-tool=connect]');rect.hidden=module==='INFO';connect.hidden=module==='INFO';rect.lastChild.nodeValue=({LINK:'Об’єкт',STRUCTURE:'Посада',FLOW:'Дія'}[module]??'Блок');connect.lastChild.nodeValue=({STRUCTURE:'Підпорядкування',FLOW:'Перехід'}[module]??'Зв’язок');
+    const rect=document.querySelector('[data-tool=rect]'),connect=document.querySelector('[data-tool=connect]');rect.hidden=module==='INFO';connect.hidden=module==='INFO'||module==='LINK'&&!pro;rect.lastChild.nodeValue=({LINK:'Об’єкт',STRUCTURE:'Посада',FLOW:'Дія'}[module]??'Блок');connect.lastChild.nodeValue=({STRUCTURE:'Підпорядкування',FLOW:'Перехід',LINK:'Проста лінія'}[module]??'Зв’язок');
     document.getElementById('shapePicker').hidden=module==='INFO'&&!pro;document.getElementById('quickImage').hidden=!['FREE','INFO'].includes(module);document.getElementById('structureChild').disabled=available.length!==1||available[0]?.fact?.kind!=='entity';
     document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
@@ -604,11 +759,23 @@ export function mountWorkspace(api){
     document.getElementById('snapOptions').hidden=!pro;
     sectionCaption.textContent=descriptions[module][0];context.hidden=!hasSelection;const one=available.length===1?available[0]:null;contextTitle.textContent=one?(api.label(api.project(),one)||'Об’єкт'):available.length+' об’єктів';contextMeta.textContent=one?((one.kind==='shape'?({person:'Особа',round:'Картка',document:'Документ'}[one.shape]??'Фігура'):({connector:'Зв’язок',time:'Подія',geo:'Геооб’єкт',planMark:'Елемент плану',visual:'Діаграма',rasterImage:'Зображення',flowLane:'Доріжка',group:'Група'}[one.kind]??'Об’єкт'))+' · '+(sheet.layers.find(l=>l.id===one.layerId)?.name??'')):'Групове виділення';contextIcon.replaceChildren(icon(one?.kind==='shape'&&one.shape==='person'?'person':module));contextAction.hidden=!one||!['shape','time','visual','geo','planMark'].includes(one.kind);contextAction.disabled=!!one&&sheet.layers.find(l=>l.id===one.layerId)?.locked===true;
     const rightOpen=rightPreference;
+    const hints={
+      LINK:['Картка й фото','Двічі клацніть картку, щоб додати фото та опис.','Зв’язок','Тягніть «+» від однієї картки до іншої.'],
+      PLAN:['Розміри','Виберіть відрізок відомої довжини інструментом «Масштаб».','Прив’язка','Shift вирівнює стіну. Alt тимчасово вимикає прив’язку.'],
+      TIME:['Редагування','Двічі клацніть подію або порожнє місце, щоб створити нову.','Вигляд','Оберіть тематичні смуги, шкалу або порівняння періодів.']
+    };
+    noSelection.replaceChildren();
+    const help=hints[module]??['Вибір','Клацніть об’єкт, щоб змінити його властивості.'];
+    for(let i=0;i<help.length;i+=2)noSelection.append(el('strong',help[i]),el('span',help[i+1]));
+    noSelection.append(el('strong','Навігація'),el('span','Колесо змінює масштаб. Перетягуйте порожнє місце, щоб пересуватися.'));
+    ws.dataset.module=module;
     right.hidden=!rightOpen;inspector.hidden=!hasSelection&&!pro;
     noSelection.hidden=hasSelection||pro;
     inspector.children[1].hidden=!available.some(e=>e.kind==='shape')&&!pro;
     inspector.children[2].hidden=inspector.children[1].hidden;
     inspector.children[3].hidden=!pro;
+    indexCards(sheet,one);
+    if(rightOpen)paintDetails(one,sheet,pro);else paintDetails(null,sheet,pro);
     document.getElementById('rev').hidden=!pro;
     ws.classList.toggle('hide-left',!leftVisible);ws.classList.toggle('inspector-open',rightOpen);
     panels.setAttribute('aria-pressed',String(leftVisible));
