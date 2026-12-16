@@ -38,7 +38,10 @@ export function clusterLayout(graph,{gap=48,clusterGap=120,pinned=new Set()}={})
   let previous=0;
   while(remaining.size){
     let best=-1,score=-1;
-    for(const i of remaining){const weight=links[previous].get(i)||0;if(weight>score){best=i;score=weight;}}
+    for(const i of remaining){
+      const weight=ordered.length?(links[previous].get(i)||0):groups[i].length;
+      if(weight>score){best=i;score=weight;}
+    }
     ordered.push(groups[best]);remaining.delete(best);previous=best;
   }
   for(const group of ordered){
@@ -63,7 +66,7 @@ export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
   if(!Number.isFinite(gap)||gap<0||gap>10000)throw new Error('Invalid spacing');
   const ids=[...graph.nodes.keys()].sort((a,b)=>graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b));
   if(root!==undefined&&!graph.nodes.has(root))throw new Error('Unknown root');
-  if(root!==undefined)ids.unshift(root);
+  if(root!==undefined){const index=ids.indexOf(root);ids.splice(index,1);ids.unshift(root);}
   const positions=new Map(),seen=new Set(),bounds=[];
   let offset=Math.max(0,...[...pinned].filter(id=>graph.nodes.has(id)).map(id=>{const g=graph.nodes.get(id).geometry;return g.x+g.w+gap;}));
   for(const hub of ids){
