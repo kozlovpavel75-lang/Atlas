@@ -1,7 +1,7 @@
 import {timeline} from './time-structure.mjs';
 import {backgroundPaint} from './appearance.mjs';
 import {wrapText} from './text-fit.mjs';
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const esc=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const clip=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 const dateLabel=d=>d.kind==='unknown'?'Дата невідома':d.start+(d.end?' — '+d.end:'')+(d.kind==='approximate'?' · приблизно':'');
 export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly=false}={}){
@@ -18,7 +18,7 @@ export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly
  if(rows.length||!editor)parts.push(text(32,38,s.name||'Хронологія',25,'#20384b',700),text(32,64,rows.length+' подій · UTC для розрахунків',12,'#617687'));
  if(scaled&&dated.length){for(let i=0;i<5;i++){const px=455+i*162.5,stamp=new Date(start+span*i/4).toISOString().slice(0,span<2*86400000?16:10).replace('T',' ');parts.push(text(px,90,stamp,11,'#617687',400,i===4?'text-anchor="end"':''),`<line x1="${px}" x2="${px}" y1="100" y2="${y}" stroke="#dce4ea"/>`);}}
  if(!scaled&&rows.length)parts.push(`<line x1="264" x2="264" y1="108" y2="${blocks.at(-1).y+24}" stroke="#a9bdc8" stroke-width="2"/>`);
- for(const b of blocks){const {r,title,y,h}=b,f=r.event,c=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a',active=editor&&selection.includes(r.id);if(editor&&viewport&&(y+h<v.y||y>v.y+v.h))continue;
+ for(const b of blocks){const {r,title,y,h}=b,f=r.event,c=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a',active=editor&&selection.includes(r.id);if(viewport&&(y+h<v.y||y>v.y+v.h))continue;
  const attr=editor?` data-element="${esc(r.id)}" data-kind="time"`:'',head=scaled?32:300,cardX=scaled?20:284,cardW=scaled?1120:850;
  let body=`<rect x="${cardX}" y="${y}" width="${cardW}" height="${h}" rx="9" fill="${active?'#e0eef1':'#f5f8fa'}" stroke="${active?'#a47a36':'#d7e1e8'}"/><rect x="${cardX}" y="${y+8}" width="4" height="${h-16}" rx="2" fill="${c}"/>`;
  if(!scaled){body+=`<circle cx="264" cy="${y+24}" r="7" fill="${c}" stroke="#ffffff" stroke-width="3"/>`;const lines=wrapText(dateLabel(f.date),220,t=>Array.from(t).length*6.7).slice(0,3);body+=lines.map((l,i)=>text(247,y+24+i*16,l,12,'#526879',600,'text-anchor="end"')).join('');}

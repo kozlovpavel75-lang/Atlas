@@ -57,7 +57,7 @@ export function mountGeoPanel(api){const panel=document.createElement('section')
     $('overview').setAttribute('aria-pressed',String(overview));
     $('grid').setAttribute('aria-pressed',String(!overview&&!online&&!local));
     o('status').textContent=state==='loading'?'Завантаження карти…':state==='online'?'Онлайн-карта активна':state==='denied'?'Онлайн-карту не дозволено':state==='unavailable'?'OSM недоступний · оглядова карта офлайн':state==='protected'?'Захищений проєкт · тільки офлайн':'';
-    o('hide').hidden=state==='offline'||state==='protected';o('load').disabled=state==='protected'||state==='loading';o('load').textContent=state==='online'||state==='unavailable'?'Оновити / повторити завантаження':'Увімкнути онлайн-карту';
+    o('hide').hidden=state==='offline'||state==='protected';o('load').disabled=state==='protected'||state==='loading';o('load').textContent=state==='online'||state==='unavailable'?'Повторити відсутні ділянки':'Увімкнути онлайн-карту';
     for(const id of ['update','toggle','remove'])f(id).disabled=!sheet.basemap;
   }
   sync.pinAt=point=>add([{label:$('name').value.trim()||'Позначка',geometry:{type:'Point',coordinates:point}}],false);

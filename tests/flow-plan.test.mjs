@@ -16,3 +16,5 @@ test('plan drawing tools create room, wall, door, window and dimension; snap and
 
 import {validatePlanDrawing} from '../src/core/flow-plan.mjs';
 test('plan snap covers room edges and invalid room edits are rejected',()=>{const {h,req,s}=setup('PLAN'),points=[[0,0],[100,0],[100,100],[0,100]],id=addPlanMark(h,{...req(),mark:'room',points,label:'Room'});assert.deepEqual(planSnap([50,3],h.project.sheets[0].elements,10),[50,0]);assert.throws(()=>validatePlanDrawing('room',[[0,0],[100,100],[0,100],[100,0]]),/перетинає/);const before=h.project;assert.throws(()=>updatePlanMark(h,{...req(),id,points:[[0,0],[0,0],[100,100],[0,100]]}));assert.equal(h.project,before);});
+
+test('new direct plan marks reject degenerate geometry without a history entry',()=>{const {h,req}=setup('PLAN');assert.throws(()=>addPlanMark(h,{...req(),mark:'wall',points:[[5,5],[5,5]],label:'Bad'}));assert.equal(h.project.revision,0);});

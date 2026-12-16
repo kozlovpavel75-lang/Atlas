@@ -1,5 +1,5 @@
 import {kpiValue} from './info-free.mjs';
-const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const palette=['#28758a','#cf9144','#7163a6','#5d9474','#bd6678','#73869d'];
 const aggregateLabel={sum:'Сума',mean:'Середнє',percent:'Частка'};
 const num=n=>Number(n.toPrecision(5)).toString();

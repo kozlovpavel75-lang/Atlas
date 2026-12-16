@@ -5,7 +5,7 @@ import {basemapBox} from './geo-basemap.mjs';
 import {projectGeo,validateGeo,inverseGeo} from './geo.mjs';
 import {backgroundPaint} from './appearance.mjs';
 import {geoLabelAnchors,geoLabelLayout} from './geo-labels.mjs';
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const esc=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const col=(v,f)=>/^#[0-9a-f]{6}$/i.test(v??'')?v:f;
 const OVERVIEW_ATTRIBUTION='Оглядова карта · Natural Earth';
 const REGION_LABELS=[

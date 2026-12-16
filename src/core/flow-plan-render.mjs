@@ -1,5 +1,5 @@
 import {planMeasure} from './flow-plan.mjs';
-const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export function extraBox(e){if(e.kind==='flowLane')return e.geometry;if(e.kind!=='planMark')return null;const x=e.points.map(p=>p[0]),y=e.points.map(p=>p[1]),pad=e.mark==='door'?Math.hypot(x[1]-x[0],y[1]-y[0])+18:Math.max(18,(e.thickness??6)/2+8);return {x:Math.min(...x)-pad,y:Math.min(...y)-pad-20,w:Math.max(...x)-Math.min(...x)+2*pad,h:Math.max(...y)-Math.min(...y)+2*pad+20};}
 export function planOrder(e){return e.kind==='flowLane'?0:({room:0,furniture:1,column:1,stairs:1,wall:2,window:3,door:3,dimension:4,callout:4,route:4}[e.mark]??2);}
 export function renderExtra(e,s,editor,selected){const attr=editor?' data-element="'+esc(e.id)+'" data-kind="'+e.kind+'"':'',b=extraBox(e);if(!b)return '';const text=(x,y,t,size=14,anchor='start')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" text-anchor="'+anchor+'" fill="#233b51" paint-order="stroke" stroke="#ffffff" stroke-width="2" stroke-linejoin="round">'+esc(t)+'</text>';let body='';
