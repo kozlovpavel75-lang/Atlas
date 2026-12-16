@@ -1,23 +1,6 @@
 name: ATLAS Windows Engineering
 
 on:
-  push:
-    branches: [atlas-1.0-foundation]
-    paths:
-      - '.github/workflows/windows-engineering.yml'
-      - 'tests/studio-files.test.mjs'
-      - 'scripts/smoke-studio-desktop.mjs'
-      - 'src/core/**'
-      - 'src/studio/**'
-      - 'scripts/stage-engineering.mjs'
-      - 'tests/appearance.test.mjs'
-      - 'src/core/graph-*.mjs'
-      - 'src/core/render.mjs'
-      - 'src/studio/studio.mjs'
-      - 'src/studio/index.html'
-      - 'desktop/studio-assets.cjs'
-      - 'tests/studio-assets.test.mjs'
-      - 'tests/graph-*.test.mjs'
   workflow_dispatch:
     inputs:
       include_standard:
