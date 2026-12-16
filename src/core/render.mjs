@@ -42,7 +42,7 @@ function shape(g,k,a){
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}}}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
-  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport});
+  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly});
   if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport,onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions});
   const warnings=[],defs=[],parts=[],edgeHandles=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));

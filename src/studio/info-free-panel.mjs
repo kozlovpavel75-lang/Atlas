@@ -139,8 +139,10 @@ export function mountInfoFree(api){
   });
   function put(id){
     let [x,y,w,h]=nums(v('box'));
-    if(!id&&!$('advanced').open){const frames=api.sheet().elements.map(e=>e.geometry).filter(g=>g&&Number.isFinite(g.w)&&Number.isFinite(g.h));for(let i=0;i<100&&frames.some(g=>x<g.x+g.w+18&&x+w+18>g.x&&y<g.y+g.h+18&&y+h+18>g.y);i++){x+=w+30;if(x>1600){x=100;y+=h+30;}}}
     const data=paths.has(type)?{points:v('points').split(/\r?\n/).filter(s=>s.trim()).map(nums)}:{rows:rowsFromInput()};
+    if(!id&&!$('advanced').open&&data.rows){if(type==='table')h=Math.max(h,58+22*data.rows.length);if(['pie','donut'].includes(type)){h=Math.max(h,72+18*data.rows.length);w=Math.max(w,520);}if(['line','bar'].includes(type))w=Math.max(w,Math.min(1800,56+46*data.rows.length));}
+    if(!id&&!$('advanced').open){const frames=api.sheet().elements.map(e=>e.geometry).filter(g=>g&&Number.isFinite(g.w)&&Number.isFinite(g.h));for(let i=0;i<100&&frames.some(g=>x<g.x+g.w+18&&x+w+18>g.x&&y<g.y+g.h+18&&y+h+18>g.y);i++){x+=w+30;if(x>1600){x=100;y+=h+30;}}}
+
     const agg=type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{};
     const visual={type,unit:v('unit'),color:v('color'),fill:v('fill'),...data,...agg};
     const key=putVisual(api.history(),{...req(),id,label:v('label').trim()||types[type][0],geometry:{x,y,w,h},visual});
@@ -157,7 +159,7 @@ export function mountInfoFree(api){
     if(p.points)$('points').value=coordinateRows(p.points);
     $('data').value=JSON.stringify(p.points??p.rows,null,2);
   });
-  setRows(samples.slice(0,3));
+  setRows([{label:'',value:''},{label:'',value:''}]);
   const sync=()=>{
     const next=api.sheet().module;
     panel.hidden=!['INFO','FREE','FLOW','PLAN','LINK','STRUCTURE'].includes(next);

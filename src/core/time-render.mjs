@@ -4,13 +4,14 @@ import {wrapText} from './text-fit.mjs';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const clip=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 const dateLabel=d=>d.kind==='unknown'?'Дата невідома':d.start+(d.end?' — '+d.end:'')+(d.kind==='approximate'?' · приблизно':'');
-export function renderTime(p,s,{target='screen',selection=[],viewport}={}){
+export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly=false}={}){
  const all=timeline(p,s),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[],scaled=s.timelineView==='scale',editor=target==='screen';
  for(const e of s.elements)if(e.kind!=='time')warnings.push('Unsupported TIME element: '+e.id);
  const dated=rows.filter(r=>r.bounds),start=dated.length?Math.min(...dated.map(r=>r.bounds[0])):0,end=dated.length?Math.max(...dated.map(r=>r.bounds[1])):1,span=Math.max(1,end-start),tx=t=>455+650*(t-start)/span;
  const blocks=rows.map(r=>({r,title:wrapText(r.event.label,scaled?380:720,t=>Array.from(t).length*8.1).slice(0,3)}));
  let y=108;for(const b of blocks){b.y=y;b.h=Math.max(100,b.title.length*19+65);y+=b.h+14;}
  const bounds={x:0,y:0,w:1160,h:Math.max(300,y+24)},v=viewport??bounds,bg=backgroundPaint('atime',s.backgrounds,target),names=new Map(p.entities.map(e=>[e.id,e.label]));
+ if(boundsOnly)return {bounds,warnings};
  if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid viewport');
  const text=(x,y,t,size=14,fill='#20384b',weight=400,extra='')=>`<text x="${x}" y="${y}" font-family="Arial, sans-serif" font-size="${size}" fill="${fill}" font-weight="${weight}" ${extra}>${esc(t)}</text>`;
  const parts=[];

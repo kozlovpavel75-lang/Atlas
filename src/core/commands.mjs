@@ -24,6 +24,7 @@ function stylePatch(s={}){
 }
 function editable(sheet,layerId){const layer=record(sheet.layers,layerId);if(layer.locked||!layer.visible||layer.opacity===0)fail('Layer is not editable');return layer;}
 function selected(sheet,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');return ids.map(key=>{const e=record(sheet.elements,key);editable(sheet,e.layerId);return e;});}
+export const resizeLimits=kind=>kind==='visual'?{minW:80,minH:60,max:10000}:kind==='rasterImage'?{minW:20,minH:15,max:10000}:['shape','flowLane'].includes(kind)?{minW:20,minH:15,max:1e6}:null;
 const movableFrames=new Set(['shape','visual','rasterImage','component','flowLane']);
 export function moveView(element,dx,dy){
   num(dx);num(dy);
@@ -74,8 +75,8 @@ export function executeCommand(session,cmd){
       }
     }else if(cmd.type==='resize'){
       const [e]=selected(s,[cmd.elementId]);
-      if(e.kind!=='shape')fail('Select a shape');
-      const geometry=shapeGeometry({...e.geometry,w:num(cmd.w,20,1e6),h:num(cmd.h,15,1e6)});
+      const limits=resizeLimits(e.kind);if(!limits)fail('Select a resizable object');
+      const geometry=shapeGeometry({...e.geometry,w:num(cmd.w,limits.minW,limits.max),h:num(cmd.h,limits.minH,limits.max)});
       ops=[replace('elements',{...e,geometry},s.id)];
     }else if(cmd.type==='duplicate'){
       const [e]=selected(s,[cmd.elementId]);
