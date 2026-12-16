@@ -123,6 +123,20 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const bucket=(map,e)=>{let list=map.get(e.layerId);if(!list)map.set(e.layerId,list=[]);list.push(e);};
   for(const e of sheet.elements)bucket(byLayer,e);for(const e of shapes)bucket(shapesByLayer,e);
   const obstacleEntries=shapeMap.size<=202?[...shapeMap]:null;
+  // Large LINK sheets previously disabled obstacle avoidance entirely.
+  // Keep a bounded local candidate list for each automatic edge.
+  const largeLinkObstacles=sheet.module==='LINK'&&!obstacleEntries?[...shapeMap]:null;
+  function localObstacles(a,b,aId,bId){
+    const left=Math.min(a.x,b.x)-32,top=Math.min(a.y,b.y)-32,right=Math.max(a.x+a.w,b.x+b.w)+32,bottom=Math.max(a.y+a.h,b.y+b.h)+32;
+    const ax=a.x+a.w/2,ay=a.y+a.h/2,dx=b.x+b.w/2-ax,dy=b.y+b.h/2-ay,len=dx*dx+dy*dy||1;
+    const candidates=[];
+    for(const [id,g] of largeLinkObstacles){
+      if(id===aId||id===bId||g.x>right||g.y>bottom||g.x+g.w<left||g.y+g.h<top)continue;
+      const x=g.x+g.w/2,y=g.y+g.h/2,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len));
+      candidates.push({g,id,d:Math.hypot(x-ax-t*dx,y-ay-t*dy)});
+    }
+    return candidates.sort((a,b)=>a.d-b.d||a.id.localeCompare(b.id)).slice(0,24).map(p=>p.g);
+  }
   for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
   const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
   const bounds=boundsOf([...shapeMap.values(),...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
@@ -151,8 +165,8 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     for(const e of members.filter(e=>e.kind==='connector'&&shown(e))){const aId=hiddenBy.get(e.from)??e.from,bId=hiddenBy.get(e.to)??e.to;if(aId===bId)continue;const a=shapeMap.get(aId)??groups.get(aId),b=shapeMap.get(bId)??groups.get(bId);if(!a||!b)continue;
       const cull=editor&&viewport&&!selectedIds.has(e.id)&&!selectedIds.has(e.from)&&!selectedIds.has(e.to);
       // Straight fallback cannot leave the bounding rectangle of its endpoints.
-      if(cull&&!obstacleEntries&&!e.connection&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
-      const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);
+      if(cull&&!obstacleEntries&&!largeLinkObstacles&&!e.connection&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
+      const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v)??(largeLinkObstacles&&(!e.connection||e.connection.mode==='auto')?localObstacles(a,b,aId,bId):undefined);
       let connection=e.connection;
       if(connection&&(aId!==e.from||bId!==e.to))connection={...connection,...(aId!==e.from?{start:undefined}:{}),...(bId!==e.to?{end:undefined}:{})};
       const routed=connectionRoute(a,groups.has(aId)?'rect':kind(items.get(aId)),b,groups.has(bId)?'rect':kind(items.get(bId)),connection,obs);
