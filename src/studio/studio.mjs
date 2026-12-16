@@ -1,4 +1,4 @@
-import {buildGraph,neighborhood,shortestPath} from '../core/graph-intelligence.mjs';
+import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
 import {clusterLayout,radialLayout,forceLayout,detectCommunities} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
@@ -148,19 +148,40 @@ function miniUpdate(project,view){
 $('slideSetup').onclick=()=>{const d=$('slideDialog'),f=sheet().slideFrame??{w:1920,h:1080,theme:'paper',margin:48,title:sheet().name,subtitle:'',footer:''};for(const [k,id] of Object.entries({w:'slideW',h:'slideH',theme:'slideTheme',margin:'slideMargin',title:'slideTitle',subtitle:'slideSubtitle',footer:'slideFooter'}))$(id).value=f[k];$('slideFormat').value=Object.keys(SLIDE_FORMATS).find(k=>SLIDE_FORMATS[k][0]===f.w&&SLIDE_FORMATS[k][1]===f.h)??'custom';const read=()=>validateSlideFrame({w:Number($('slideW').value),h:Number($('slideH').value),theme:$('slideTheme').value,margin:Number($('slideMargin').value),title:$('slideTitle').value,subtitle:$('slideSubtitle').value,footer:$('slideFooter').value});const preview=()=>{try{const frame=read(),p={...history.project,sheets:history.project.sheets.map(s=>s.id===sheetId?{...s,slideFrame:frame}:s)},r=renderSheet(p,sheetId,{target:'export',measure});$('slidePreview').innerHTML=r.svg;const svg=$('slidePreview').firstElementChild;svg.style.width='100%';svg.style.height='100%';$('slideError').textContent=r.warnings.slice(0,3).join(' · ');}catch(e){$('slideError').textContent=e.message;}};const apply=frame=>{try{dirty=setSlideFrame(history,{revision:history.project.revision,sheetId,frame})||dirty;d.close();draw();}catch(e){$('slideError').textContent=e.message;}};$('slideFormat').onchange=()=>{const size=SLIDE_FORMATS[$('slideFormat').value];if(size){$('slideW').value=size[0];$('slideH').value=size[1];}preview();};$('slideRefresh').onclick=preview;$('slideCancel').onclick=()=>d.close();$('slideDisable').onclick=()=>apply(null);$('slideSave').onclick=()=>{try{apply(read());}catch(e){$('slideError').textContent=e.message;}};d.showModal();preview();};
 $('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
 $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
-let graphFocus=null;
+let graphFocus=null,graphFilter=null;
+function graphMetadata(){
+ const entities=new Map(history.project.entities.map(e=>[e.id,e])),relations=new Map(history.project.relations.map(e=>[e.id,e]));
+ return {nodeInfo:e=>{const f=entities.get(e.fact?.id);return {label:f?.label??e.label,category:f?.category??e.shape??'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=relations.get(e.fact?.id);return {type:f?.type??f?.label??e.label??'Лінія'};}};
+}
+function activeGraphFilter(){return graphFilter?.owner===history&&graphFilter.sheetId===sheetId?graphFilter:null;}
+function graphFilterResult(graph,filter){
+ const metric=filter.mode==='hubs'?Math.max(1,analyzeGraph(graph).ranking[Math.max(0,Math.ceil(graph.nodes.size*.1)-1)]?.degree??1):0;
+ return filterGraph(graph,{...filter,...graphMetadata(),minimumDegree:metric});
+}
 function paintGraphFocus(){
-  if(!graphFocus||graphFocus.owner!==history||graphFocus.sheetId!==sheetId)return;
-  const s=sheet(),graph=buildGraph(s);
-  if(!graph.nodes.has(graphFocus.root)||(graphFocus.end&&!graph.nodes.has(graphFocus.end))){graphFocus=null;return;}
-  const path=graphFocus.end?shortestPath(graph,graphFocus.root,graphFocus.end):null;
-  const ids=graphFocus.end?new Map((path??[]).map((id,i)=>[id,i])):neighborhood(graph,graphFocus.root,graphFocus.depth);
-  const visible=new Set(ids.keys()),elements=new Map(s.elements.map(e=>[e.id,e]));
-  for(const e of s.elements)if(e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to)&&(!path||Math.abs(ids.get(e.from)-ids.get(e.to))===1))visible.add(e.id);
-  for(const node of ui.querySelectorAll('[data-element]')){
-    const id=node.dataset.element,e=elements.get(id);
-    if(e&&['shape','connector'].includes(e.kind)&&!visible.has(id))node.style.opacity=String(Number(node.getAttribute('opacity')??1)*.10);
+ const focus=graphFocus?.owner===history&&graphFocus.sheetId===sheetId?graphFocus:null,filter=activeGraphFilter();
+ if(!focus&&!filter)return;
+ const s=sheet(),graph=buildGraph(s),elements=new Map(s.elements.map(e=>[e.id,e]));
+ let visible=null;
+ if(focus){
+  const valid=graph.nodes.has(focus.root)&&(!focus.end||graph.nodes.has(focus.end));
+  const path=valid&&focus.end?shortestPath(graph,focus.root,focus.end):null;
+  if(!valid||(focus.end&&!path))graphFocus=null;
+  else{
+   const ids=focus.end?new Map(path.map((id,i)=>[id,i])):neighborhood(graph,focus.root,focus.depth);
+   visible=new Set(ids.keys());
+   for(const [id,e] of graph.edges)if(ids.has(e.from)&&ids.has(e.to)&&(!path||Math.abs(ids.get(e.from)-ids.get(e.to))===1))visible.add(id);
   }
+ }
+ if(filter){
+  const match=graphFilterResult(graph,filter),ids=new Set([...match.nodes,...match.edges]);
+  visible=visible?new Set([...visible].filter(id=>ids.has(id))):ids;
+ }
+ if(!visible)return;
+ for(const node of ui.querySelectorAll('[data-element]')){
+  const id=node.dataset.element,e=elements.get(id);
+  if(e&&['shape','connector'].includes(e.kind)&&!visible.has(id))node.style.opacity=String(Number(node.getAttribute('opacity')??1)*.10);
+ }
 }
 function setGraphFocus(root,depth){
   graphFocus=root?{owner:history,sheetId,root,depth}:null;
@@ -248,6 +269,7 @@ function syncActiveSheet(){
   else {sheetCameras.clear();if(drawOwner!==history)live.reset();}
   // The first draw runs before fit(). Never use a map camera for an ordinary sheet.
   camera={...(sheetCameras.get(sheetId)??{x:0,y:0,zoom:1})};
+  graphFilter=null;graphFocus=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';$('graphToolsToggle').setAttribute('aria-expanded','false');
   drawOwner=history;drawSheetId=sheetId;gesture=null;pending=null;
   clearTimeout(zoomDetailTimer);cancelInline();canvasMenu.close();setTool('select');
 }
@@ -976,14 +998,39 @@ for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
 function refreshGraphTools(){
  const s=sheet(),active=s.module==='LINK';$('graphToolsToggle').hidden=!active;$('linkGraphTools').hidden=!active||$('graphToolsToggle').getAttribute('aria-expanded')!=='true';if(!active)return;
  const graph=buildGraph(s),nodes=chosen().filter(e=>graph.nodes.has(e.id)),count=graph.nodes.size;
- $('graphStats').textContent=count+' об’єктів · '+s.elements.filter(e=>e.kind==='connector'&&graph.nodes.has(e.from)&&graph.nodes.has(e.to)).length+' зв’язків';
+ if(!$('linkGraphTools').hidden)refreshGraphFilters(graph);
+ $('graphStats').textContent=count+' об’єктів · '+graph.edges.size+' зв’язків';
  $('graphFocusSelected').disabled=nodes.length!==1;$('graphPathSelected').disabled=nodes.length!==2;
- $('graphClearFocus').disabled=!(graphFocus?.owner===history&&graphFocus.sheetId===sheetId);
+ $('graphClearFocus').disabled=!(graphFocus?.owner===history&&graphFocus.sheetId===sheetId)&&!activeGraphFilter();
  $('graphApplyLayout').disabled=count===0;$('graphBuildGroups').disabled=count<2;
  const groups=s.elements.filter(e=>e.kind==='group'&&e.label.startsWith('Спільнота '));
  $('graphCollapseGroups').disabled=!groups.some(e=>!e.collapsed);
  $('graphExpandGroups').disabled=!groups.some(e=>e.collapsed);
 }
+function refreshGraphFilters(graph){
+ const meta=graphMetadata(),options=(id,values,all)=>{
+  const select=$(id),old=select.value,sorted=[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'uk'));
+  const opts=[new Option(all,''),...sorted.map(v=>new Option(v,v))];select.replaceChildren(...opts);select.value=sorted.includes(old)?old:'';
+ };
+ options('graphCategory',[...graph.nodes.values()].map(e=>meta.nodeInfo(e).category),'Усі категорії');
+ options('graphRelation',[...graph.edges.values()].map(e=>meta.edgeInfo(e).type),'Усі зв’язки');
+ const filter=activeGraphFilter(),result=filter?graphFilterResult(graph,filter):null;
+ const analysis=analyzeGraph(graph),brokers=graphBrokers(graph);
+ $('graphMatches').textContent=(result?'Знайдено: '+result.nodes.size+' · ':'')+'Компонент: '+analysis.components.length+' · Посередників: '+brokers.articulation.size+' · Ізольованих: '+analysis.isolated.length;
+ const list=$('graphResults');list.replaceChildren();
+ if(!result)return;
+ for(const {id,degree} of analysis.ranking.filter(n=>result.nodes.has(n.id)).slice(0,50)){
+  const e=graph.nodes.get(id),b=document.createElement('button');b.type='button';b.textContent=(meta.nodeInfo(e).label||'Об’єкт')+' · '+degree+' зв.';
+  b.title=b.textContent;b.onclick=()=>{pick(id);if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}bringIntoView(e);};list.append(b);
+ }
+ if(result.nodes.size>50){const p=document.createElement('small');p.textContent='Показано 50. Уточніть пошук.';list.append(p);}
+}
+function applyGraphFilter(){
+ const query=$('graphQuery').value,category=$('graphCategory').value,relation=$('graphRelation').value,mode=$('graphMetric').value;
+ graphFilter=query.trim()||category||relation||mode!=='all'?{owner:history,sheetId,query,category,relation,mode}:null;
+ drawCanvas();refreshGraphTools();
+}
+for(const id of ['graphQuery','graphCategory','graphRelation','graphMetric'])$(id).addEventListener(id==='graphQuery'?'input':'change',applyGraphFilter);
 function toggleGraphCommunityGroups(collapsed){
  const s=sheet(),ops=s.elements.filter(e=>e.kind==='group'&&e.label.startsWith('Спільнота ')&&e.collapsed!==collapsed&&editable(e)).map(e=>({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,collapsed}}));
  if(ops.length){dirty=history.commit('Групи спільнот',ops)||dirty;draw();}
@@ -995,9 +1042,9 @@ $('graphCollapseGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(true));
 $('graphExpandGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(false));
 $('graphFocusSelected').onclick=()=>act(()=>{const e=chosen().filter(e=>e.kind==='shape');if(e.length!==1)throw Error('Оберіть одну картку');setGraphFocus(e[0].id,Number($('graphFocusDepth').value));refreshGraphTools();});
 $('graphPathSelected').onclick=()=>act(()=>{if(chosen().filter(e=>e.kind==='shape').length!==2)throw Error('Оберіть дві картки');focusGraphPath();refreshGraphTools();});
-$('graphClearFocus').onclick=()=>act(()=>{setGraphFocus(null);refreshGraphTools();});
+$('graphClearFocus').onclick=()=>act(()=>{graphFilter=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';setGraphFocus(null);refreshGraphTools();});
 function focusGraphPath(){
-  const [a,b]=chosen(),path=shortestPath(buildGraph(sheet()),a.id,b.id);
+  const [a,b]=chosen().filter(e=>e.kind==='shape'),path=shortestPath(buildGraph(sheet()),a.id,b.id);
   if(!path){status('Між об’єктами немає зв’язку');return;}
   graphFocus={owner:history,sheetId,root:a.id,end:b.id};drawCanvas();status('Найкоротший шлях: '+(path.length-1)+' зв’язків');
 }
