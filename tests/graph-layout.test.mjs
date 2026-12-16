@@ -39,3 +39,14 @@ test('radial root is central in a star',()=>{
  const hub=center('0'),distances=[1,2,3,4,5].map(i=>{const p=center(String(i));return Math.hypot(p.x-hub.x,p.y-hub.y);});
  assert.ok(Math.max(...distances)-Math.min(...distances)<1e-6);
 });
+
+test('radial root appears only once, even when it is not the highest-degree node',()=>{
+ const s=fixture(4);s.elements=s.elements.filter(e=>e.kind==='shape');
+ s.elements.push({id:'a',kind:'connector',layerId:'a',from:'0',to:'1'});
+ s.elements.push({id:'b',kind:'connector',layerId:'a',from:'0',to:'2'});
+ s.elements.push({id:'c',kind:'connector',layerId:'a',from:'0',to:'3'});
+ const g=buildGraph(s);
+ const {positions}=radialLayout(g,{root:'3'});
+ assert.equal(positions.size,4);
+ assert.deepEqual([...positions.keys()].sort(),[...g.nodes.keys()].sort());
+});
