@@ -21,7 +21,43 @@ export function validateGeo(g){if(!g||Object.keys(g).some(k=>!['type','coordinat
 export function geoMeasure(g){validateGeo(g);if(g.type==='Point')return {};const p=g.type==='Polygon'?g.coordinates[0]:g.coordinates;let length=0,area=0;for(let i=1;i<p.length;i++){length+=distanceMeters(p[i-1],p[i]);area+=(p[i][0]-p[i-1][0])*D*(2+Math.sin(p[i-1][1]*D)+Math.sin(p[i][1]*D));}return g.type==='Polygon'?{perimeterMeters:length,areaSquareMeters:Math.abs(area)*R*R/2}:{lengthMeters:length};}
 export function circleZone(center,radius){coordinate(...center);if(!Number.isFinite(radius)||radius<=0||radius>1000000)fail('Invalid radius');const a=center[1]*D,l=center[0]*D,r=radius/R,ring=[];for(let i=0;i<72;i++){const t=i*Math.PI/36,p=Math.asin(Math.sin(a)*Math.cos(r)+Math.cos(a)*Math.sin(r)*Math.cos(t)),q=l+Math.atan2(Math.sin(t)*Math.sin(r)*Math.cos(a),Math.cos(r)-Math.sin(a)*Math.sin(p));ring.push([((q/D+540)%360)-180,p/D]);}ring.push([...ring[0]]);return validateGeo({type:'Polygon',coordinates:[ring]});}
 function geoSheet(h,revision,sheetId){if(h.project.revision!==revision)fail('Stale revision');const s=h.project.sheets.find(s=>s.id===sheetId);if(s?.module!=='GEO')fail('GEO sheet required');return s;}
-export function addGeo(h,{revision,sheetId,layerId,features}){const s=geoSheet(h,revision,sheetId),l=s.layers.find(l=>l.id===layerId);if(!l?.visible||l.locked||l.opacity===0)fail('Layer is not editable');if(!Array.isArray(features)||!features.length||features.length>1000)fail('Import limited to 1000 features');let vertices=0;const ops=features.map(f=>{const geometry=structuredClone(validateGeo(f.geometry));vertices+=geometry.type==='Point'?1:geometry.type==='Polygon'?geometry.coordinates[0].length:geometry.coordinates.length;if(vertices>50000)fail('Import vertex limit');if(typeof f.label!=='string'||f.label.length>500)fail('Invalid label');if(f.entityId!==undefined&&!h.project.entities.some(e=>e.id===f.entityId))fail('Unknown entity');return {action:'insert',collection:'elements',sheetId:s.id,record:{id:uuid(),kind:'geo',layerId,label:f.label,geometry,resourceIds:[],...(f.geoMeta?{geoMeta:structuredClone(validateGeoMeta(f.geoMeta))}:{}),...(f.entityId?{fact:{kind:'entity',id:f.entityId}}:{}),style:{fill:'#5fa8b5',stroke:'#24566c',opacity:1}}};});h.commit('GEO import',ops);return ops.map(o=>o.record.id);}
+export function addGeo(h,{revision,sheetId,layerId,features}){const s=geoSheet(h,revision,sheetId),l=s.layers.find(l=>l.id===layerId);if(!l?.visible||l.locked||l.opacity===0)fail('Layer is not editable');if(!Array.isArray(features)||!features.length||features.length>1000)fail('Import limited to 1000 features');let vertices=0;const ops=features.map(f=>{const geometry=structuredClone(validateGeo(f.geometry));vertices+=geometry.type==='Point'?1:geometry.type==='Polygon'?geometry.coordinates[0].length:geometry.coordinates.length;if(vertices>50000)fail('Import vertex limit');if(typeof f.label!=='string'||f.label.length>500)fail('Invalid label');if(f.entityId!==undefined&&!h.project.entities.some(e=>e.id===f.entityId))fail('Unknown entity');return {action:'insert',collection:'elements',sheetId:s.id,record:{id:uuid(),kind:'geo',layerId,label:f.label,geometry,resourceIds:[],...(f.geoDraw?{geoDraw:structuredClone(validateGeoDrawing(f.geoDraw,geometry))}:{}),...(f.geoMeta?{geoMeta:structuredClone(validateGeoMeta(f.geoMeta))}:{}),...(f.entityId?{fact:{kind:'entity',id:f.entityId}}:{}),style:f.style?structuredClone(validateGeoStyle(f.style)):{fill:'#5fa8b5',stroke:'#24566c',opacity:1}}};});h.commit('GEO import',ops);return ops.map(o=>o.record.id);}
 export function parseGeoJSON(text){if(typeof text!=='string'||text.length>8000000)fail('Invalid GeoJSON size');const o=JSON.parse(text);if(o?.type!=='FeatureCollection'||o.crs!==undefined||!Array.isArray(o.features)||o.features.length>1000)fail('Expected WGS84 FeatureCollection');return o.features.map(f=>{if(f?.type!=='Feature'||f.crs!==undefined)fail('Invalid GeoJSON feature');const p=f.properties??{};return {label:String(p.name??p.label??'Об’єкт').slice(0,500),geometry:validateGeo(f.geometry)};});}
 export function exportGeoJSON(project,sheet){return {type:'FeatureCollection',features:sheet.elements.filter(e=>e.kind==='geo'&&sheet.layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)&&e.style?.opacity!==0).map(e=>({type:'Feature',geometry:validateGeo(e.geometry),properties:{name:e.fact?.kind==='entity'?(project.entities.find(f=>f.id===e.fact.id)?.label??e.label):e.label??'',...(e.geoMeta?{atlasGeoMeta:e.geoMeta}:{})}}))};}
 export function nearby(project,sheet,center,radius){coordinate(...center);if(!Number.isFinite(radius)||radius<0)fail('Invalid radius');return exportGeoJSON(project,sheet).features.filter(f=>f.geometry.type==='Point').map(f=>({label:f.properties.name,distance:distanceMeters(center,f.geometry.coordinates)})).filter(f=>f.distance<=radius).sort((a,b)=>a.distance-b.distance);}
+
+export const GEO_DRAW_NAMES=Object.freeze({pin:'Позначка',line:'Лінія',arrow:'Стрілка',polygon:'Полігон',rectangle:'Прямокутник',circle:'Коло / радіус',freehand:'Олівець',text:'Напис'});
+export function validateGeoDrawing(d,geometry){
+ if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(k=>!['mode','width','fillOpacity','dash'].includes(k))||!Object.hasOwn(GEO_DRAW_NAMES,d.mode)||!Number.isFinite(d.width)||d.width<1||d.width>12||!Number.isFinite(d.fillOpacity)||d.fillOpacity<0||d.fillOpacity>1||!['solid','dash','dot'].includes(d.dash))fail('Invalid GEO drawing');
+ const expected=['pin','text'].includes(d.mode)?'Point':['line','arrow','freehand'].includes(d.mode)?'LineString':'Polygon';if(geometry.type!==expected)fail('GEO drawing type mismatch');return d;
+}
+export function validateGeoStyle(style){if(!style||Object.keys(style).some(k=>!['fill','stroke','opacity'].includes(k))||!['fill','stroke'].every(k=>/^#[0-9a-f]{6}$/i.test(style[k]))||!Number.isFinite(style.opacity)||style.opacity<0||style.opacity>1)fail('Invalid GEO style');return style;}
+export function geoDrawing(mode,worldPoints){
+ if(!Object.hasOwn(GEO_DRAW_NAMES,mode)||!Array.isArray(worldPoints)||worldPoints.length>1000||!worldPoints.length)fail('Invalid drawing');
+ const unique=worldPoints.filter((p,i)=>i===0||p.x!==worldPoints[i-1].x||p.y!==worldPoints[i-1].y),p=unique.map(inverseGeo);
+ if(['pin','text'].includes(mode))return validateGeo({type:'Point',coordinates:p[0]});
+ if(mode==='circle'){if(p.length!==2)fail('Вкажіть центр і край кола');return circleZone(p[0],distanceMeters(p[0],p[1]));}
+ if(mode==='rectangle'){if(p.length!==2)fail('Вкажіть два кути');const [a,b]=p;if(a[0]===b[0]||a[1]===b[1])fail('Занадто малий прямокутник');return validateGeo({type:'Polygon',coordinates:[[a,[b[0],a[1]],b,[a[0],b[1]],a]]});}
+ if(mode==='polygon'){if(p.length<3)fail('Потрібно щонайменше три вершини');if(p[0][0]!==p.at(-1)[0]||p[0][1]!==p.at(-1)[1])p.push([...p[0]]);if(new Set(p.slice(0,-1).map(x=>x.join(','))).size<3)fail('Потрібні три різні вершини');return validateGeo({type:'Polygon',coordinates:[p]});}
+ return validateGeo({type:'LineString',coordinates:p});
+}
+export function translateGeo(g,dx,dy){
+ validateGeo(g);const move=p=>{const a=projectGeo(p);return inverseGeo({x:a.x+dx,y:a.y+dy});};
+ return validateGeo({type:g.type,coordinates:g.type==='Point'?move(g.coordinates):g.type==='Polygon'?[g.coordinates[0].map(move)]:g.coordinates.map(move)});
+}
+export function geoVertex(g,index,p){
+ validateGeo(g);const c=inverseGeo(p);if(g.type==='Point'){if(index!==0)fail('Invalid vertex');return validateGeo({type:'Point',coordinates:c});}
+ const points=structuredClone(g.type==='Polygon'?g.coordinates[0]:g.coordinates),closed=g.type==='Polygon';if(!Number.isInteger(index)||index<0||index>=points.length-Number(closed))fail('Invalid vertex');
+ points[index]=c;if(closed&&index===0)points[points.length-1]=[...c];
+ return validateGeo({type:g.type,coordinates:closed?[points]:points});
+}
+export function updateGeo(h,{revision,sheetId,id,geometry,label,style,geoDraw}){
+ const s=geoSheet(h,revision,sheetId),e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);
+ if(e?.kind!=='geo'||!l?.visible||l.locked||!l.opacity)fail('Об’єкт або шар заблоковано');
+ const next={...e};if(geometry!==undefined)next.geometry=validateGeo(geometry);
+ if(label!==undefined){if(typeof label!=='string'||label.length>500)fail('Invalid label');next.label=label;}
+ if(style!==undefined)next.style=validateGeoStyle(style);
+ if(geoDraw!==undefined)next.geoDraw=validateGeoDrawing(geoDraw,next.geometry);
+ const ops=[];if(label!==undefined&&e.fact?.kind==='entity'){const f=h.project.entities.find(f=>f.id===e.fact.id);ops.push({action:'replace',collection:'entities',id:f.id,record:{...f,label}});}
+ ops.push({action:'replace',collection:'elements',sheetId,id,record:next});return h.commit('Edit GEO drawing',ops);
+}

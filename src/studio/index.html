@@ -96,7 +96,25 @@ input[type=text]{width:100%}
       </details>
     </span>
     <span id="geoPalette" hidden>
-      <button id="geoQuickPin" aria-pressed="false">Позначка</button>
+      <button data-geo-tool="select" aria-pressed="true" title="Вибір і панорамування">↖ Вибір</button>
+      <button id="geoQuickPin" aria-pressed="false" title="Точка на карті">Позначка</button>
+      <button data-geo-tool="line" aria-pressed="false">Лінія</button>
+      <button data-geo-tool="polygon" aria-pressed="false">Зона</button>
+      <details id="geoShapeMenu"><summary>Фігури ▾</summary><div>
+        <button data-geo-tool="arrow" aria-pressed="false">↗ Стрілка</button>
+        <button data-geo-tool="rectangle" aria-pressed="false">▭ Прямокутник</button>
+        <button data-geo-tool="circle" aria-pressed="false">○ Коло / радіус</button>
+        <button data-geo-tool="freehand" aria-pressed="false">Олівець</button>
+        <button data-geo-tool="text" aria-pressed="false">T Напис</button>
+      </div></details>
+      <details id="geoStyleMenu"><summary>Стиль ▾</summary><div class="geo-style-popup">
+        <label>Колір<input id="geoDrawColor" type="color" value="#24566c"></label>
+        <label>Товщина<input id="geoDrawWidth" type="number" min="1" max="12" value="3"></label>
+        <label>Заливка<input id="geoDrawFill" type="range" min="0" max="1" step=".05" value=".25"></label>
+        <label>Лінія<select id="geoDrawDash"><option value="solid">Суцільна</option><option value="dash">Штрихова</option><option value="dot">Крапки</option></select></label>
+        <button id="geoApplyStyle">Застосувати до вибраного</button>
+      </div></details>
+      <button id="geoFinish" class="primary" hidden>Готово</button>
       <button id="geoQuickMap">Підкладка</button>
     </span>
     <button id="infoQuickChart" hidden>Діаграма</button>

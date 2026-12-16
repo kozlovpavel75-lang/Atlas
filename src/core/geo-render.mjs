@@ -68,13 +68,21 @@ function mapBounds(features,raster) {
 }
 
 function featureShape({e,g,points,opacity,name,active},unit,editor) {
-  const stroke=col(e.style?.stroke,'#24566c'),fill=col(e.style?.fill,'#5fa8b5'),a=points[0];
-  const polygon=g.type==='Polygon',tag=polygon?'polygon':'polyline';
-  const shape=g.type==='Point'
-    ? `<circle cx="${a.x}" cy="${a.y}" r="${6*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${2*unit}"/>`
-    : `<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity=".25" stroke="${stroke}" stroke-width="${2*unit}"/>`;
-  const selected=active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}"/>`:'';
+  const stroke=col(e.style?.stroke,'#24566c'),fill=col(e.style?.fill,'#5fa8b5'),a=points[0],d=e.geoDraw;
+  const polygon=g.type==='Polygon',tag=polygon?'polygon':'polyline',width=(d?.width??2)*unit;
+  const dash=d?.dash==='dash'?` stroke-dasharray="${8*unit} ${5*unit}"`:d?.dash==='dot'?` stroke-dasharray="${unit} ${4*unit}"`:'';
+  let shape=g.type==='Point'
+    ? d?.mode==='text'?editor?`<circle cx="${a.x}" cy="${a.y}" r="${4*unit}" fill="transparent" stroke="${active?stroke:'none'}" stroke-width="${unit}"/>`:'':`<circle cx="${a.x}" cy="${a.y}" r="${6*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`
+    : `<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity="${d?.fillOpacity??.25}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`;
+  if(g.type==='LineString'&&editor)shape+=`<polyline points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="none" stroke="transparent" stroke-width="${Math.max(12*unit,width)}" pointer-events="stroke"/>`;
+  if(d?.mode==='arrow'&&points.length>1){const b=points.at(-1),prev=points.slice(0,-1).reverse().find(q=>q.x!==b.x||q.y!==b.y);if(prev){const angle=Math.atan2(b.y-prev.y,b.x-prev.x)*180/Math.PI;shape+=`<path d="M 0 0 L ${-15*unit} ${-6*unit} L ${-15*unit} ${6*unit} Z" fill="${stroke}" transform="translate(${b.x} ${b.y}) rotate(${angle})"/>`;}}
+  const selected=active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}" pointer-events="none"/>`:'';
   return `<g${editor?` data-element="${esc(e.id)}" data-kind="geo"`:''} opacity="${opacity}">${name?`<title>${esc(name)}</title>`:''}${shape}${selected}</g>`;
+}
+function vertexHandles(feature,unit,sheet){
+ const {e,g,points}=feature,l=sheet.layers.find(l=>l.id===e.layerId);if(!feature.active||l?.locked||g.type==='Point'||['circle','rectangle','freehand'].includes(e.geoDraw?.mode))return '';
+ const vertices=g.type==='Polygon'?points.slice(0,-1):points;if(vertices.length>100)return '';
+ return vertices.map((p,i)=>`<circle data-geo-vertex="${i}" data-element="${esc(e.id)}" cx="${p.x}" cy="${p.y}" r="${5*unit}" fill="#ffffff" stroke="#0d9b9f" stroke-width="${1.5*unit}"/>`).join('');
 }
 
 function mapLabel(label,unit,{color,weight,feature,editor=false}) {
@@ -152,6 +160,7 @@ export function renderGeo(project,sheet,{
   if(tiles.length)parts.push('<g data-osm-tiles="true" pointer-events="none">'+tiles.map(t=>{const b=onlineBox(t);return `<image x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" href="${esc(t.data)}"/>`;}).join('')+'</g>');
   for(const feature of features)parts.push(featureShape(feature,unit,editor));
   parts.push(cityCaptions.join(''),captions.reverse().join(''));
+  if(editor)parts.push('<g data-editor="true">'+features.map(f=>vertexHandles(f,unit,sheet)).join('')+'</g>');
   for(const [index,text] of footLines.entries()){
     const y=footBottom-(12+16*(footLines.length-index-1))*unit;
     parts.push(`<text x="${v.x+12*unit}" y="${y}" font-family="Arial, sans-serif" font-size="${12*unit}" fill="#42596b" stroke="#faf7ee" stroke-width="${2*unit}" paint-order="stroke">${esc(text)}</text>`);

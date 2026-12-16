@@ -181,8 +181,11 @@ try {
   equal(await window.locator('#ts-relate').isVisible(),false);
   check('context menu creates and names a real hierarchy on the canvas');
 
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
   await window.locator('#addSheet').click();
   await window.locator('[data-pick-module="GEO"]').click();
+  await window.clock.fastForward(500);
+  await window.locator('#osm-status').filter({hasText:'Онлайн-карту не дозволено'}).waitFor({state:'attached'});
   equal(await window.locator('#geo-map-state').textContent(),'Оглядова карта · працює офлайн');
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
   await window.locator('#workspacePanels').click();
@@ -193,23 +196,24 @@ try {
   await window.locator('#osm-kyiv').click();
   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
   await window.locator('#osm-load').click();
-  await window.locator('#osm-status').filter({hasText:'Завантаження скасовано'}).waitFor();
+  await window.clock.fastForward(500);
+  await window.locator('#osm-status').filter({hasText:'Онлайн-карту не дозволено'}).waitFor();
   equal(await window.locator('#geo-map-state').textContent(),'Оглядова карта · працює офлайн');
   await app.evaluate(({dialog,session},base64)=>{
     dialog.showMessageBox=async()=>({response:1});
     const isolated=session.fromPartition('persist:atlas-osm-cache',{cache:true});
     isolated.fetch=async url=>{
-      if(!/^https:\/\/tile\.openstreetmap\.org\/12\/\d+\/\d+\.png$/.test(url))throw Error('Unexpected URL: '+url);
+      if(!/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(url))throw Error('Unexpected URL: '+url);
       return new Response(Uint8Array.from(Buffer.from(base64,'base64')),{headers:{'content-type':'image/png'}});
     };
   },fixtureTile());
   await window.locator('#osm-load').click();
-  await window.locator('#osm-status').filter({hasText:'Ділянку OpenStreetMap завантажено'}).waitFor();
-  equal(await window.locator('#geo-map-state').textContent(),'OpenStreetMap · тимчасова ділянка');
-  await window.locator('#canvas image').waitFor();
+  await window.clock.fastForward(500);
+  await window.locator('#canvas [data-osm-tiles] image').first().waitFor();
+  equal(await window.locator('#geo-map-state').textContent(),'OpenStreetMap · онлайн');
   await window.locator('#osm-hide').click();
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
-  check('offline map, cancelled consent, and approved OSM fixture through Electron IPC');
+  check('offline map, cancelled consent, and approved live OSM viewport through Electron IPC');
 
   await window.locator('#addSheet').click();
   await window.locator('[data-pick-module="INFO"]').click();
@@ -235,6 +239,8 @@ try {
   await fileMenu();
   await window.locator('#demo').click();
   await window.locator('#tabs button[data-module="GEO"]').click();
+  await window.locator('#geoQuickMap').click();
+  await window.locator('#geo-overview').click();
   const checkMapLabels=async minimum=>{
     const result=await canvas.evaluate(node=>{
       const bounds=Array.from(node.querySelectorAll('[data-geo-caption]'),label=>label.getBoundingClientRect());
