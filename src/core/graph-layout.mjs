@@ -40,3 +40,32 @@ export function clusterLayout(graph,{gap=48,clusterGap=120,pinned=new Set()}={})
   }
   return {positions,groups,bounds};
 }
+
+// Breadth-first rings around a selected hub. Circumference is sized by
+// the largest card diagonal, so cards in the same or adjacent rings cannot overlap.
+export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
+  if(!Number.isFinite(gap)||gap<0||gap>10000)throw new Error('Invalid spacing');
+  const ids=[...graph.nodes.keys()].sort((a,b)=>graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b));
+  if(root!==undefined&&!graph.nodes.has(root))throw new Error('Unknown root');
+  if(root!==undefined)ids.unshift(root);
+  const positions=new Map(),seen=new Set(),bounds=[];
+  let offset=Math.max(0,...[...pinned].filter(id=>graph.nodes.has(id)).map(id=>{const g=graph.nodes.get(id).geometry;return g.x+g.w+gap;}));
+  for(const hub of ids){
+    if(seen.has(hub))continue;
+    const rings=[[hub]],queue=[hub],depth=new Map([[hub,0]]);seen.add(hub);
+    for(let i=0;i<queue.length;i++)for(const next of [...graph.adjacency.get(queue[i])].sort())if(!seen.has(next)){
+      const d=depth.get(queue[i])+1;seen.add(next);depth.set(next,d);queue.push(next);(rings[d]??=[]).push(next);
+    }
+    const spacing=Math.max(...queue.map(id=>{const g=graph.nodes.get(id).geometry;return Math.hypot(g.w,g.h); }))+gap;
+    let radius=0;const local=[];
+    for(const ring of rings){
+      if(ring!==rings[0])radius=Math.max(radius+spacing,ring.length>1?spacing/(2*Math.sin(Math.PI/ring.length)):spacing);
+      ring.forEach((id,i)=>{if(pinned.has(id))return;const g=graph.nodes.get(id).geometry,angle=2*Math.PI*i/ring.length-Math.PI/2;local.push({id,x:radius*Math.cos(angle)-g.w/2,y:radius*Math.sin(angle)-g.h/2,w:g.w,h:g.h});});
+    }
+    if(!local.length)continue;
+    const minX=Math.min(...local.map(p=>p.x)),minY=Math.min(...local.map(p=>p.y)),maxX=Math.max(...local.map(p=>p.x+p.w)),maxY=Math.max(...local.map(p=>p.y+p.h));
+    for(const p of local)positions.set(p.id,{x:p.x-minX+offset,y:p.y-minY});
+    bounds.push({ids:local.map(p=>p.id),x:offset,y:0,w:maxX-minX,h:maxY-minY});offset+=maxX-minX+gap*2;
+  }
+  return {positions,bounds};
+}
