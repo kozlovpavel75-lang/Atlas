@@ -69,3 +69,41 @@ export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
   }
   return {positions,bounds};
 }
+
+// Bounded deterministic force layout using spatial buckets for local repulsion.
+export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
+  if(!Number.isFinite(gap)||gap<0||gap>10000||!Number.isInteger(iterations)||iterations<1||iterations>300)throw Error('Invalid layout options');
+  const ids=[...graph.nodes.keys()].sort(),n=ids.length,positions=new Map();
+  if(!n)return {positions};
+  const nodes=ids.map(id=>{const g=graph.nodes.get(id).geometry;return {id,w:g.w,h:g.h,x:g.x+g.w/2,y:g.y+g.h/2,fixed:pinned.has(id)};});
+  const index=new Map(nodes.map((p,i)=>[p.id,i]));
+  const k=Math.max(80,...nodes.map(p=>Math.hypot(p.w,p.h)+gap));
+  const edges=[];for(const [id,neighbors] of graph.adjacency)for(const other of neighbors)if(id<other)edges.push([index.get(id),index.get(other)]);
+  nodes.forEach((p,i)=>{if(!p.fixed){const a=i*2.399963229728653,r=k*Math.sqrt(i);p.x=r*Math.cos(a);p.y=r*Math.sin(a);}});
+  for(let t=0;t<iterations;t++){
+    const buckets=new Map(),forces=nodes.map(()=>({x:0,y:0}));
+    nodes.forEach((p,i)=>{const key=Math.floor(p.x/k)+','+Math.floor(p.y/k);if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(i);});
+    nodes.forEach((p,i)=>{
+      const bx=Math.floor(p.x/k),by=Math.floor(p.y/k);
+      for(let x=bx-2;x<=bx+2;x++)for(let y=by-2;y<=by+2;y++)for(const j of buckets.get(x+','+y)??[]){
+        if(j<=i)continue;const q=nodes[j],dx=p.x-q.x||.001,dy=p.y-q.y,d=Math.max(1,Math.hypot(dx,dy)),f=k*k/d;
+        forces[i].x+=dx/d*f;forces[i].y+=dy/d*f;forces[j].x-=dx/d*f;forces[j].y-=dy/d*f;
+      }
+    });
+    for(const [i,j] of edges){const p=nodes[i],q=nodes[j],dx=q.x-p.x,dy=q.y-p.y,d=Math.max(1,Math.hypot(dx,dy)),f=(d-k)*.25;forces[i].x+=dx/d*f;forces[i].y+=dy/d*f;forces[j].x-=dx/d*f;forces[j].y-=dy/d*f;}
+    const step=k*.3*(1-t/iterations)+1;
+    nodes.forEach((p,i)=>{if(p.fixed)return;const f=forces[i];f.x-=p.x*.015;f.y-=p.y*.015;const d=Math.max(step,Math.hypot(f.x,f.y));p.x+=f.x/d*step;p.y+=f.y/d*step;});
+  }
+  // Final rectangle collision pass. Fixed nodes are obstacles, never moved.
+  const placed=nodes.filter(p=>p.fixed);
+  for(const p of nodes.filter(p=>!p.fixed)){
+    const overlaps=q=>Math.abs(p.x-q.x)<(p.w+q.w)/2+gap&&Math.abs(p.y-q.y)<(p.h+q.h)/2+gap;
+    const x=p.x,y=p.y;let attempt=0;
+    while(placed.some(overlaps)){
+      attempt++;const a=attempt*2.399963229728653,r=k*Math.sqrt(attempt);p.x=x+r*Math.cos(a);p.y=y+r*Math.sin(a);
+      if(attempt>10000){p.x=Math.max(...placed.map(q=>q.x+q.w/2))+p.w/2+gap;break;}
+    }
+    placed.push(p);positions.set(p.id,{x:p.x-p.w/2,y:p.y-p.h/2});
+  }
+  return {positions};
+}
