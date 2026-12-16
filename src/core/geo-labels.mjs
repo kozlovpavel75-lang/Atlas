@@ -86,13 +86,13 @@ export function geoLabelLayout(view, unit, measure) {
       grid.get(key).push(box);
     }
   }
-  function place(name, anchors, {size, gap, centered = false}) {
+  function place(name, anchors, {size, gap, centered = false, detail = ''}) {
     if (!name || !anchors.length) return null;
-    const padding = 3 * unit, height = (size + 7) * unit;
+    const padding = (detail?9:3) * unit, height = (detail?size+29:size+7) * unit;
     const widthOf = text => measure(text) * size / 14;
     const text = shorten(name.replace(/\s+/g, ' ').trim(), Math.min(256, view.w / unit - 20), widthOf);
     if (!text) return null;
-    const width = widthOf(text) * unit + 2 * padding;
+    const width = Math.max(widthOf(text),detail?widthOf(detail)*.8:0) * unit + 2 * padding;
     const space = gap * unit;
     for (const {x, y} of anchors) {
       const sides = [
@@ -106,7 +106,7 @@ export function geoLabelLayout(view, unit, measure) {
             !inside({x: left + width + padding, y: top + height + padding}, view)) continue;
         if (cells(box).some(key => grid.get(key)?.some(other => intersects(box, other)))) continue;
         reserve(box);
-        return {text, x: left + padding, y: top + (size + 2) * unit, size};
+        return {text, x: left + padding, y: top + (size + (detail?7:2)) * unit, size,box,anchor:{x,y},detail};
       }
     }
     return null;

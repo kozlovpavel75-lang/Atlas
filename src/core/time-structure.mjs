@@ -67,4 +67,4 @@ export function updateEvent(h,{revision,sheetId,id,label,date,description='',cat
  const e=h.project.events.find(e=>e.id===v.fact?.id);if(!e||typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color});
  return h.commit('Edit event',[replace('events',{...e,label,date,description,category,color,...(participantIds?{participantIds:[...new Set(participantIds)]}:{}),...(sourceIds?{sourceIds:[...new Set(sourceIds)]}:{})})]);
 }
-export function setTimelineView(h,{revision,sheetId,mode}){const s=sheetOf(h,revision,sheetId,'TIME');if(!['cards','scale'].includes(mode))fail('Invalid timeline view');return h.commit('Timeline view',[replace('sheets',{...s,timelineView:mode})]);}
+export function setTimelineView(h,{revision,sheetId,mode}){const s=sheetOf(h,revision,sheetId,'TIME');if(!['cards','scale','lanes'].includes(mode))fail('Invalid timeline view');return h.commit('Timeline view',[replace('sheets',{...s,timelineView:mode})]);}

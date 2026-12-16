@@ -2,7 +2,7 @@ import {land,rivers} from './geo-land.mjs';
 import {OSM_ATTRIBUTION} from './osm.mjs';
 import {pngForExport} from './media.mjs';
 import {basemapBox} from './geo-basemap.mjs';
-import {projectGeo,validateGeo,inverseGeo} from './geo.mjs';
+import {projectGeo,validateGeo,inverseGeo,geoMeasure} from './geo.mjs';
 import {backgroundPaint} from './appearance.mjs';
 import {geoLabelAnchors,geoLabelLayout} from './geo-labels.mjs';
 const esc=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -151,8 +151,12 @@ export function renderGeo(project,sheet,{
     }
     const anchors=geoLabelAnchors(feature.g.type,feature.points,v);
     const centered=feature.g.type!=='Point';
-    const label=layout.place(feature.name,anchors,{size:14,gap:centered?11:14,centered});
-    if(label)captions.push(mapLabel(label,unit,{color:feature.active?'#0c5667':'#162b38',weight:600,feature,editor}));
+    const m=geoMeasure(feature.g),detail=feature.g.type==='LineString'?(m.lengthMeters/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})+' км · довжина лінії':feature.g.type==='Polygon'?(m.areaSquareMeters/1e6).toLocaleString('uk-UA',{maximumFractionDigits:2})+' км² · площа':'';
+    const label=layout.place(feature.name,anchors,{size:14,gap:centered?20:14,centered,detail});
+    if(label){if(!detail)captions.push(mapLabel(label,unit,{color:feature.active?'#0c5667':'#162b38',weight:600,feature,editor}));else{
+      const b=label.box,a=label.anchor,c=col(feature.e.style?.stroke,'#24566c'),x=Math.max(b.x,Math.min(b.x+b.w,a.x)),y=Math.max(b.y,Math.min(b.y+b.h,a.y));
+      captions.push(`<g${editor?' data-element="'+esc(feature.e.id)+'" data-kind="geo"':''}><title>${esc(feature.name)}</title><line x1="${a.x}" y1="${a.y}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${1.8*unit}"/><rect x="${b.x+unit}" y="${b.y+2*unit}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#20384b" opacity=".13"/><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#fffefa" stroke="${c}" stroke-width="${unit}"/><rect x="${b.x+unit}" y="${b.y+5*unit}" width="${3*unit}" height="${b.h-10*unit}" rx="${unit}" fill="${c}"/><text x="${label.x}" y="${label.y}" font-family="Segoe UI, Arial, sans-serif" font-size="${14*unit}" font-weight="700" fill="#172d3f">${esc(label.text)}</text><text x="${label.x}" y="${label.y+16*unit}" font-family="Segoe UI, Arial, sans-serif" font-size="${11*unit}" fill="#526879">${esc(detail)}</text></g>`);
+    }}
   }
   const cityCaptions=[];
   for(const city of cities){

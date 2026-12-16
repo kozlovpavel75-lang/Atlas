@@ -839,7 +839,7 @@ $('planScaleDialog').addEventListener('cancel',()=>setTool('select'));
 $('linkRelationDialog').addEventListener('cancel',()=>setTool('select'));
 $('planBackground').onclick=()=>{refreshWorkspace.openPanel('media-file');$('media-file').focus();};
 $('timeQuickAdd').onclick=()=>refreshTS.open();
-$('timeQuickView').onclick=()=>act(()=>{dirty=setTimelineView(history,{revision:history.project.revision,sheetId,mode:sheet().timelineView==='scale'?'cards':'scale'})||dirty;draw();fit();});
+$('timeQuickView').onclick=()=>act(()=>{dirty=setTimelineView(history,{revision:history.project.revision,sheetId,mode:sheet().timelineView==='lanes'?'cards':sheet().timelineView==='cards'?'scale':'lanes'})||dirty;draw();fit();});
 $('timeQuickEdit').onclick=()=>{const e=chosen()[0];if(e?.kind==='time'&&editable(e))refreshTS.open(e);};
 $('geoQuickPin').onclick=()=>chooseGeoTool('pin');
 for(const b of document.querySelectorAll('[data-geo-tool]'))b.onclick=()=>{ $('geoShapeMenu').open=false;chooseGeoTool(b.dataset.geoTool);};

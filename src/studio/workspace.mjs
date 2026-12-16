@@ -595,7 +595,7 @@ export function mountWorkspace(api){
     document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
     document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';
-    const timeView=document.getElementById('timeQuickView');timeView.lastChild.nodeValue=sheet.timelineView==='scale'?'Хронологічні картки':'Шкала часу';
+    const timeView=document.getElementById('timeQuickView');timeView.lastChild.nodeValue=sheet.timelineView==='lanes'?'Хронологічні картки':sheet.timelineView==='cards'?'Шкала часу':'Тематичні смуги';
     document.getElementById('geoPalette').hidden=sheet.module!=='GEO';
     document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
