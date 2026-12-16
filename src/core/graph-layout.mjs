@@ -76,7 +76,7 @@ export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
 // Bounded deterministic force layout using spatial buckets for local repulsion.
 export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
   if(!Number.isFinite(gap)||gap<0||gap>10000||!Number.isInteger(iterations)||iterations<1||iterations>300)throw Error('Invalid layout options');
-  const ids=[...graph.nodes.keys()].sort(),n=ids.length,positions=new Map();
+  const ids=[...graph.nodes.keys()].sort((a,b)=>graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b)),n=ids.length,positions=new Map();
   if(!n)return {positions};
   const nodes=ids.map(id=>{const g=graph.nodes.get(id).geometry;return {id,w:g.w,h:g.h,x:g.x+g.w/2,y:g.y+g.h/2,fixed:pinned.has(id)};});
   const index=new Map(nodes.map((p,i)=>[p.id,i]));
@@ -95,7 +95,7 @@ export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
     });
     for(const [i,j] of edges){const p=nodes[i],q=nodes[j],dx=q.x-p.x,dy=q.y-p.y,d=Math.max(1,Math.hypot(dx,dy)),f=(d-k)*.25;forces[i].x+=dx/d*f;forces[i].y+=dy/d*f;forces[j].x-=dx/d*f;forces[j].y-=dy/d*f;}
     const step=k*.3*(1-t/iterations)+1;
-    nodes.forEach((p,i)=>{if(p.fixed)return;const f=forces[i];f.x-=p.x*.015;f.y-=p.y*.015;const d=Math.max(step,Math.hypot(f.x,f.y));p.x+=f.x/d*step;p.y+=f.y/d*step;});
+    nodes.forEach((p,i)=>{if(p.fixed)return;const f=forces[i];const gravity=.015+.008*Math.log1p(graph.adjacency.get(p.id).size);f.x-=p.x*gravity;f.y-=p.y*gravity;const d=Math.max(step,Math.hypot(f.x,f.y));p.x+=f.x/d*step;p.y+=f.y/d*step;});
   }
   // Final rectangle collision pass. Fixed nodes are obstacles, never moved.
   const placed=nodes.filter(p=>p.fixed);
