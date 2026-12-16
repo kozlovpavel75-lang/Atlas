@@ -329,13 +329,23 @@ try {
     const card = window.locator('.object-card-dialog[open]');
     await card.waitFor();
     await card.locator('[data-card=label]').fill('Марія QA');
+    await card.locator('[data-card=shape]').selectOption('round');
+    await card.locator('[data-card=display]').selectOption('detailed');
+    await card.locator('[data-card=summary]').fill('Опис на схемі <QA>');
+    await card.locator('[data-card=description]').fill('Private QA notes');
     await card.locator('[data-card=save]').click();
     await card.waitFor({state:'hidden'});
     equal(await window.locator('.atlas-context-title').textContent(), 'Марія QA');
+    const detailed=canvas.locator('[data-card-view=detailed]').filter({hasText:'Марія QA'});
+    await detailed.waitFor();
+    ok((await detailed.textContent()).includes('Опис на схемі <QA>'));
+    ok(!(await detailed.textContent()).includes('Private QA notes'));
+    equal(await detailed.locator('image').count(),1);
     await window.locator('#nativeSave').click();
     await status(window, 'Проєкт збережено');
     const {project}=await decodeProject(await readFile(demo));
     ok(project.entities.some(e=>e.label==='Марія QA'));
+    ok(project.sheets.some(s=>s.elements.some(e=>e.cardDisplay?.summary==='Опис на схемі <QA>')));
     equal(project.sheets.length, 12);
     check('Mayak feature-demo opens, renders media, charts and plan, and saves a card edit');
   }

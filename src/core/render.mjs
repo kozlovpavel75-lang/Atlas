@@ -10,6 +10,7 @@ import {containerBounds,legendRows} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {connectionRoute,connectionPath} from './routing.mjs';
 import {wrapText} from './text-fit.mjs';
+import {DETAILED_CARD_SHAPES} from './object-card.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
 const validBox=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e6&&g.h<=1e6&&Math.abs(g.x)<=1e7&&Math.abs(g.y)<=1e7;
@@ -37,6 +38,66 @@ function shape(g,k,a){
  if(k==='round')return box(g,{rx:Math.min(20,g.w/2,g.h/2),...a});
  const points=shapePolygon(g,k);if(points)return `<polygon${attrs({points:points.map(p=>p.x+','+p.y).join(' '),...a})}/>`;
  return box(g,{...a,...(k==='text'?{fill:'transparent',stroke:'none'}:{})});
+}
+const certaintyBadge={
+ confirmed:{name:'Підтверджено',fill:'#dfeee3',ink:'#24533a'},
+ hypothesis:{name:'Гіпотеза',fill:'#f6e7ca',ink:'#674819'},
+ disputed:{name:'Спірне',fill:'#f0dfe4',ink:'#703644'},
+ unverified:{name:'Неперевірено',fill:'#e7ebf1',ink:'#405570'},
+};
+function cardExcerpt(text,width,measure,count){
+ const lines=wrapText(text,width,measure);
+ if(lines.length<=count)return lines;
+ const clipped=lines.slice(0,count);
+ const tail=Array.from(clipped[count-1]);
+ while(tail.length&&measure(tail.join('')+'…')>width)tail.pop();
+ clipped[count-1]=tail.join('').trimEnd()+'…';
+ return clipped;
+}
+function detailedCard(e,b,id,title,fact,measure,editor,defs){
+ const photo=e.photo,backdrop=photo?.layout==='background';
+ const avatar=photo&&!backdrop;
+ const padding=15,size=avatar?Math.min(112,b.w*.28,b.h-39):0;
+ const x=b.x+padding+(avatar?size+13:0),y=b.y+padding;
+ const width=b.x+b.w-padding-x;
+ const ink=backdrop?'#ffffff':safeColor(e.style?.ink,'#142b40');
+ const accent=backdrop?'#f4cf9a':safeColor(e.style?.stroke,'#547492');
+ let out='';
+ if(photo){
+  const p=backdrop?b:{x:b.x+padding,y,w:size,h:size};
+  const clip=id+'-portrait';
+  if(avatar)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:9})+'</clipPath>');
+  out+=`<image${attrs({x:p.x,y:p.y,width:p.w,height:p.h,href:editor?photo.data:pngForExport(photo.data),
+   preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',
+   ...(avatar?{'clip-path':'url(#'+clip+')'}:{}),'pointer-events':'none'})}/>`;
+  if(backdrop)out+=box(b,{fill:'#101b2b',opacity:.80,'pointer-events':'none'});
+ }
+ const category=String(fact?.category??e.card?.category??'').trim().slice(0,200), badge=certaintyBadge[fact?.confidence??e.card?.confidence];
+ if(category){
+  const row=cardExcerpt(category,width,s=>measure(s)*.84,1)[0];
+  out+=label(x,y+11,row,{'font-size':11,'font-weight':650,fill:ink,opacity:.87});
+ }
+ const titleTop=y+(category?29:16);
+ const titleRows=cardExcerpt(title,width,s=>measure(s)*1.24,2);
+ out+=titleRows.map((line,i)=>label(x,titleTop+i*20,line,{'font-size':17,'font-weight':750,fill:ink})).join('');
+ const footerY=b.y+b.h-28;
+ const start=titleTop+titleRows.length*20+2;
+ const summaryRows=Math.min(5,Math.floor((footerY-start-4)/16)+1),summary=e.cardDisplay.summary.trim();
+ if(summary&&summaryRows>0){
+  out+=cardExcerpt(summary,width,s=>measure(s)*.93,summaryRows).map((line,i)=>label(x,start+16*i,line,{'font-size':13,fill:ink,opacity:.92})).join('');
+ }
+ const sourceCount=fact?.sourceIds?.length??0;
+ const footerLabel=sourceCount?('Джерел: '+sourceCount):'';
+ if(badge){
+  const badgeWidth=Math.max(62,measure(badge.name)*.84+18);
+  if(badgeWidth<=width){
+   out+=box({x,y:footerY,w:badgeWidth,h:17},{rx:7,fill:badge.fill});
+   out+=label(x+8,footerY+12,badge.name,{'font-size':10,'font-weight':650,fill:badge.ink});
+  }
+  if(footerLabel&&badgeWidth+12+measure(footerLabel)*.82<=width)out+=label(b.x+b.w-padding,footerY+12,footerLabel,{'font-size':11,'text-anchor':'end',fill:ink});
+ }else if(footerLabel)out+=label(x,footerY+12,footerLabel,{'font-size':11,fill:ink});
+ if(avatar)out+=box({x:b.x+padding,y:y+size+7,w:Math.min(size,26),h:2},{rx:1,fill:accent,'pointer-events':'none'});
+ return out;
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}}}={}){
@@ -114,6 +175,14 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
+      if(e.cardDisplay?.mode==='detailed'&&DETAILED_CARD_SHAPES.includes(k)&&b.w>=230&&b.h>=140){
+        const clip=pid+'-detail';
+        const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
+        defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
+        const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
+        continue;
+      }
       const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(1,Math.min(Math.max(1,b.h-16),Math.max(1,b.w*.36),112)):0;
       const shift=avatar?size+12:0,fraction=shapeTextFraction(k),width=Math.max(1,(b.w-24-shift)*fraction);
       const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));
