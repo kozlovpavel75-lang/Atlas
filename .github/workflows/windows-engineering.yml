@@ -7,6 +7,11 @@ on:
       - '.github/workflows/windows-engineering.yml'
       - 'tests/studio-files.test.mjs'
       - 'scripts/smoke-studio-desktop.mjs'
+      - 'src/core/graph-*.mjs'
+      - 'src/core/render.mjs'
+      - 'src/studio/studio.mjs'
+      - 'src/studio/index.html'
+      - 'tests/graph-*.test.mjs'
   workflow_dispatch:
     inputs:
       include_standard:
