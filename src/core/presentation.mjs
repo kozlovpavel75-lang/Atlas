@@ -16,6 +16,11 @@ export function builtinStyles(){return [
   ['graphite','Графіт / метал','#353e49','#a6b4c3','#ffffff',2],
   ['technology','Технологічний','#142c42','#56c5dd','#e6f7ff',2],
   ['editorial','Редакційний','#f4eadb','#926c4d','#302219',1.5],
+  ['studio-paper','Studio · Папір','#ffffff','#a2b4c0','#172d3f',1.25],
+  ['studio-steel','Studio · Сталь','#e8eff3','#627e92','#172d3f',1.5],
+  ['studio-brass','Studio · Латунь','#f7eedc','#af8b4c','#3c3020',1.5],
+  ['studio-ink','Studio · Чорнило','#182c40','#536d83','#f7fafc',1.25],
+  ['studio-jade','Studio · Нефрит','#e4f0eb','#5c8a79','#234a40',1.5],
 ].map(([key,name,fill,stroke,ink,strokeWidth])=>({id:key,name,style:{fill,stroke,ink,opacity:1},appearance:{strokeWidth}}));}
 export function validateStyle(s){fields(s,['id','name','style','appearance']);id(s.id);text(s.name);fields(s.style,['fill','stroke','ink','opacity']);for(const k of ['fill','stroke','ink'])color(s.style[k]);number(s.style.opacity,0,1);validateAppearance(s.appearance);return s;}
 export function validateStyleLibrary(list){if(!Array.isArray(list)||list.length>200)fail('Invalid style library');const seen=new Set(builtinStyles().map(s=>s.id));for(const s of list){validateStyle(s);if(seen.has(s.id))fail('Duplicate style ID');seen.add(s.id);}return list;}

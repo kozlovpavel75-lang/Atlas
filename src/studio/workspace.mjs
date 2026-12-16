@@ -353,6 +353,7 @@ strong.brand{font-size:16px;letter-spacing:.19em}
 .atlas-inspector summary{font-size:12px;letter-spacing:.015em}
 .atlas-inspector input:not([type=checkbox]):not([type=range]),.atlas-inspector select,.atlas-inspector textarea{background:var(--surface);min-height:30px}
 .atlas-inspector button{min-height:30px}
+.atlas-context[hidden],.atlas-context-action[hidden]{display:none!important}
 .atlas-context{border:1px solid var(--border);border-radius:9px;padding:12px;margin-bottom:10px;background:var(--surface)}
 .atlas-context-top{display:flex;align-items:center;gap:9px}
 .atlas-context-icon{width:34px;height:34px;display:grid;place-items:center;color:var(--accent);background:var(--active);border:1px solid var(--line);border-radius:8px;flex:none}
