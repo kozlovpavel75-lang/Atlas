@@ -34,8 +34,9 @@ test('a route gets its caption on the visible segment when neither endpoint is o
   const [id]=add([{label:'Маршрут через екран',geometry:{type:'LineString',coordinates:[[20,49],[40,49]]}}]);
   const a=projectGeo([30,49]),viewport={x:a.x-15000,y:a.y-8000,w:30000,h:16000};
   const {svg}=renderGeo(h.project,h.project.sheets[0],{viewport,pixelsPerUnit:.024});
-  const match=svg.match(new RegExp(`data-geo-caption="feature" data-element="${id}" opacity="1" x="([^"]+)" y="([^"]+)"`));
+  const match=svg.match(new RegExp(`data-geo-caption="feature" data-element="${id}" opacity="1"><title>[^<]+</title><line x1="([^"]+)" y1="([^"]+)"`));
   assert.ok(match);
+  assert.match(svg,/довжина лінії/);
   assert.ok(Math.abs(Number(match[1])-a.x)<6000);
   assert.ok(Math.abs(Number(match[2])-a.y)<2000);
 });

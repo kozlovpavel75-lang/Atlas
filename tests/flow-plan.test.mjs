@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createProject} from '../src/core/project.mjs';
 import {ProjectHistory} from '../src/core/history.mjs';
-import {addLane,setProcess,checkFlow,importFlow,calibratePlan,addPlanMark,planMeasure,updatePlanMark} from '../src/core/flow-plan.mjs';
+import {addLane,setProcess,checkFlow,importFlow,calibratePlan,addPlanMark,planMeasure} from '../src/core/flow-plan.mjs';
 import {renderSheet} from '../src/core/render.mjs';
 const setup=m=>{const h=new ProjectHistory(createProject('P',m)),s=h.project.sheets[0];return {h,req:()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id}),s};};
 test('editable Mermaid import and unsupported syntax rollback',()=>{const {h,req}=setup('FLOW');const ids=importFlow(h,{...req(),text:'flowchart TD\nA[Start]\nB[End]\nA --> B'});assert.equal(ids.length,2);assert.equal(h.project.sheets[0].elements.length,3);assert.throws(()=>importFlow(h,{...req(),text:'flowchart TD\nclick A "https://example.org"'}),/Unsupported/);h.undo();assert.equal(h.project.sheets[0].elements.length,0);});
