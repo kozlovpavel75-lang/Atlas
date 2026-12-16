@@ -1220,6 +1220,8 @@ const refreshWorkspace=mountWorkspace({
   firstCard:key=>act(()=>placePreset(key,screenToWorld({x:Math.max(180,ui.clientWidth*.37),y:ui.clientHeight*.48},camera))),
   neighbour:()=>act(()=>openRelationDialog(chosen()[0])),
   editRelation,
+  shapeTypes:drawingNames,
+  editShapeStyle:(e,patch)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits('shape');const record={...current,shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width}};dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
   editEdgeStyle:(e,patch)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionOf(current),arrow:patch.arrow,mode:patch.mode}};dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
   navigate:e=>{pick(e.id);if(e.kind==='shape'){
     if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}
