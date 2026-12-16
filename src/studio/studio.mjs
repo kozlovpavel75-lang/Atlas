@@ -865,7 +865,7 @@ mountExport({history:()=>history,sheet,measure,openSheet:id=>{dirty=true;sheetId
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=[elementId];pending=null;draw();fit();}});
 const refreshWorkspace=mountWorkspace({
-  label:e=>resolvedLabel(history.project,e),openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
+  openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
   project:()=>history.project,sheet,selection:chosen,label:resolvedLabel,
   create:module=>replaceProject(()=>{$('module').value=module;newProject();fit();}),
   addSheet:module=>act(()=>{$('module').value=module;buttons.addSheet();}),locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=elementId?[elementId]:[];pending=null;draw();fit();status(elementId?'Знайдено: '+resolvedLabel(history.project,get(elementId))+' · приховані об’єкти можуть не відображатися':'Аркуш відкрито');}});

@@ -265,6 +265,43 @@ try {
   await checkMapLabels(1);
   check('map feature and city captions avoid other labels and canvas controls at two zoom levels');
 
+  if (process.env.ATLAS_TEST_DEMO) {
+    const demo = path.join(scratch, 'mayak.atlas');
+    await copyFile(path.resolve(process.env.ATLAS_TEST_DEMO), demo);
+    await app.evaluate((_electron, file) => { globalThis.atlasTestFiles.read = file; }, demo);
+    await fileMenu();
+    await window.locator('#nativeOpen').click();
+    await status(window, 'Проєкт відкрито');
+    equal(await window.locator('#tabs button').count(), 12);
+    const visit = name => window.locator('#tabs button').filter({hasText:name}).click();
+    await visit('Типи діаграм');
+    equal(await canvas.locator('[data-kind="visual"]').count(), 6);
+    await visit('План приміщення');
+    ok(await canvas.locator('[data-kind="planMark"]').count() >= 18);
+    await visit('PNG-підкладка');
+    equal(await canvas.locator('image').count(), 1);
+    await visit('Зв’язки');
+    const pictured = canvas.locator('[data-kind="shape"]').filter({hasText:'Марія Левченко'});
+    equal(await pictured.locator('image').count(), 1);
+    await window.keyboard.press('Control+f');
+    await window.locator('.atlas-search[open] input').fill('Марія Левченко');
+    await window.locator('.atlas-search-results button').filter({hasText:'Зв’язки'}).click();
+    await window.locator('#workspaceProperties').click();
+    await window.locator('.atlas-context-action').click();
+    const card = window.locator('.object-card-dialog[open]');
+    await card.waitFor();
+    await card.locator('[data-card=label]').fill('Марія QA');
+    await card.locator('[data-card=save]').click();
+    await card.waitFor({state:'hidden'});
+    equal(await window.locator('.atlas-context-title').textContent(), 'Марія QA');
+    await window.locator('#nativeSave').click();
+    await status(window, 'Проєкт збережено');
+    const {project}=await decodeProject(await readFile(demo));
+    ok(project.entities.some(e=>e.label==='Марія QA'));
+    equal(project.sheets.length, 12);
+    check('Mayak feature-demo opens, renders media, charts and plan, and saves a card edit');
+  }
+
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);
   deepEqual(requests, []);

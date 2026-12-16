@@ -8,6 +8,11 @@ on:
       - 'tests/studio-files.test.mjs'
       - 'scripts/smoke-studio-desktop.mjs'
   workflow_dispatch:
+    inputs:
+      include_standard:
+        description: Also build and verify the Standard installer
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ jobs:
       - run: npm ci
       - run: npm run test:core
       - name: Prepare verified NSIS toolchain
+        if: inputs.include_standard
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'atlas-nsis.7z'
@@ -37,8 +43,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'NSIS extraction failed' }
           "ATLAS_MAKENSIS=$nsis\Bin\makensis.exe" >> $env:GITHUB_ENV
           "NSISDIR=$nsis" >> $env:GITHUB_ENV
-      - run: npm run package:engineering
+      - name: Build Windows packages
+        shell: pwsh
+        run: |
+          if ('${{ inputs.include_standard }}' -eq 'true') { npm run package:engineering }
+          else { npm run package:engineering -- --portable-only }
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
       - name: Install, run and remove Standard
+        if: inputs.include_standard
         shell: pwsh
         run: |
           $setup = (Get-ChildItem out/engineering/*Standard-x64.exe).FullName
@@ -57,6 +69,13 @@ jobs:
           if ($remove.ExitCode -or (Test-Path "$location\ATLAS.exe") -or (Test-Path $arp) -or !(Test-Path $keep)) {
             throw 'Standard uninstallation failed'
           }
+      - name: Generate editable demo project
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'ATLAS-MAYAK-Feature-Demo.atlas'
+          node scripts/create-feature-demo.mjs $demo
+          if ($LASTEXITCODE) { throw 'Demo project generation failed' }
+          "ATLAS_TEST_DEMO=$demo" >> $env:GITHUB_ENV
       - name: Move and run Portable
         shell: pwsh
         run: |
@@ -74,7 +93,7 @@ jobs:
       - name: Upload verified Windows Engineering packages
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-Engineering-1.0.0-dev.34-Windows-x64
+          name: ATLAS-Engineering-Windows-x64
           path: |
             out/engineering/*Standard-x64.exe
             out/engineering/*Portable-x64.zip

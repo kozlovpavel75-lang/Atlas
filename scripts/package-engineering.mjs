@@ -11,6 +11,7 @@ import { stageEngineering, PACKAGE_DOCS } from './stage-engineering.mjs';
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'out', 'engineering');
+const portableOnly = process.argv.includes('--portable-only');
 const staging = await mkdtemp(path.join(tmpdir(), 'atlas-engineering-'));
 let delivery;
 async function checksum(file) {
@@ -68,16 +69,18 @@ try {
       await access(path.resolve(toolkit, 'LICENSES.txt'));
       await cp(path.resolve(toolkit), path.join(standard, 'tools'), { recursive: true, dereference: true });
     }
-    const manifest = path.join(staging, 'uninstall.nsh');
-    await writeFile(manifest, (await makeUninstallManifest(standard)).join('\n') + '\n');
     const setup = name + '-' + version + '-Standard-x64.exe';
     const portable = name + '-' + version + '-Portable-x64.zip';
-    const define = process.platform === 'win32' ? '/D' : '-D';
-    await run(process.env.ATLAS_MAKENSIS || 'makensis', [
-      define + 'PAYLOAD=' + standard, define + 'SETUP=' + path.join(delivery, setup),
-      define + 'UNINSTALL_MANIFEST=' + manifest, define + 'VERSION=' + version,
-      path.join(root, 'scripts', 'standard-engineering.nsi'),
-    ]).catch(err => { throw Error('NSIS failed: ' + (err.stdout || err.stderr || err.message)); });
+    if (!portableOnly) {
+      const manifest = path.join(staging, 'uninstall.nsh');
+      await writeFile(manifest, (await makeUninstallManifest(standard)).join('\n') + '\n');
+      const define = process.platform === 'win32' ? '/D' : '-D';
+      await run(process.env.ATLAS_MAKENSIS || 'makensis', [
+        define + 'PAYLOAD=' + standard, define + 'SETUP=' + path.join(delivery, setup),
+        define + 'UNINSTALL_MANIFEST=' + manifest, define + 'VERSION=' + version,
+        path.join(root, 'scripts', 'standard-engineering.nsi'),
+      ]).catch(err => { throw Error('NSIS failed: ' + (err.stdout || err.stderr || err.message)); });
+    }
     await writeFile(path.join(standard, 'portable.mode'), 'ATLAS Engineering portable profile\n', { flag: 'wx' });
     if (process.platform === 'win32') {
       await run('tar.exe', ['-a', '-cf', path.join(delivery, portable), '-C', standard, '.']);
@@ -85,7 +88,9 @@ try {
       await run('zip', ['-q', '-r', path.join(delivery, portable), '.'], { cwd: standard });
     }
     const sums = [];
-    for (const filename of [setup, portable]) sums.push(await checksum(path.join(delivery, filename)) + '  ' + filename);
+    for (const filename of portableOnly ? [portable] : [setup, portable]) {
+      sums.push(await checksum(path.join(delivery, filename)) + '  ' + filename);
+    }
     await writeFile(path.join(delivery, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
     await rm(standard, { recursive: true });
     await rename(delivery, output);
