@@ -181,6 +181,17 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     for(const e of shapesByLayer.get(l.id)??[]){
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
+      // LINK overview: avoid decoding photos and rendering unreadable card metadata.
+      // Export and selected cards retain their original presentation.
+      const overview=sheet.module==='LINK'&&editor&&Number.isFinite(pixelsPerUnit)&&!selectedIds.has(e.id)&&k!=='text'&&b.w*pixelsPerUnit<160;
+      if(overview){
+        const z=pixelsPerUnit,showLabel=b.w*z>=55&&b.h*z>=16;
+        const title=String(getLabel(e)).slice(0,500),available=Math.max(1,b.w-16);
+        const chars=Array.from(title);while(chars.length&&measure(chars.join('')+(chars.length<Array.from(title).length?'…':''))>available)chars.pop();
+        const short=chars.join('')+(chars.length<Array.from(title).length?'…':'');
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
+        continue;
+      }
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
       if(e.cardDisplay?.mode==='detailed'&&DETAILED_CARD_SHAPES.includes(k)&&b.w>=230&&b.h>=140){
         const clip=pid+'-detail';
