@@ -91,7 +91,8 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         const w=number('Ширина',e.geometry.w,1,100000,'any'),h=number('Висота',e.geometry.h,1,100000,'any');
         const fill=color('Заливка',e.style?.fill,'#dbe8f0'),stroke=color('Контур',e.style?.stroke,'#315b71'),ink=color('Текст',e.style?.ink,'#172d3f');
         const width=number('Товщина контуру',e.appearance?.strokeWidth??2,0,30,'any'),opacity=number('Прозорість',e.style?.opacity??1,0,1,'any');
-        panel.append(button('Застосувати оформлення',()=>{if(![w,h,width,opacity].every(x=>x.reportValidity()))return;api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:ink.value,width:Number(width.value),opacity:Number(opacity.value)});}));
+        const fontSize=number('Розмір тексту',e.appearance?.fontSize??14,8,96,'any');const fontWeight=el('select');for(const [v,t] of [[400,'Звичайний'],[600,'Напівжирний'],[700,'Жирний']]){const o=el('option',t);o.value=String(v);fontWeight.append(o);}fontWeight.value=String(e.appearance?.fontWeight??600);field('Накреслення',fontWeight);
+        panel.append(button('Застосувати оформлення',()=>{if(![w,h,width,opacity,fontSize].every(x=>x.reportValidity()))return;api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:ink.value,width:Number(width.value),opacity:Number(opacity.value),fontSize:Number(fontSize.value),fontWeight:Number(fontWeight.value)});}));
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
