@@ -375,6 +375,16 @@ def smoke(page):
     click('#geoFinish')
     expect(q('#measureBadge')).to_contain_text('Точок 2')
     check('GEO: OSM controls and route measurement')
+    # A GEO sheet at country scale must never leak its viewport to a new graph.
+    click('#fit')
+    for _ in range(4): click('#zoomOut')
+    click('#addSheet'); click('[data-pick-module="LINK"]')
+    click('#emptyAlternate')
+    expect(q('#canvasLabel')).to_be_focused()
+    q('#canvasLabel').fill('Лінія'); q('#canvasLabel').press('Enter')
+    expect(q('#canvas')).to_contain_text('Лінія')
+    expect(q('#zoom')).to_have_text('100%')
+    check('GEO → LINK: independent cameras at map scale')
     return done
 
 

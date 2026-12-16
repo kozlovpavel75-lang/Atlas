@@ -24,7 +24,7 @@ if(engineering&&app.isPackaged){
 }
 const recoveryRoot=()=>path.join(app.getPath('userData'),'recovery')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','geo-labels','geo-land','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','show-settings','demo-project','media','object-card'])
+const {isStudioAsset}=require('./studio-assets.cjs')
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',
@@ -248,8 +248,7 @@ app.whenReady().then(() => {
       if(nextStudio){
         const p=url.pathname
         if(printDocuments.has(p))return new Response(printDocuments.get(p),{headers:{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff'}})
-        const allowed=p==='/studio/index.html'||p==='/studio/studio.mjs'||p==='/studio/link-panel.mjs'||p==='/studio/geo-panel.mjs'||p==='/studio/geo-live.mjs'||p==='/studio/time-structure-panel.mjs'||p==='/studio/flow-plan-panel.mjs'||p==='/studio/info-free-panel.mjs'||p==='/studio/text-parser-panel.mjs'||p==='/studio/wizard-panel.mjs'||p==='/studio/components-panel.mjs'||p==='/studio/review-panel.mjs'||p==='/studio/export-panel.mjs'||p==='/studio/show-panel.mjs'||p==='/studio/canvas-menu.mjs'||p==='/studio/workspace.mjs'||p==='/studio/media-panel.mjs'||p==='/studio/object-card.mjs'||(p.startsWith('/core/')&&p.endsWith('.mjs')&&studioModules.has(p.slice(6,-4)))
-        if(!allowed)return new Response(null,{status:404})
+        if(!isStudioAsset(p))return new Response(null,{status:404})
         const file=path.resolve(__dirname,'../src',p.slice(1))
         return new Response(await fs.readFile(file),{headers:{'Content-Type':p.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff',...(p.endsWith('.html')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'; base-uri 'none'"}:{})}})
       }

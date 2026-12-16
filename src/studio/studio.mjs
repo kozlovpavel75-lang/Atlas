@@ -147,8 +147,14 @@ $('slideSetup').onclick=()=>{const d=$('slideDialog'),f=sheet().slideFrame??{w:1
 $('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
 $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
 function drawCanvas(project=history.project,cameraOnly=false){
-  const active=sheet(),zoom=camera.zoom;
-  const geo=active.module==='GEO';
+  const active=sheet(),geo=active.module==='GEO';
+  // Resizing or undocking at minimum zoom can exceed the drawing renderer's bounds.
+  const minimum=Math.max(ui.clientWidth,ui.clientHeight,1)/999999;
+  if(!geo&&camera.zoom<minimum){
+    const x=ui.clientWidth/2,y=ui.clientHeight/2,ratio=minimum/camera.zoom;
+    camera={x:x+(camera.x-x)*ratio,y:y+(camera.y-y)*ratio,zoom:minimum};
+  }
+  const zoom=camera.zoom;
   if(geo){const w=Math.max(1,ui.clientWidth),h=Math.max(1,ui.clientHeight),limit=1800000*zoom;camera.x=w>=2*limit?w/2:Math.max(w-limit,Math.min(limit,camera.x));camera.y=h>=2*limit?h/2:Math.max(h-limit,Math.min(limit,camera.y));}
   const width=Math.max(1,ui.clientWidth),height=Math.max(1,ui.clientHeight);
   const view={x:-camera.x/zoom,y:-camera.y/zoom,w:width/zoom,h:height/zoom};
@@ -218,6 +224,8 @@ function syncActiveSheet(){
   if(drawOwner===history&&drawSheetId===sheetId)return;
   if(drawOwner===history&&drawSheetId&&history.project.sheets.some(s=>s.id===drawSheetId))sheetCameras.set(drawSheetId,{...camera});
   else {sheetCameras.clear();if(drawOwner!==history)live.reset();}
+  // The first draw runs before fit(). Never use a map camera for an ordinary sheet.
+  camera={...(sheetCameras.get(sheetId)??{x:0,y:0,zoom:1})};
   drawOwner=history;drawSheetId=sheetId;gesture=null;pending=null;
   clearTimeout(zoomDetailTimer);cancelInline();canvasMenu.close();setTool('select');
 }
@@ -226,7 +234,6 @@ function activateTab(target){
   const saved=sheetCameras.get(target.id);
   sheetId=target.id;layerId=target.layers[0].id;selected=[];
   syncActiveSheet();
-  if(saved)camera={...saved};
   draw();
   if(!saved)fit();
   $('tabs').querySelector('.active')?.focus({preventScroll:true});
