@@ -96,13 +96,13 @@ function mapLabel(label,unit,{color,weight,feature,editor=false}) {
 
 export function renderGeo(project,sheet,{
   target='screen',selection=[],viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,
-  measure=text=>Array.from(text).length*9,geoLabelExclusions=[],
+  measure=text=>Array.from(text).length*9,geoLabelExclusions=[],exportVisible=false,
 }={}) {
   const warnings=[],features=visibleFeatures(sheet,warnings),editor=target==='screen';
-  const tiles=editor&&Array.isArray(onlineRaster)?onlineRaster.slice(0,48):[];
+  const tiles=(editor||exportVisible)&&Array.isArray(onlineRaster)?onlineRaster.slice(0,48):[];
   const online=editor&&!Array.isArray(onlineRaster)&&onlineRaster,image=online||sheet.basemap;
   const raster=online?onlineBox(online):image?.visible&&image.opacity>0?basemapBox(image):null;
-  const bounds=mapBounds(features,raster);
+  const bounds=exportVisible&&viewport?viewport:mapBounds(features,raster);
   if(boundsOnly)return {bounds,warnings};
   const v=viewport??bounds;
   if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid geographic viewport');
@@ -170,7 +170,7 @@ export function renderGeo(project,sheet,{
   if(overview)parts.push(overviewMap(v,unit,cities));
   else if(raster)parts.push(`<image x="${raster.x}" y="${raster.y}" width="${raster.w}" height="${raster.h}" preserveAspectRatio="none" href="${esc(target==='export'?pngForExport(image.data):image.data)}" opacity="${image.opacity}"/>`);
   else parts.push(coordinateGrid(v,unit));
-  if(tiles.length)parts.push('<g data-osm-tiles="true" pointer-events="none">'+tiles.map(t=>{const b=onlineBox(t);return `<image x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" href="${esc(t.data)}"/>`;}).join('')+'</g>');
+  if(tiles.length)parts.push('<g'+(editor?' data-osm-tiles="true"':'')+' pointer-events="none"'+(sheet.mapTone==='mono'?' filter="url(#atlas-map-tone)"':'')+'>'+tiles.map(t=>{const b=onlineBox(t);return `<image x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" href="${esc(t.data)}"/>`;}).join('')+'</g>');
   for(const feature of features)parts.push(featureShape(feature,unit,editor));
   parts.push(cityCaptions.join(''),captions.reverse().join(''));
   if(editor)parts.push('<g data-editor="true">'+features.map(f=>vertexHandles(f,unit,sheet)).join('')+'</g>');
@@ -181,7 +181,7 @@ export function renderGeo(project,sheet,{
   if(scaleVisible){const x=v.x+17*unit,y=scaleY+25*unit,sw=scaleW;parts.push(`<g pointer-events="none"><rect x="${x-8*unit}" y="${scaleY}" width="${Math.max(150*unit,sw+18*unit)}" height="${37*unit}" rx="${6*unit}" fill="#fffefa" fill-opacity=".93" stroke="#a7b6bc" stroke-width="${.8*unit}"/><path d="M ${x} ${y} H ${x+sw} M ${x} ${y-5*unit} V ${y+3*unit} M ${x+sw/2} ${y-4*unit} V ${y+3*unit} M ${x+sw} ${y-5*unit} V ${y+3*unit}" fill="none" stroke="#304657" stroke-width="${1.5*unit}"/><text x="${x}" y="${y-10*unit}" font-size="${11*unit}" fill="#304657">0</text><text x="${x+sw}" y="${y-10*unit}" text-anchor="end" font-size="${11*unit}" fill="#304657">${meters>=1000?meters/1000+' км':Number(meters.toPrecision(3))+' м'}</text></g>`);}
   const nx=v.x+v.w-24*unit,ny=v.y+25*unit;
   parts.push(`<path d="M ${nx} ${ny+28*unit} V ${ny} l ${-5*unit} ${9*unit} m ${5*unit} ${-9*unit} l ${5*unit} ${9*unit}" fill="none" stroke="#42596b" stroke-width="${2*unit}"/><text x="${nx-4*unit}" y="${ny-6*unit}" font-size="${12*unit}">N</text>`);
-  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}${sheet.mapTone==='mono'?'<filter id="atlas-map-tone" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0.12"/></filter>':''}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
 }
 
 function onlineBox(b){if(b.attribution!==OSM_ATTRIBUTION||typeof b.data!=='string'||b.data.length>700000||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(b.data)||![b.west,b.south,b.east,b.north].every(Number.isFinite)||b.west>=b.east||b.south>=b.north)throw Error('Invalid online raster');const a=projectGeo([b.west,b.north]),z=projectGeo([b.east,b.south]);return {x:a.x,y:a.y,w:z.x-a.x,h:z.y-a.y};}
