@@ -1,5 +1,5 @@
 import {buildGraph} from '../core/graph-intelligence.mjs';
-import {clusterLayout,radialLayout} from '../core/graph-layout.mjs';
+import {clusterLayout,radialLayout,forceLayout} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
@@ -899,6 +899,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     if(sheet().module==='LINK'){
       add('graph-cluster','Компонування за спільнотами',()=>applyGraphLayout('cluster'));
       add('graph-radial','Радіальне компонування',()=>applyGraphLayout('radial'));
+      add('graph-force','Силове компонування',()=>applyGraphLayout('force'));
     }
     if(sheet().module==='STRUCTURE'){
       add('layout','Упорядкувати ієрархію',()=>{
@@ -950,7 +951,7 @@ for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
 function applyGraphLayout(mode,root){
   const s=sheet(),graph=buildGraph(s);
   const pinned=new Set([...graph.nodes.values()].filter(e=>e.parentGroupId!==undefined||s.layers.find(l=>l.id===e.layerId)?.locked).map(e=>e.id));
-  const result=mode==='radial'?radialLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
+  const result=mode==='force'?forceLayout(graph,{pinned}):mode==='radial'?radialLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
   const ops=[];
   for(const [id,p] of result.positions){
     const e=graph.nodes.get(id);
