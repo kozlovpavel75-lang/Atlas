@@ -82,6 +82,18 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
       basic.querySelector('#rename').hidden=kind==='relation';
     }
     if(main){
+      if(e.kind==='connector'){
+        const panel=el('section');panel.className='detail-body';panel.append(el('strong','Оформлення стрілки'));
+        const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
+        const select=(name,values,current)=>{const input=el('select');for(const [value,label] of values){const o=el('option',label);o.value=value;input.append(o);}input.value=current;return field(name,input);};
+        const color=el('input');color.type='color';color.value=/^#[0-9a-f]{6}$/i.test(e.style?.stroke)?e.style.stroke:'#46677e';field('Колір',color);
+        const opacity=el('input');opacity.type='range';opacity.min='0.05';opacity.max='1';opacity.step='.05';opacity.value=String(e.style?.opacity??1);field('Прозорість',opacity);
+        const arrow=select('Напрямок',[['none','Без стрілки'],['start','На початку'],['end','У кінці'],['both','Двостороння']],e.connection?.arrow??(fact?.direction==='undirected'?'none':'end'));
+        const mode=select('Маршрут',[['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Прямокутний'],['manual','Вільний'],['curve','Крива']],e.connection?.mode??'auto');
+        const save=button('Застосувати оформлення',()=>api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value}));panel.append(save);
+        for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
+        props.append(panel);
+      }
       item('Дата',[fact?.date?.start,fact?.date?.end].filter(Boolean).join(' – '));
       item('Виміри',measurement(e,s));
       item('На схемі',e.cardDisplay?.summary);
