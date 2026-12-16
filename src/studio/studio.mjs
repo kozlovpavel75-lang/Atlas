@@ -2,7 +2,7 @@ import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
 import {putVisual} from '../core/info-free.mjs';
-import {addLane,checkFlow,addPlanMark,calibratePlan,planMeasure,planDrawPoints,planSnap,updatePlanMark,PLAN_NAMES,splitPlanRoom,mergePlanRooms,dimensionPlanRoom} from '../core/flow-plan.mjs';
+import {addLane,checkFlow,addPlanMark,calibratePlan,planMeasure,planDrawPoints,planSnap,updatePlanMark,PLAN_NAMES,splitPlanRoom,mergePlanRooms,dimensionPlanRoom,openingOnWall} from '../core/flow-plan.mjs';
 import {liveMap} from './geo-live.mjs';
 import {anchorAngle,anchorPoint,nearestSegment} from '../core/routing.mjs';
 import {mountObjectCard} from './object-card.mjs';
@@ -304,12 +304,43 @@ function syncCanvasOverlays(project){
     row.hidden=b.x<0||a.x>width||top<0||top+36>height||!document.querySelector('.panel.right').hidden;
     overlayPosition(row,Math.max(4,Math.min(a.x,width-row.offsetWidth-5)),top);
   }
+  const multi=$('selectionActions'),items=chosen();multi.hidden=items.length<2||tool!=='select'||!!inlineId||!!gesture;
+  if(!multi.hidden){$('selectionCount').textContent=items.length+' об’єкти';$('selectionGroup').disabled=items.some(e=>!editable(e)||!['shape','group'].includes(e.kind));$('selectionArrange').disabled=items.some(e=>e.kind!=='shape'||!editable(e)||e.parentGroupId);$('selectionDelete').disabled=items.some(e=>!editable(e));}
   if(inlineId&&e?.id===inlineId){
     const center=e.kind==='geo'?toScreen(projectGeo(e.geometry.type==='Point'?e.geometry.coordinates:e.geometry.type==='Polygon'?e.geometry.coordinates[0][0]:e.geometry.coordinates[0])):g?toScreen({x:g.x+g.w/2,y:g.y+g.h/2}):{x:ui.clientWidth/2,y:70};
     overlayPosition(editor,Math.max(8,Math.min(center.x-editor.offsetWidth/2,ui.clientWidth-editor.offsetWidth-8)),
       Math.max(50,Math.min(center.y-editor.offsetHeight/2,ui.clientHeight-editor.offsetHeight-8)));
   }
 }
+const groupTones=[
+ ['Нефрит','#d9ece3','#598375'],['Сталь','#dae7f1','#5d819b'],['Латунь','#f5e6bd','#ac8843'],
+ ['Лаванда','#e5ddf0','#8d77a4'],['Корал','#f1dcd7','#b27a6c'],['Графіт','#dce1e4','#75838b']
+];
+function styleGroup(){
+ const items=chosen(),existing=items.length===1&&items[0].kind==='group'?items[0]:null;
+ if(!existing&&(items.length<2||items.some(e=>!['shape','group'].includes(e.kind)||e.layerId!==items[0].layerId||e.parentGroupId!==items[0].parentGroupId)))throw Error('Виберіть принаймні дві картки одного шару з Shift');
+ if(items.some(e=>!editable(e)))throw Error('Шар заблоковано');
+ const owner=history,revision=history.project.revision,requestSheet=sheetId;
+ const d=$('groupDialog'),name=$('groupName');name.value=existing?.label??'';
+ $('groupHeading').textContent=existing?'Оформлення групи':'Об’єднати '+items.length+' об’єкти';$('groupError').textContent='';
+ let chosenTone=groupTones.find(t=>t[1]===existing?.container?.fill)??groupTones[0];
+ const buttons=groupTones.map(t=>{const b=document.createElement('button');b.type='button';b.textContent=t[0];b.style.setProperty('--group-fill',t[1]);b.style.setProperty('--group-stroke',t[2]);b.setAttribute('aria-pressed',String(t===chosenTone));b.onclick=()=>{chosenTone=t;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(groupTones[i]===t)));};return b;});
+ $('groupPalette').replaceChildren(...buttons);
+ $('groupForm').onsubmit=event=>{event.preventDefault();try{
+  if(history!==owner||history.project.revision!==revision||sheetId!==requestSheet)throw Error('Аркуш змінився. Відкрийте групу ще раз.');
+  const label=name.value.trim();if(!label)throw Error('Вкажіть назву групи');
+  const container={fill:chosenTone[1],stroke:chosenTone[2],opacity:.48,padding:26,headerHeight:40,radius:16};
+  let id=existing?.id;
+  if(existing){history.commit('Оформлення групи',[{action:'replace',collection:'elements',sheetId,id,record:{...existing,label,container}}]);dirty=true;}
+  else id=group('group',{ids:items.map(e=>e.id),label,container},false).createdId;
+  d.close();pick(id);status('Групу створено. Потягніть заголовок для переміщення.');
+ }catch(e){$('groupError').textContent=e.message;}};
+ d.showModal();name.focus();name.select();
+}
+$('groupCancel').onclick=()=>$('groupDialog').close();
+$('selectionGroup').onclick=()=>act(styleGroup);
+$('selectionArrange').onclick=()=>act(()=>{dirty=arrangePresentationGrid(history,{revision:history.project.revision,sheetId,ids:chosen().map(e=>e.id),columns:Math.ceil(Math.sqrt(chosen().length))})||dirty;draw();});
+$('selectionDelete').onclick=()=>act(buttons.delete);
 function cancelInline(){
   inlineId=null;editor.hidden=true;
 }
@@ -537,8 +568,16 @@ function applyGeoStyle(){
 }
 const planTool=()=>tool.startsWith('plan-')?tool.slice(5):null;
 const planMulti=m=>['room','route'].includes(m);
-function choosePlanTool(mode){setTool(mode==='select'?'select':'plan-'+mode);status(mode==='select'?'Виберіть або перемістіть об’єкт':mode==='text'||mode==='marker'?'Клацніть потрібне місце':planMulti(mode)?'Клацайте вершини · Enter або Готово':mode==='scale'?'Клацніть кінці відомого відрізка':'Клацніть початок і кінець · Shift для прямого кута');}
+function choosePlanTool(mode){setTool(mode==='select'?'select':'plan-'+mode);status(mode==='select'?'Виберіть або перемістіть об’єкт':mode==='text'||mode==='marker'?'Клацніть потрібне місце':planMulti(mode)?'Клацайте вершини · Enter або Готово':mode==='scale'?'Клацніть кінці відомого відрізка':['door','window'].includes(mode)?'Клацніть стіну для встановлення · Alt — довільний розмір':'Клацніть початок і кінець · Shift для прямого кута');}
 function planPoint(event,exclude){const p=point(event),mode=planTool(),a=planDraft[0];let q=[p.x,p.y];if(event.shiftKey&&a&&['wall','dimension','door','window'].includes(mode)){if(Math.abs(q[0]-a[0])>Math.abs(q[1]-a[1]))q[1]=a[1];else q[0]=a[0];}if($('planSnap').checked&&!event.altKey)q=planSnap(q,sheet().elements.filter(e=>e.id!==exclude&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),9/camera.zoom);return q;}
+function planOpening(mode,p){return openingOnWall(sheet().elements.filter(e=>sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),p,{width:sheet().planScale?(mode==='door'?.9:1.2)/sheet().planScale:mode==='door'?45:60,tolerance:16/camera.zoom});}
+function previewOpening(event){
+ const svg=ui.firstElementChild;if(!svg)return;svg.querySelector('[data-opening-preview]')?.remove();
+ if(!['door','window'].includes(planTool())||planDraft.length)return;
+ const p=point(event),opening=event.altKey||!$('planSnap').checked?null:planOpening(planTool(),[p.x,p.y]);if(!opening)return;
+ const n=document.createElementNS(svgNS,'path');n.setAttribute('data-opening-preview','true');n.setAttribute('d','M'+opening.points[0].join(' ')+'L'+opening.points[1].join(' '));n.setAttribute('stroke','#bb8b38');n.setAttribute('stroke-width',Math.max(opening.thickness+6,9/camera.zoom));n.setAttribute('stroke-linecap','round');n.setAttribute('opacity','.7');n.setAttribute('pointer-events','none');svg.append(n);
+ $('guideText').textContent='Клацніть підсвічене місце, щоб встановити '+(planTool()==='door'?'двері':'вікно')+' · Alt — довільний розмір';
+}
 function drawPlanDraft(){const svg=ui.firstElementChild;if(!svg)return;svg.querySelector('[data-plan-draft]')?.remove();const mode=planTool();if(!mode)return;$('planFinish').hidden=!planMulti(mode);$('planFinish').disabled=planDraft.length<(mode==='room'?3:2);if(!planDraft.length)return;
  const g=document.createElementNS(svgNS,'g');g.setAttribute('data-plan-draft','');g.setAttribute('pointer-events','none');const p=[...planDraft,...(planCursor?[planCursor]:[])];let points=p,closed=false;
  if(mode==='room-rect'&&p.length===2){const [a,b]=p;points=[a,[b[0],a[1]],b,[a[0],b[1]]];closed=true;}else if(['furniture','stairs','column'].includes(mode)&&p.length===2){const [a,b]=p;points=[a,[b[0],a[1]],b,[a[0],b[1]]];closed=true;}else closed=mode==='room'&&p.length>=3;
@@ -556,13 +595,13 @@ function finishPlanDrawing(points=planDraft){const mode=planTool();if(!mode||!po
  const id=addPlanMark(history,{revision:history.project.revision,sheetId,layerId,...d,label,...(d.mark==='room'?{zone:$('planZone').value}:d.mark==='furniture'?{symbol:$('planSymbol').value}:d.mark==='route'?{routeColor:$('planRouteColor').value}:{}),...(['wall','door','window'].includes(d.mark)?{thickness:Number($('planThickness').value)}:{})});
  dirty=true;setTool('select');pick(id);if(['room','callout','marker'].includes(d.mark))startInline(get(id));
 }
-function planPress(event,start,element){const mode=planTool();if(!mode)return false;if(!editable())throw Error('Шар заблоковано');if(mode==='text'){placeShape('text',start);return true;}const p=planPoint(event);if(mode==='marker'){finishPlanDrawing([p]);return true;}
+function planPress(event,start,element){const mode=planTool();if(!mode)return false;if(!editable())throw Error('Шар заблоковано');if(mode==='text'){placeShape('text',start);return true;}const p=planPoint(event);if(!planDraft.length&&['door','window'].includes(mode)&&$('planSnap').checked&&!event.altKey){const opening=planOpening(mode,[start.x,start.y]);if(opening){const id=addPlanMark(history,{revision:history.project.revision,sheetId,layerId,mark:mode,label:'',...opening});dirty=true;setTool('select');pick(id);status(mode==='door'?'Двері встановлено. ПКМ — змінити напрямок.':'Вікно встановлено.');return true;}}if(mode==='marker'){finishPlanDrawing([p]);return true;}
  if(planMulti(mode)){const last=planLastClick;planLastClick={p,t:event.timeStamp};if(last&&event.timeStamp-last.t<450&&Math.hypot(p[0]-last.p[0],p[1]-last.p[1])*camera.zoom<6){finishPlanDrawing();return true;}if(planDraft.length>=500)throw Error('Ліміт вершин');planDraft.push(p);planCursor=p;drawPlanDraft();}
  else if(planDraft.length)finishPlanDrawing([planDraft[0],p]);else{planDraft=[p];planCursor=p;capture(event,{mode:'plan-draw',revision:history.project.revision});drawPlanDraft();}return true;
 }
-function freePress(event,start){const mode=tool.slice(5),p=[start.x,start.y],last=planLastClick;planLastClick={p,t:event.timeStamp};if(last&&event.timeStamp-last.t<450&&Math.hypot(p[0]-last.p[0],p[1]-last.p[1])*camera.zoom<6){finishFree();return;}if(planDraft.length>=500)throw Error('Ліміт точок');planDraft.push(p);planCursor=p;drawFree();}
+function freePress(event,start){const mode=tool.slice(5),p=[start.x,start.y];if(mode==='pencil'){planDraft=[p];planCursor=p;capture(event,{mode:'free-pencil',revision:history.project.revision});drawFree();return;}const last=planLastClick;planLastClick={p,t:event.timeStamp};if(last&&event.timeStamp-last.t<450&&Math.hypot(p[0]-last.p[0],p[1]-last.p[1])*camera.zoom<6){finishFree();return;}if(planDraft.length>=500)throw Error('Ліміт точок');planDraft.push(p);planCursor=p;drawFree();}
 function drawFree(){const svg=ui.firstElementChild;if(!svg)return;svg.querySelector('[data-free-draft]')?.remove();if(!tool.startsWith('free-'))return;const mode=tool.slice(5);$('freeFinish').disabled=planDraft.length<(mode==='polygon'?3:2);if(!planDraft.length)return;const n=document.createElementNS(svgNS,mode==='polygon'?'polygon':'polyline');for(const [key,value] of Object.entries({'data-free-draft':'true',points:[...planDraft,...(planCursor?[planCursor]:[])].map(p=>p.join(',')).join(' '),fill:mode==='polygon'?'#cee7e7':'none','fill-opacity':.4,stroke:'#28758a','stroke-width':2/camera.zoom,'stroke-dasharray':(5/camera.zoom)+' '+(3/camera.zoom),'pointer-events':'none'}))n.setAttribute(key,value);svg.append(n);}
-function finishFree(){const mode=tool.slice(5);if(!['polyline','polygon'].includes(mode)||planDraft.length<(mode==='polygon'?3:2))throw Error('Додайте більше точок');const x=Math.min(...planDraft.map(p=>p[0]))-4,y=Math.min(...planDraft.map(p=>p[1]))-4,w=Math.max(80,Math.max(...planDraft.map(p=>p[0]))-x+4),h=Math.max(60,Math.max(...planDraft.map(p=>p[1]))-y+4),id=putVisual(history,{revision:history.project.revision,sheetId,layerId,label:'',geometry:{x,y,w,h},visual:{type:mode,points:planDraft.map(p=>[(p[0]-x)/w,(p[1]-y)/h]),color:'#28758a',fill:'#cee7e7',unit:''}});dirty=true;setTool('select');pick(id);}
+function finishFree(){const mode=tool==='free-pencil'?'polyline':tool.slice(5);if(!['polyline','polygon'].includes(mode)||planDraft.length<(mode==='polygon'?3:2))throw Error('Додайте більше точок');const x=Math.min(...planDraft.map(p=>p[0]))-4,y=Math.min(...planDraft.map(p=>p[1]))-4,w=Math.max(80,Math.max(...planDraft.map(p=>p[0]))-x+4),h=Math.max(60,Math.max(...planDraft.map(p=>p[1]))-y+4),id=putVisual(history,{revision:history.project.revision,sheetId,layerId,label:'',geometry:{x,y,w,h},visual:{type:mode,points:planDraft.map(p=>[(p[0]-x)/w,(p[1]-y)/h]),color:'#28758a',fill:'#cee7e7',unit:''}});dirty=true;setTool('select');pick(id);}
 function layerGeometry(e){
   const layer=sheet().layers.find(l=>l.id===e.layerId);
   return layer?.visible&&layer.opacity>0;
@@ -646,6 +685,7 @@ ui.addEventListener('pointermove',event=>{
       try{const [lon,lat]=inverseGeo(point(event));$('cursorGeo').textContent=lat.toFixed(5)+'°, '+lon.toFixed(5)+'° · WGS 84';}
       catch{$('cursorGeo').textContent='';}
     }
+    if(sheet().module==='PLAN')previewOpening(event);
     if(tool==='connect'&&pending)showConnectorPreview(event);
     if(sheet().module==='GEO'&&geoDraft.length){geoCursor=point(event);drawGeoDraft();}
     if(sheet().module==='PLAN'&&planDraft.length){planCursor=planPoint(event);drawPlanDraft();}
@@ -655,6 +695,7 @@ ui.addEventListener('pointermove',event=>{
   if(gesture.pointerId!==event.pointerId)return;
   act(()=>{
     const g=gesture;
+    if(g.mode==='free-pencil'){const p=point(event),last=planDraft.at(-1);if(Math.hypot(p.x-last[0],p.y-last[1])*camera.zoom>=2){if(planDraft.length>=498)planDraft=planDraft.filter((_,i)=>i%2===0);planDraft.push([p.x,p.y]);planCursor=[p.x,p.y];drawFree();}return;}
     if(g.mode==='plan-draw'){planCursor=planPoint(event);drawPlanDraft();return;}
     if(g.mode==='link-drag'){
       if(!g.moved&&Math.hypot(event.clientX-g.clientX,event.clientY-g.clientY)>5){
@@ -726,6 +767,7 @@ function handleCanvasClick(event,finished){
     const e=get(id);
     if(e?.fact?.kind==='relation'&&sheet().module==='LINK'&&editable(e)){pick(id);editRelation(e);return true;}
     if(e?.kind==='time'&&editable(e)){pick(id);refreshTS.open(e);return true;}
+    if(e?.kind==='group'&&editable(e)){pick(id);styleGroup();return true;}
     if(e?.kind==='visual'&&editable(e)){pick(id);refreshWorkspace.openPanel('if-label');$('if-read').click();return true;}
     if(renameable(e)&&editable(e)){pick(id);if(e.kind==='shape'&&e.shape!=='text')openObjectCard(e);else startInline(e);}
   }else if(sheet().module==='LINK')placePreset('person',point(event));else if(sheet().module!=='PLAN')placeShape('rect',point(event),{center:true});
@@ -759,6 +801,7 @@ ui.addEventListener('pointerup',event=>{
       if(!drawingSheet()||!handleCanvasClick(event,g))pick(null);
       return;
     }
+    if(g.mode==='free-pencil'){if(planDraft.length>=2&&g.revision===history.project.revision)finishFree();else{setTool('select');draw();}return;}
     if(g.mode==='geo-freehand'){if(geoDraft.length>=2)finishGeoDrawing();else{setTool('select');draw();}return;}
     if(g.mode==='geo-caption'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geoDraw:g.preview})||dirty;}finally{draw();}return;}
     if(g.mode==='geo-move'||g.mode==='geo-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;}finally{draw();}return;}
@@ -777,7 +820,7 @@ ui.addEventListener('pointerup',event=>{
     draw();
   });
 });
-for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{ui.classList.remove('grabbing');if(gesture){const mode=gesture.mode;gesture=null;if(['geo-freehand','link-drag','plan-draw'].includes(mode))setTool('select');draw();}});
+for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{ui.classList.remove('grabbing');if(gesture){const mode=gesture.mode;gesture=null;if(['geo-freehand','free-pencil','link-drag','plan-draw'].includes(mode))setTool('select');draw();}});
 
 function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
   const actions=[];
@@ -828,6 +871,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     },locked);
     if(multi)add('group','Групувати',buttons.group,!chosen().every(editable));
     if(only?.kind==='group'){
+      add('group-style','Назва та колір групи…',styleGroup,locked);
       add('collapse',only.collapsed?'Розгорнути групу':'Згорнути групу',buttons.collapse,locked);
       add('ungroup','Розгрупувати',buttons.ungroup,locked);
     }
@@ -898,7 +942,7 @@ for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
 }
 function rename(){const e=chosen()[0],label=$('label').value.trim();if(chosen().length===1&&e?.kind==='time'&&label){const fact=history.project.events.find(f=>f.id===e.fact.id);dirty=updateEvent(history,{revision:history.project.revision,sheetId,id:e.id,label,date:fact.date,description:fact.description,category:fact.category,color:fact.color})||dirty;draw();return;}if(chosen().length===1&&e?.kind==='geo'&&label){dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:e.id,label})||dirty;draw();return;}if(chosen().length!==1||!e||!label)return;if(!sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0))throw Error('Шар заблоковано');if(e.fact?.kind==='entity'){cmd(executeCommand,'renameEntity',{entityId:e.fact.id,label});return;}history.commit('rename',[{action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,label}}]);dirty=true;draw();}
 function fitText(){const ops=chosen().filter(e=>e.kind==='shape'&&sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0)).map(e=>{const f=fitTextBox(resolvedLabel(history.project,e),e.geometry,e.shape??'rect',measure,{maxWidth:Math.max(600,e.geometry.w)});return {action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,geometry:{...e.geometry,w:f.w,h:f.h}}};});const changed=history.commit('fit text',ops);dirty||=changed;draw();}
-const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(selected.length)edit('deleteViews',{ids:selected});selected=[];draw();},group:()=>{const r=group('group',{ids:selected,label:$('label').value.trim()||'Група'},false);pres('container',{groupId:r.createdId,container:{fill:'#b8cfdf',stroke:'#4f7895',opacity:.25,padding:18,headerHeight:25,radius:10}},false);pick(r.createdId);},ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:shapeIds(),mode:$('alignMode').value}),order:()=>arrange('order',{ids:shapeIds(),direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
+const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(selected.length)edit('deleteViews',{ids:selected});selected=[];draw();},group:styleGroup,ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:shapeIds(),mode:$('alignMode').value}),order:()=>arrange('order',{ids:shapeIds(),direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
 async function nativeAction(fn){
   if(nativeBusy)return;finishInline();if(gesture){gesture=null;draw();}nativeBusy=true;document.body.inert=true;
   try{await checkpoint;await fn();}catch(e){status(e.message);}finally{nativeBusy=false;document.body.inert=false;}
@@ -954,7 +998,7 @@ if(native){
   $('export').onclick=()=>void nativeAction(async()=>{if(currentOsm()&&!confirm('Онлайн-підкладка OSM не включається до експорту. Продовжити?'))return;const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
 }
 function setTool(next){
-  tool=next;factConnection=false;for(const b of document.querySelectorAll('[data-preset]'))b.setAttribute('aria-pressed',String(next==='preset:'+b.dataset.preset));for(const b of document.querySelectorAll('[data-free-tool]'))b.setAttribute('aria-pressed',String(next==='free-'+b.dataset.freeTool));$('freeFinish').hidden=!next.startsWith('free-');$('freeFinish').disabled=true;ui.querySelector('[data-free-draft]')?.remove();planDraft=[];planCursor=null;planLastClick=null;ui.querySelector('[data-plan-draft]')?.remove();$('planFinish').hidden=!['plan-room','plan-route'].includes(next);$('planFinish').disabled=true;for(const b of document.querySelectorAll('[data-plan-tool]'))b.setAttribute('aria-pressed',String(b.dataset.planTool==='select'?next==='select':next==='plan-'+b.dataset.planTool));pending=null;pendingAnchor=undefined;pendingWaypoints=[];lastCanvasClick=null;geoDraft=[];geoCursor=null;geoLastClick=null;ui.querySelector('[data-geo-draft]')?.remove();$('geoFinish').hidden=!['geo-line','geo-arrow','geo-polygon'].includes(next);$('geoFinish').disabled=true;
+  tool=next;factConnection=false;for(const b of document.querySelectorAll('[data-preset]'))b.setAttribute('aria-pressed',String(next==='preset:'+b.dataset.preset));for(const b of document.querySelectorAll('[data-free-tool]'))b.setAttribute('aria-pressed',String(next==='free-'+b.dataset.freeTool));$('freeFinish').hidden=!next.startsWith('free-')||next==='free-pencil';$('freeFinish').disabled=true;ui.querySelector('[data-free-draft]')?.remove();planDraft=[];planCursor=null;planLastClick=null;ui.querySelector('[data-plan-draft]')?.remove();ui.querySelector('[data-opening-preview]')?.remove();$('planFinish').hidden=!['plan-room','plan-route'].includes(next);$('planFinish').disabled=true;for(const b of document.querySelectorAll('[data-plan-tool]'))b.setAttribute('aria-pressed',String(b.dataset.planTool==='select'?next==='select':next==='plan-'+b.dataset.planTool));pending=null;pendingAnchor=undefined;pendingWaypoints=[];lastCanvasClick=null;geoDraft=[];geoCursor=null;geoLastClick=null;ui.querySelector('[data-geo-draft]')?.remove();$('geoFinish').hidden=!['geo-line','geo-arrow','geo-polygon'].includes(next);$('geoFinish').disabled=true;
   for(const b of document.querySelectorAll('[data-geo-tool]'))b.setAttribute('aria-pressed',String(b.dataset.geoTool==='select'?next==='select':next==='geo-'+b.dataset.geoTool));
   ui.querySelector('[data-connector-preview]')?.remove();
   for(const t of document.querySelectorAll('[data-tool]')){
@@ -975,7 +1019,7 @@ function setTool(next){
   $('guideBar').hidden=next==='select'||next==='pan';
   $('guideText').textContent=next==='connect'?'Оберіть першу картку':next==='plan-room-rect'?'Протягніть від кута до кута або клацніть двічі':
     ['geo-line','geo-arrow','geo-polygon','plan-room','plan-route','free-polyline','free-polygon'].includes(next)?'Клацайте вершини. Завершіть подвійним кліком або Enter':
-    next==='geo-freehand'?'Утримуйте кнопку миші й малюйте':next==='geo-circle'?'Клацніть центр і край кола':next==='geo-rectangle'?'Укажіть протилежні кути':
+    ['plan-door','plan-window'].includes(next)?'Клацніть стіну для встановлення · Alt — довільний розмір':['free-pencil','geo-freehand'].includes(next)?'Утримуйте кнопку миші й малюйте':next==='geo-circle'?'Клацніть центр і край кола':next==='geo-rectangle'?'Укажіть протилежні кути':
     next.startsWith('plan-')&&!['plan-marker','plan-text'].includes(next)?'Протягніть від початку до кінця або вкажіть дві точки':'Клацніть на полотні, щоб розмістити';
 
 }
@@ -991,7 +1035,7 @@ function chooseDrawingTool(next){
 }
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>chooseDrawingTool(b.dataset.tool);
 for(const b of document.querySelectorAll('[data-preset]'))b.onclick=()=>{$('flowRoleMenu').open=false;$('linkEntityMenu').open=false;beginPreset(b.dataset.preset);};
-for(const b of document.querySelectorAll('[data-free-tool]'))b.onclick=()=>{setTool('free-'+b.dataset.freeTool);status('Клацайте вершини · Enter або Готово');};
+for(const b of document.querySelectorAll('[data-free-tool]'))b.onclick=()=>{setTool('free-'+b.dataset.freeTool);status(b.dataset.freeTool==='pencil'?'Утримуйте кнопку миші й малюйте':'Клацайте вершини · Enter або Готово');};
 $('freeFinish').onclick=()=>act(finishFree);
 $('flowLane').onclick=()=>{setTool('flow-lane');status('Клацніть місце для доріжки');};
 $('flowCheck').onclick=()=>{refreshWorkspace.openPanel('fp-check');$('fp-check').click();};
@@ -1053,6 +1097,7 @@ window.addEventListener('keydown',event=>{
   if((event.ctrlKey||event.metaKey)&&key==='z'){
     event.preventDefault();act(event.shiftKey?buttons.redo:buttons.undo);return;
   }
+  if((event.ctrlKey||event.metaKey)&&key==='g'){event.preventDefault();act(event.shiftKey?buttons.ungroup:styleGroup);return;}
   if(event.key==='Escape'){
     gesture=null;ui.classList.remove('grabbing');selected=[];setTool('select');draw();return;
   }
@@ -1069,7 +1114,7 @@ window.addEventListener('keydown',event=>{
   if(shortcut){event.preventDefault();if(shortcut==='connect'&&sheet().module==='LINK')$('linkFact').click();else chooseDrawingTool(shortcut);}
 });
 window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();});
-window.addEventListener('blur',()=>{stopSpacePan();if(gesture){const mode=gesture.mode;gesture=null;if(['geo-freehand','link-drag','plan-draw'].includes(mode))setTool('select');draw();}});
+window.addEventListener('blur',()=>{stopSpacePan();if(gesture){const mode=gesture.mode;gesture=null;if(['geo-freehand','free-pencil','link-drag','plan-draw'].includes(mode))setTool('select');draw();}});
 const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,setOnline,onlineState,clearOnline:()=>{live.reset();setOnline(false);},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
@@ -1084,7 +1129,7 @@ mountExport({history:()=>history,sheet,measure,openSheet:id=>{dirty=true;sheetId
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=[elementId];pending=null;draw();fit();}});
 const refreshWorkspace=mountWorkspace({
-  openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='geo')geoEditStyle(e);else if(e.kind==='planMark'){$('planMore').open=true;if(e.mark==='room')$('planZone').value=e.zone??'neutral';if(e.mark==='furniture')$('planSymbol').value=e.symbol??'generic';if(e.mark==='route')$('planRouteColor').value=e.routeColor??'#b24e45';}else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
+  openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='group')styleGroup();else if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='geo')geoEditStyle(e);else if(e.kind==='planMark'){$('planMore').open=true;if(e.mark==='room')$('planZone').value=e.zone??'neutral';if(e.mark==='furniture')$('planSymbol').value=e.symbol??'generic';if(e.mark==='route')$('planRouteColor').value=e.routeColor??'#b24e45';}else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
   firstCard:key=>act(()=>placePreset(key,screenToWorld({x:Math.max(180,ui.clientWidth*.37),y:ui.clientHeight*.48},camera))),
   neighbour:()=>act(()=>openRelationDialog(chosen()[0])),
   editRelation,
@@ -1101,7 +1146,8 @@ const refreshWorkspace=mountWorkspace({
   project:()=>history.project,sheet,selection:chosen,label:resolvedLabel,
   create:module=>replaceProject(()=>{$('module').value=module;newProject();fit();}),
   addSheet:module=>act(()=>{$('module').value=module;buttons.addSheet();}),locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=elementId?[elementId]:[];pending=null;draw();fit();status(elementId?'Знайдено: '+resolvedLabel(history.project,get(elementId))+' · приховані об’єкти можуть не відображатися':'Аркуш відкрито');}});
-const canvasObserver=new ResizeObserver(()=>{if(history)drawCanvas();});
+let lastCanvasSize=null;
+const canvasObserver=new ResizeObserver(()=>{if(!history)return;const next={w:ui.clientWidth,h:ui.clientHeight};if(lastCanvasSize&&next.w&&next.h){camera.x+=(next.w-lastCanvasSize.w)/2;camera.y+=(next.h-lastCanvasSize.h)/2;}lastCanvasSize=next;drawCanvas();});
 canvasObserver.observe(ui);
 canvasObserver.observe(document.querySelector('.panel.right'));
 if(native){

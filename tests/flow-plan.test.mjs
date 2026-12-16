@@ -23,3 +23,13 @@ test('plan symbols and zones remain native editable elements',()=>{const {h,req,
 
 import {splitPlanRoom,mergePlanRooms,dimensionPlanRoom} from '../src/core/flow-plan.mjs';
 test('rectangular rooms split and merge transactionally',()=>{const {h,req,s}=setup('PLAN');const id=addPlanMark(h,{...req(),mark:'room',points:[[0,0],[100,0],[100,100],[0,100]],label:'Room'});const ids=splitPlanRoom(h,{...req(),id,axis:'x'});assert.equal(ids.length,2);mergePlanRooms(h,{...req(),ids});assert.equal(h.project.sheets[0].elements.length,1);assert.equal(h.project.sheets[0].elements[0].points[2][0],100);});
+import {openingOnWall} from '../src/core/flow-plan.mjs';
+test('standard opening snaps along oblique wall and avoids existing openings',()=>{
+ const wall={kind:'planMark',mark:'wall',points:[[0,0],[200,200]],thickness:12};
+ const a=openingOnWall([wall],[100,104],{width:40,tolerance:8});assert.ok(a);assert.equal(a.thickness,12);
+ assert.ok(Math.abs(Math.hypot(a.points[1][0]-a.points[0][0],a.points[1][1]-a.points[0][1])-40)<1e-9);
+ for(const p of a.points)assert.equal(p[0],p[1]);
+ assert.equal(openingOnWall([wall,{kind:'planMark',mark:'door',points:a.points}],[100,104],{width:40,tolerance:8}),null);
+ assert.equal(openingOnWall([wall],[100,150],{width:40,tolerance:8}),null);
+ assert.equal(openingOnWall([wall],[100,100],{width:400}),null);
+});

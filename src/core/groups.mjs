@@ -27,7 +27,7 @@ export function groupBounds(sheet,id,padding=16){
   return b?{x:b.x-padding,y:b.y-padding,w:b.w+2*padding,h:b.h+2*padding}:null;
 }
 export function executeGroupCommand(session,cmd){
-  const fields={group:['ids','label'],ungroup:['groupId'],moveGroup:['groupId','dx','dy'],collapseGroup:['groupId','collapsed']};
+  const fields={group:['ids','label','container'],ungroup:['groupId'],moveGroup:['groupId','dx','dy'],collapseGroup:['groupId','collapsed']};
   if(!cmd||!Object.hasOwn(fields,cmd.type)||Object.keys(cmd).some(k=>!['type','revision','sheetId',...fields[cmd.type]].includes(k)))fail('Unknown group command');
   const p=session.project;if(p.revision!==cmd.revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===cmd.sheetId);if(!s)fail('Unknown sheet');
   const get=id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');return e;};
@@ -35,7 +35,7 @@ export function executeGroupCommand(session,cmd){
   if(cmd.type==='group'){
     if(!Array.isArray(cmd.ids)||cmd.ids.length<2||new Set(cmd.ids).size!==cmd.ids.length||typeof cmd.label!=='string'||!cmd.label.trim()||cmd.label.length>200)fail('Invalid group selection');
     const items=cmd.ids.map(get),first=items[0];if(items.some(e=>!['shape','group'].includes(e.kind)||e.layerId!==first.layerId||e.parentGroupId!==first.parentGroupId))fail('Group requires siblings on one layer');
-    createdId=uuid();const group={id:createdId,kind:'group',layerId:first.layerId,label:cmd.label,collapsed:false,resourceIds:[],...(first.parentGroupId===undefined?{}:{parentGroupId:first.parentGroupId})};
+    createdId=uuid();const group={id:createdId,kind:'group',layerId:first.layerId,label:cmd.label,collapsed:false,resourceIds:[],...(cmd.container===undefined?{}:{container:structuredClone(cmd.container)}),...(first.parentGroupId===undefined?{}:{parentGroupId:first.parentGroupId})};
     ops=[{action:'insert',collection:'elements',sheetId:s.id,record:group},...items.map(e=>replace({...e,parentGroupId:createdId}))];
   }else{
     const group=get(cmd.groupId);if(group.kind!=='group')fail('Not a group');

@@ -69,7 +69,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     else if(fact?.category==='Особа'||fact?.category==='Організація')contextIcon.replaceChildren(icon(fact.category==='Особа'?'person':'organization'));
     const type=fact?.category||({planMark:PLAN_NAMES[e.mark],time:'Подія',geo:({Point:'Мітка',Polygon:'Зона',LineString:'Маршрут'})[e.geometry?.type]})[e.kind];
     if(type)contextMeta.textContent=type+' · '+(s.layers.find(l=>l.id===e.layerId)?.name??'');
-    contextAction.textContent=({geo:'Змінити стиль',time:'Редагувати подію',planMark:'Оформлення',visual:'Змінити дані',connector:'Редагувати зв’язок'})[e.kind]??'Відкрити картку';
+    contextAction.textContent=({group:'Назва та колір групи',geo:'Змінити стиль',time:'Редагувати подію',planMark:'Оформлення',visual:'Змінити дані',connector:'Редагувати зв’язок'})[e.kind]??'Відкрити картку';
     contextAction.prepend(icon('edit'));
     if(kind==='relation'&&s.module==='LINK')contextAction.hidden=false;
     contextAction.onclick=()=>kind==='relation'?api.editRelation(e):api.openSelected();

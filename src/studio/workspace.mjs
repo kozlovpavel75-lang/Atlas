@@ -373,6 +373,18 @@ strong.brand{font-size:16px;letter-spacing:.19em}
 `;
 
 const guidedCss=`
+#selectionActions{position:absolute;z-index:4;bottom:64px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100% - 20px);padding:7px 10px;background:var(--chrome);color:var(--fg);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+#selectionActions span{color:var(--accent);padding-right:5px;white-space:nowrap}
+#selectionActions button{font-size:12px;white-space:nowrap}
+#groupDialog{width:min(480px,92vw);padding:24px;border:1px solid var(--border);border-radius:16px;color:var(--fg);background:var(--panel);box-shadow:var(--shadow)}
+#groupDialog::backdrop{background:var(--scrim)}
+#groupDialog h2{margin-top:0;font-size:20px}#groupDialog label{display:grid;gap:6px;margin:14px 0 8px}
+#groupName{width:100%}#groupError{color:#f4ad9e}#groupDialog .row{margin-top:18px}
+.group-palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.group-palette button{background:var(--group-fill);color:#263b45;border:2px solid var(--group-stroke);min-height:52px;border-radius:9px}
+.group-palette button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px;font-weight:700}
+@media(max-width:850px){#selectionActions{flex-wrap:wrap;justify-content:center;width:max-content}#selectionActions button{padding:5px}}
+
 body:not([data-ui-theme]),body[data-ui-theme=brass]{
  --chrome:#10161a;--base:#151d21;--panel:#172025;--control:#233035;--surface:#1e292f;--line:#2b373c;
  --accent:#e6c486;--accent-light:#ffe6b4;--active:#393327;--muted:#b4c1c6;--paper:#f5f5ee;--paper-highlight:#fcfbf6;--dot:#d4d8d4
@@ -757,7 +769,8 @@ export function mountWorkspace(api){
     document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
     document.getElementById('snapOptions').hidden=!pro;
-    sectionCaption.textContent=descriptions[module][0];context.hidden=!hasSelection;const one=available.length===1?available[0]:null;contextTitle.textContent=one?(api.label(api.project(),one)||'Об’єкт'):available.length+' об’єктів';contextMeta.textContent=one?((one.kind==='shape'?({person:'Особа',round:'Картка',document:'Документ'}[one.shape]??'Фігура'):({connector:'Зв’язок',time:'Подія',geo:'Геооб’єкт',planMark:'Елемент плану',visual:'Діаграма',rasterImage:'Зображення',flowLane:'Доріжка',group:'Група'}[one.kind]??'Об’єкт'))+' · '+(sheet.layers.find(l=>l.id===one.layerId)?.name??'')):'Групове виділення';contextIcon.replaceChildren(icon(one?.kind==='shape'&&one.shape==='person'?'person':module));contextAction.hidden=!one||!['shape','time','visual','geo','planMark'].includes(one.kind);contextAction.disabled=!!one&&sheet.layers.find(l=>l.id===one.layerId)?.locked===true;
+    sectionCaption.textContent=descriptions[module][0];context.hidden=!hasSelection;const one=available.length===1?available[0]:null;contextTitle.textContent=one?(api.label(api.project(),one)||'Об’єкт'):available.length+' об’єктів';contextMeta.textContent=one?((one.kind==='shape'?({person:'Особа',round:'Картка',document:'Документ'}[one.shape]??'Фігура'):({connector:'Зв’язок',time:'Подія',geo:'Геооб’єкт',planMark:'Елемент плану',visual:'Діаграма',rasterImage:'Зображення',flowLane:'Доріжка',group:'Група'}[one.kind]??'Об’єкт'))+' · '+(sheet.layers.find(l=>l.id===one.layerId)?.name??'')):'Групове виділення';contextIcon.replaceChildren(icon(one?.kind==='shape'&&one.shape==='person'?'person':module));contextAction.hidden=!one||!['shape','time','visual','geo','planMark','group'].includes(one.kind);contextAction.disabled=!!one&&sheet.layers.find(l=>l.id===one.layerId)?.locked===true;
+    if(innerWidth<1100&&rightPreference)leftVisible=false;
     const rightOpen=rightPreference;
     const hints={
       LINK:['Картка й фото','Двічі клацніть картку, щоб додати фото та опис.','Зв’язок','Тягніть «+» від однієї картки до іншої.'],
@@ -783,6 +796,7 @@ export function mountWorkspace(api){
     focus.setAttribute('aria-pressed',String(!!focusRestore));
     if(search.open)paint();
   }
+  window.addEventListener('resize',()=>sync());
   sync.choose=choose;
   sync.tabs=syncTabs;
   sync.openPanel=id=>{

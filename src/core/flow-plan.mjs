@@ -48,3 +48,23 @@ const rectPoints=([a,b,c,d])=>[[a,b],[c,b],[c,d],[a,d]];
 export function splitPlanRoom(h,{revision,sheetId,id,axis='x',ratio=.5}){const s=get(h,revision,sheetId,'PLAN'),e=s.elements.find(e=>e.id===id&&e.mark==='room');if(!e)fail('Виберіть кімнату');layer(s,e.layerId);if(!['x','y'].includes(axis)||!Number.isFinite(ratio)||ratio<.05||ratio>.95)fail('Invalid division');const [a,b,c,d]=rectangleBounds(e.points),z=axis==='x'?a+(c-a)*ratio:b+(d-b)*ratio,parts=axis==='x'?[[a,b,z,d],[z,b,c,d]]:[[a,b,c,z],[a,z,c,d]],newId=uuid();h.commit('Split room',[{action:'replace',collection:'elements',sheetId,id,record:{...e,points:rectPoints(parts[0])}},{action:'insert',collection:'elements',sheetId,record:{id:newId,kind:'planMark',mark:'room',layerId:e.layerId,label:'Кімната',points:rectPoints(parts[1]),resourceIds:[],...(e.zone?{zone:e.zone}:{})}}]);return [id,newId];}
 export function mergePlanRooms(h,{revision,sheetId,ids}){const s=get(h,revision,sheetId,'PLAN');if(!Array.isArray(ids)||ids.length!==2||ids[0]===ids[1])fail('Виберіть дві кімнати');const [a,b]=ids.map(id=>s.elements.find(e=>e.id===id&&e.kind==='planMark'&&e.mark==='room'));if(!a||!b||a.layerId!==b.layerId||b.resourceIds?.length||b.fact||b.parentGroupId||a.parentGroupId)fail('Потрібні дві суміжні кімнати одного шару без зв’язків');layer(s,a.layerId);const x=rectangleBounds(a.points),y=rectangleBounds(b.points),horizontal=x[1]===y[1]&&x[3]===y[3]&&(x[2]===y[0]||y[2]===x[0]),vertical=x[0]===y[0]&&x[2]===y[2]&&(x[3]===y[1]||y[3]===x[1]);if(!horizontal&&!vertical)fail('Кімнати мають утворювати прямокутник');const points=rectPoints([Math.min(x[0],y[0]),Math.min(x[1],y[1]),Math.max(x[2],y[2]),Math.max(x[3],y[3])]);h.commit('Merge rooms',[{action:'replace',collection:'elements',sheetId,id:a.id,record:{...a,points}},{action:'remove',collection:'elements',sheetId,id:b.id}]);return a.id;}
 export function dimensionPlanRoom(h,{revision,sheetId,id,offset=26}){const s=get(h,revision,sheetId,'PLAN'),e=s.elements.find(e=>e.id===id&&e.mark==='room');if(!e)fail('Виберіть кімнату');layer(s,e.layerId);if(!s.planScale)fail('Спочатку встановіть масштаб');if(!Number.isFinite(offset)||offset<8||offset>500)fail('Invalid offset');const [a,b,c,d]=rectangleBounds(e.points),lines=[[[a,b-offset],[c,b-offset]],[[c+offset,b],[c+offset,d]]],records=lines.map(points=>({id:uuid(),kind:'planMark',mark:'dimension',layerId:e.layerId,label:'',points,resourceIds:[]}));h.commit('Room dimensions',records.map(record=>insert(s,record)));return records.map(e=>e.id);}
+
+// Place a standard-width opening on the closest visible wall or room edge.
+export function openingOnWall(elements,p,{width=45,tolerance=14}={}){
+ point(p);if(!pos(width)||!Number.isFinite(tolerance)||tolerance<0)fail('Invalid opening placement');
+ let best=null,nearest=tolerance;
+ for(const e of elements){
+  if(e.kind!=='planMark'||!['wall','room'].includes(e.mark))continue;
+  for(let i=0;i<(e.mark==='wall'?1:e.points.length);i++){
+   const a=e.points[i],b=e.points[(i+1)%e.points.length],dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+   if(length<width+2)continue;
+   const t=Math.max(width/2/length,Math.min(1-width/2/length,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(length*length)));
+   const c=[a[0]+dx*t,a[1]+dy*t],distance=Math.hypot(p[0]-c[0],p[1]-c[1]);
+   if(distance>nearest)continue;
+   const points=[[-1],[1]].map(([sign])=>[c[0]+sign*dx*width/2/length,c[1]+sign*dy*width/2/length]);
+   if(elements.some(o=>o.kind==='planMark'&&['door','window'].includes(o.mark)&&Math.hypot((o.points[0][0]+o.points[1][0])/2-c[0],(o.points[0][1]+o.points[1][1])/2-c[1])<(Math.hypot(o.points[1][0]-o.points[0][0],o.points[1][1]-o.points[0][1])+width)/2+4))continue;
+   best={points,thickness:e.thickness??6};nearest=distance;
+  }
+ }
+ return best;
+}

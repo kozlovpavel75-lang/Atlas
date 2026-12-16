@@ -367,6 +367,40 @@ try {
   equal(await canvas.locator('[data-card-view="detailed"]').count(),1);
   check('first LINK card and atomic creation of its neighbour in packaged Studio');
 
+  await window.locator('#redo').click();await window.locator('#fit').click();
+  const cards=canvas.locator('[data-card-view="detailed"]');
+  await cards.first().click();await cards.last().click({modifiers:['Shift']});
+  await window.locator('#selectionGroup').click();
+  await window.locator('#groupName').fill('Логістика');
+  await window.locator('#groupName').press('Enter');
+  equal(await canvas.locator('[data-kind="group"]').count(),1);
+  await window.locator('#undo').click();equal(await canvas.locator('[data-kind="group"]').count(),0);
+  await window.locator('#redo').click();equal(await canvas.locator('[data-kind="group"]').count(),1);
+  check('named color group and atomic undo/redo in packaged Studio');
+
+  await window.locator('#addSheet').click();await window.locator('[data-pick-module="PLAN"]').click();
+  await window.locator('#emptyCanvasAction').click();
+  await canvas.dragTo(canvas,{sourcePosition:{x:170,y:180},targetPosition:{x:480,y:390}});
+  await window.locator('#canvasLabel').press('Enter');
+  const room=await canvas.locator('[data-kind="planMark"] polygon').first().boundingBox();
+  await window.locator('[data-plan-tool="door"]').click();
+  await window.mouse.move(room.x+room.width/2,room.y);
+  await window.locator('[data-opening-preview]').waitFor({state:'attached'});
+  await window.mouse.click(room.x+room.width/2,room.y);
+  equal(await canvas.locator('[data-kind="planMark"]').count(),2);
+  await window.locator('#undo').click();equal(await canvas.locator('[data-kind="planMark"]').count(),1);
+  check('one-click opening placement and preview in packaged Studio');
+
+  await window.locator('#addSheet').click();await window.locator('[data-pick-module="FREE"]').click();
+  await window.locator('[data-free-tool="pencil"]').click();
+  const pencilBox=await canvas.boundingBox();
+  await window.mouse.move(pencilBox.x+160,pencilBox.y+210);await window.mouse.down();
+  await window.mouse.move(pencilBox.x+290,pencilBox.y+250,{steps:20});
+  await window.mouse.move(pencilBox.x+370,pencilBox.y+180,{steps:20});await window.mouse.up();
+  equal(await canvas.locator('[data-kind="visual"]').count(),1);
+  await window.locator('#undo').click();equal(await canvas.locator('[data-kind="visual"]').count(),0);
+  check('mouse pencil creates an editable local vector stroke');
+
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);
   deepEqual(requests, []);
