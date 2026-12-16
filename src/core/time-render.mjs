@@ -16,7 +16,7 @@ export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly
  const text=(x,y,t,size=14,fill='#20384b',weight=400,extra='')=>`<text x="${x}" y="${y}" font-family="Arial, sans-serif" font-size="${size}" fill="${fill}" font-weight="${weight}" ${extra}>${esc(t)}</text>`;
  const parts=[];
  if(rows.length||!editor)parts.push(text(32,38,s.name||'Хронологія',25,'#20384b',700),text(32,64,rows.length+' подій · UTC для розрахунків',12,'#617687'));
- if(scaled&&dated.length){for(let i=0;i<5;i++){const px=455+i*162.5,stamp=new Date(start+span*i/4).toISOString().slice(0,10);parts.push(text(px,90,stamp,11,'#617687',400,i===4?'text-anchor="end"':''),`<line x1="${px}" x2="${px}" y1="100" y2="${y}" stroke="#dce4ea"/>`);}}
+ if(scaled&&dated.length){for(let i=0;i<5;i++){const px=455+i*162.5,stamp=new Date(start+span*i/4).toISOString().slice(0,span<2*86400000?16:10).replace('T',' ');parts.push(text(px,90,stamp,11,'#617687',400,i===4?'text-anchor="end"':''),`<line x1="${px}" x2="${px}" y1="100" y2="${y}" stroke="#dce4ea"/>`);}}
  if(!scaled&&rows.length)parts.push(`<line x1="264" x2="264" y1="108" y2="${blocks.at(-1).y+24}" stroke="#a9bdc8" stroke-width="2"/>`);
  for(const b of blocks){const {r,title,y,h}=b,f=r.event,c=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a',active=editor&&selection.includes(r.id);if(editor&&viewport&&(y+h<v.y||y>v.y+v.h))continue;
  const attr=editor?` data-element="${esc(r.id)}" data-kind="time"`:'',head=scaled?32:300,cardX=scaled?20:284,cardW=scaled?1120:850;
@@ -26,7 +26,7 @@ export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly
  let sub=y+24+title.length*19;if(!scaled&&f.category){body+=text(head,sub,clip(f.category,80),12,c,600);sub+=16;}
  const participant=f.participantIds.map(id=>names.get(id)??id).join(', ');if(!scaled&&participant)body+=text(head,sub,clip(participant,100),12,'#617687');
  if(scaled){body+=text(455,y+24,clip(dateLabel(f.date),80),12,'#526879');if(r.bounds){const a=tx(r.bounds[0]),z=tx(r.bounds[1]);body+=`<line x1="455" x2="1105" y1="${y+49}" y2="${y+49}" stroke="#c6d2da"/><rect x="${Math.min(a,1101)}" y="${y+42}" width="${Math.max(4,z-a)}" height="14" rx="5" fill="${c}"${f.date.kind==='approximate'?' stroke="#78571d" stroke-dasharray="3 2"':''}/>`;}}
- parts.push(`<g${attr}><title>${esc(f.label+' · '+dateLabel(f.date))}</title>${body}</g>`);
+ parts.push(`<g${attr} opacity="${r.opacity??1}"><title>${esc(f.label+' · '+dateLabel(f.date))}</title>${body}</g>`);
  }
  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
 }

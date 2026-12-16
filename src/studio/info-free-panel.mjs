@@ -72,7 +72,7 @@ export function mountInfoFree(api){
   const run=fn=>()=>{try{fn();}catch(e){result.textContent=e.message;}};
   const selected=()=>{const es=api.selection();return es.length===1&&es[0].kind==='visual'?es[0]:null;};
   const coordinateRows=points=>points.map(pair=>pair.join(', ')).join('\n');
-  let type='bar',module;
+  let type='bar',module,editing=null,activeSheet=null;
   function addRow(item={label:'',value:''}){
     const list=$('rows');
     if(list.children.length>=100)throw Error('До 100 рядків');
@@ -103,7 +103,7 @@ export function mountInfoFree(api){
     const hint=document.createElement('span');hint.textContent=purpose;
     const img=document.createElement('img');img.alt='';img.src=preview(key);
     choice.append(img,title,hint);
-    choice.onclick=()=>{setType(key,{defaults:key!==type});picker.close();$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};
+    choice.onclick=()=>{editing=null;$('update').disabled=true;setType(key,{defaults:key!==type});picker.close();$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};
     picker.querySelector('.chart-grid').append(choice);
   }
   $('choose').onclick=()=>{
@@ -138,7 +138,8 @@ export function mountInfoFree(api){
     result.textContent='Дані додано до редактора';
   });
   function put(id){
-    let [x,y,w,h]=nums(v('box'));
+    if(id&&(!editing||editing.id!==id||editing.sheet!==api.sheet().id))throw Error('Спочатку зчитайте вибрану діаграму');
+    let [x,y,w,h]=nums(v('box'));if(id&&!$('advanced').open){const g=selected().geometry;({x,y,w,h}=g);}
     const data=paths.has(type)?{points:v('points').split(/\r?\n/).filter(s=>s.trim()).map(nums)}:{rows:rowsFromInput()};
     if(!id&&!$('advanced').open&&data.rows){if(type==='table')h=Math.max(h,58+22*data.rows.length);if(['pie','donut'].includes(type)){h=Math.max(h,72+18*data.rows.length);w=Math.max(w,520);}if(['line','bar'].includes(type))w=Math.max(w,Math.min(1800,56+46*data.rows.length));}
     if(!id&&!$('advanced').open){const frames=api.sheet().elements.map(e=>e.geometry).filter(g=>g&&Number.isFinite(g.w)&&Number.isFinite(g.h));for(let i=0;i<100&&frames.some(g=>x<g.x+g.w+18&&x+w+18>g.x&&y<g.y+g.h+18&&y+h+18>g.y);i++){x+=w+30;if(x>1600){x=100;y+=h+30;}}}
@@ -146,29 +147,29 @@ export function mountInfoFree(api){
     const agg=type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{};
     const visual={type,unit:v('unit'),color:v('color'),fill:v('fill'),...data,...agg};
     const key=putVisual(api.history(),{...req(),id,label:v('label').trim()||types[type][0],geometry:{x,y,w,h},visual});
-    api.changed([key]);api.fit();result.textContent='Компонент збережено';
+    api.changed([key]);editing={id:key,sheet:api.sheet().id};$('update').disabled=false;if(!id)api.fit();result.textContent='Компонент збережено';
   }
   $('add').onclick=run(()=>put());
   $('update').onclick=run(()=>{const e=selected();if(e)put(e.id);});
   $('read').onclick=run(()=>{
     const e=selected();if(!e)return;
-    const p=e.visual,g=e.geometry;
+    editing={id:e.id,sheet:api.sheet().id};const p=e.visual,g=e.geometry;
     for(const [k,val] of Object.entries({label:e.label,box:[g.x,g.y,g.w,g.h].join(','),color:p.color,fill:p.fill,unit:p.unit,aggregate:p.aggregate??'sum',denominator:p.denominator??''}))$(k).value=val;
     if(p.points)$('points').value=coordinateRows(p.points);else setRows(p.rows);
     setType(p.type);
     if(p.points)$('points').value=coordinateRows(p.points);
-    $('data').value=JSON.stringify(p.points??p.rows,null,2);
+    $('data').value=JSON.stringify(p.points??p.rows,null,2);$('update').disabled=false;
   });
   setRows([{label:'',value:''},{label:'',value:''}]);
   const sync=()=>{
     const next=api.sheet().module;
     panel.hidden=!['INFO','FREE','FLOW','PLAN','LINK','STRUCTURE'].includes(next);
-    if(module!==next){
-      module=next;
+    if(activeSheet!==api.sheet().id||module!==next){
+      activeSheet=api.sheet().id;editing=null;module=next;$('label').value='';$('unit').value='';$('box').value='100,100,460,280';$('data').value='';$('result').textContent='';setRows([{label:'',value:''},{label:'',value:''}]);
       setType(next==='FREE'?'polygon':'bar',{defaults:true});
       $('choose').textContent=next==='FREE'?'Обрати діаграму або контур…':'Обрати діаграму…';
     }
-    $('edit').hidden=!selected();
+    $('edit').hidden=!selected();$('update').disabled=!selected()||editing?.id!==selected().id||editing.sheet!==api.sheet().id;
   };
-  sync.choose=key=>{setType(key,{defaults:true});$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};return sync;
+  sync.choose=key=>{editing=null;$('update').disabled=true;setType(key,{defaults:true});$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};return sync;
 }

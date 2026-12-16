@@ -23,12 +23,12 @@ export function liveMap(native,changed){
   finally{busy=false;schedule(350);}
  }
  return {
-  update(key,view,zoom,allow){const next=!!native?.visibleOsm&&allow&&!off.has(key);if(key!==scope||next!==eligible){scope=key;eligible=next;signature='';wanted=[];stopTimer();if(!next)state='offline';}
+  update(key,view,zoom,allow){const next=!!native?.visibleOsm&&allow&&!off.has(key);if(key!==scope||next!==eligible){generation++;scope=key;eligible=next;signature='';wanted=[];stopTimer();if(!next)state='offline';}
    viewport=view;if(!next||blocked)return;
    const tiles=viewportTiles(view,zoom),sig=tiles.map(tileKey).join(',');
-   if(sig===signature)return;signature=sig;wanted=tiles;
-   for(const t of tiles){const k=tileKey(t);if(failed.has(k)&&Date.now()-failed.get(k)>30000)failed.delete(k);}
-   state=tiles.some(t=>cache.has(tileKey(t)))?'online':'loading';schedule(180);
+   let retry=false;for(const t of tiles){const k=tileKey(t);if(failed.has(k)&&Date.now()-failed.get(k)>30000){failed.delete(k);retry=true;}}
+   if(sig===signature&&!retry)return;signature=sig;wanted=tiles;
+   const missing=tiles.some(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t)));state=tiles.some(t=>cache.has(tileKey(t)))?'online':missing?'loading':'unavailable';schedule(180);
   },
   tiles(){
    if(!eligible||blocked||!viewport||!wanted.length)return undefined;
@@ -43,6 +43,6 @@ export function liveMap(native,changed){
   enabled(key){return !off.has(key)&&!blocked;},
   disable(key){off.add(key);eligible=false;wanted=[];signature='';generation++;stopTimer();state='offline';},
   enable(key){off.delete(key);blocked=false;failed.clear();signature='';},
-  reset(){generation++;cache.clear();failed.clear();wanted=[];signature='';stopTimer();state='offline';}
+  reset(){generation++;cache.clear();failed.clear();off.clear();wanted=[];signature='';scope='';eligible=false;viewport=null;stopTimer();state='offline';}
  };
 }

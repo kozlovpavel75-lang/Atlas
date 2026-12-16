@@ -16,7 +16,7 @@ export function renderExtra(e,s,editor,selected){const attr=editor?' data-elemen
   else {body=`<polyline points="${p.map(v=>v.join(',')).join(' ')}" fill="none" stroke="#315b71" stroke-width="2"${e.mark==='route'?' stroke-dasharray="7 4"':''}/>`;if(e.mark==='route'){const q=p.at(-2),ang=Math.atan2(z[1]-q[1],z[0]-q[0])*180/Math.PI;body+=`<path d="M0 0 L-12 -5 L-12 5 Z" transform="translate(${z.join(' ')}) rotate(${ang})" fill="#315b71"/>`;}}
   if(name)body+=text(z[0]+8,z[1]-8,name);
   if(editor&&!['room','furniture','stairs','column'].includes(e.mark))body+=`<polyline points="${p.map(v=>v.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="${Math.max(16,thick)}" pointer-events="stroke"/>`;
-  if(selected&&editor&&s.layers.find(l=>l.id===e.layerId)?.locked!==true)p.forEach((v,i)=>{if(p.length<=100)body+=`<circle data-plan-vertex="${i}" data-element="${esc(e.id)}" cx="${v[0]}" cy="${v[1]}" r="5" stroke="#0d9b9f" fill="#ffffff" stroke-width="1.5"/>`;});
+  if(selected&&editor&&s.layers.find(l=>l.id===e.layerId)?.locked!==true)p.forEach((v,i)=>{if(p.length<=100)body+=`<circle data-plan-vertex="${i}" data-element="${esc(e.id)}" cx="${v[0]}" cy="${v[1]}" r="5" stroke="#0d9b9f" fill="#ffffff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;});
  }
  if(selected&&editor)body+='<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" stroke="#0d9b9f" stroke-dasharray="4 3" fill="none" pointer-events="none"/>';return '<g'+attr+'>'+body+'</g>';
 }

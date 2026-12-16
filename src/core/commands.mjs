@@ -66,7 +66,7 @@ export function executeCommand(session,cmd){
       }else{
         e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};
       }
-      if(cmd.processRole!==undefined){if(s.module!=='FLOW'||!['start','end','step','decision','subprocess'].includes(cmd.processRole))fail('Invalid process role');e.process={role:cmd.processRole,assignee:'',description:''};}
+      if(cmd.processRole!==undefined){if(s.module!=='FLOW'||cmd.shape==='text'||!['start','end','step','decision','subprocess'].includes(cmd.processRole))fail('Invalid process role');e.process={role:cmd.processRole,assignee:'',description:''};}
       e.shape=cmd.shape;createdId=e.id;ops.push(insert('elements',e,s.id));
       if(cmd.parentId!==undefined){
         const [parent]=selected(s,[cmd.parentId]);

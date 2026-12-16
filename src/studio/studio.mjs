@@ -97,8 +97,9 @@ function newProject(){if(dirty&&!confirm('Поточні зміни буде в�
 function fit(){
   const active=sheet();
   const b=renderSheet(history.project,active.id,{measure,boundsOnly:true}).bounds;
+  if(active.module==='TIME'){const z=Math.min(Math.max(1,ui.clientWidth)/b.w,1.2);camera={zoom:z,x:(ui.clientWidth-b.w*z)/2,y:52};drawCanvas();return;}
   const margin=active.module==='GEO'?Math.min(58,ui.clientHeight/5):0;
-  const z=Math.min(ui.clientWidth/b.w,(ui.clientHeight-2*margin)/b.h,1.5);
+  const z=Math.max(.00001,Math.min(Math.max(1,ui.clientWidth)/Math.max(1,b.w),Math.max(1,ui.clientHeight-2*margin)/Math.max(1,b.h),1.5));
   camera={zoom:z,x:(ui.clientWidth-b.w*z)/2-b.x*z,y:(ui.clientHeight-b.h*z)/2-b.y*z};
   drawCanvas();
 }
@@ -182,8 +183,8 @@ function refreshEntitySelect(){
 function syncActiveSheet(){
   sheetId=sheet().id;
   if(drawOwner===history&&drawSheetId===sheetId)return;
-  if(drawOwner===history&&drawSheetId)sheetCameras.set(drawSheetId,{...camera});
-  else sheetCameras.clear();
+  if(drawOwner===history&&drawSheetId&&history.project.sheets.some(s=>s.id===drawSheetId))sheetCameras.set(drawSheetId,{...camera});
+  else {sheetCameras.clear();if(drawOwner!==history)live.reset();}
   drawOwner=history;drawSheetId=sheetId;gesture=null;pending=null;
   clearTimeout(zoomDetailTimer);cancelInline();canvasMenu.close();setTool('select');
 }
@@ -200,7 +201,7 @@ function activateTab(target){
 function draw(){
   syncActiveSheet();
   if(!sheet().layers.some(l=>l.id===layerId))layerId=sheet().layers[0].id;
-  selected=selected.filter(id=>get(id));
+  selected=selected.filter(id=>{const e=get(id);return e&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0);});
   $('title').textContent=history.project.title;
   $('documentState').dataset.dirty=String(dirty);
   $('documentState').title=dirty?'Є незбережені зміни':'Немає незбережених змін';
@@ -301,6 +302,7 @@ function clickConnection(element,position){
   if(element.kind!=='shape')return;
   if(pending===element.id){pendingAnchor=anchorAt(element,position);status('Початкове кріплення оновлено · оберіть блок призначення');return;}
   const from=get(pending);if(!from){setTool('select');return;}
+  if(!editable(from)||!editable(element)||!editable())throw Error('Шар або об’єкт заблоковано');
   const end=anchorAt(element,position),connection={mode:pendingWaypoints.length?'manual':'auto',waypoints:[...pendingWaypoints],...(pendingAnchor!==undefined?{start:pendingAnchor}:{}),...(end!==undefined?{end}:{})};
   let id;
   if(sheet().module==='LINK'&&factConnection){openRelationDialog(from,element,connection);return;}
@@ -400,7 +402,7 @@ function applyGeoStyle(){
 const planTool=()=>tool.startsWith('plan-')?tool.slice(5):null;
 const planMulti=m=>['room','route'].includes(m);
 function choosePlanTool(mode){setTool(mode==='select'?'select':'plan-'+mode);status(mode==='select'?'Виберіть або перемістіть об’єкт':mode==='text'?'Клацніть місце для напису':planMulti(mode)?'Клацайте вершини · Enter або Готово':mode==='scale'?'Клацніть кінці відомого відрізка':'Клацніть початок і кінець · Shift для прямого кута');}
-function planPoint(event){const p=point(event),mode=planTool(),a=planDraft[0];let q=[p.x,p.y];if(event.shiftKey&&a&&['wall','dimension','door','window'].includes(mode)){if(Math.abs(q[0]-a[0])>Math.abs(q[1]-a[1]))q[1]=a[1];else q[0]=a[0];}if($('planSnap').checked&&!event.altKey)q=planSnap(q,sheet().elements.filter(e=>sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),9/camera.zoom);return q;}
+function planPoint(event,exclude){const p=point(event),mode=planTool(),a=planDraft[0];let q=[p.x,p.y];if(event.shiftKey&&a&&['wall','dimension','door','window'].includes(mode)){if(Math.abs(q[0]-a[0])>Math.abs(q[1]-a[1]))q[1]=a[1];else q[0]=a[0];}if($('planSnap').checked&&!event.altKey)q=planSnap(q,sheet().elements.filter(e=>e.id!==exclude&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),9/camera.zoom);return q;}
 function drawPlanDraft(){const svg=ui.firstElementChild;if(!svg)return;svg.querySelector('[data-plan-draft]')?.remove();const mode=planTool();if(!mode)return;$('planFinish').hidden=!planMulti(mode);$('planFinish').disabled=planDraft.length<(mode==='room'?3:2);if(!planDraft.length)return;
  const g=document.createElementNS(svgNS,'g');g.setAttribute('data-plan-draft','');g.setAttribute('pointer-events','none');const p=[...planDraft,...(planCursor?[planCursor]:[])];let points=p,closed=false;
  if(mode==='room-rect'&&p.length===2){const [a,b]=p;points=[a,[b[0],a[1]],b,[a[0],b[1]]];closed=true;}else if(['furniture','stairs','column'].includes(mode)&&p.length===2){const [a,b]=p;points=[a,[b[0],a[1]],b,[a[0],b[1]]];closed=true;}else closed=mode==='room'&&p.length>=3;
@@ -453,7 +455,7 @@ ui.addEventListener('pointerdown',event=>{
     if(tool==='connect'){clickConnection(element,start);return;}
     if(tool.startsWith('preset:')){placePreset(tool.slice(7),start);return;}
     if(tool==='flow-lane'){const id=addLane(history,{revision:history.project.revision,sheetId,layerId,label:'Доріжка',geometry:{x:start.x,y:start.y,w:650,h:200}});dirty=true;setTool('select');pick(id);startInline(get(id));return;}
-    if(tool.startsWith('free-')){freePress(event,start);return;}
+    if(tool.startsWith('free-')){if(!editable())throw Error('Шар заблоковано');freePress(event,start);return;}
     const handle=event.target.closest('[data-edge-handle]');if(handle){beginEdgeHandle(event,handle);return;}
     if(tool!=='select'){placeShape(tool,start);return;}
     if(!element){
@@ -512,7 +514,7 @@ ui.addEventListener('pointermove',event=>{
       scheduleCameraPaint();return;
     }
     if(g.mode==='click')return;
-    if(g.mode==='plan-vertex'){const p=planPoint(event),points=g.element.points.map((q,i)=>i===g.index?p:q);g.preview=points;previewElements(e=>e.id===g.element.id?{...e,points}:e);return;}
+    if(g.mode==='plan-vertex'){const p=planPoint(event,g.element.id),points=g.element.points.map((q,i)=>i===g.index?p:q);g.preview=points;previewElements(e=>e.id===g.element.id?{...e,points}:e);return;}
     if(g.mode==='geo-freehand'){const p=point(event),last=geoDraft.at(-1);if(geoDraft.length<998&&Math.hypot(p.x-last.x,p.y-last.y)*camera.zoom>=3){geoDraft.push(p);drawGeoDraft();}return;}
     if(g.mode==='geo-vertex'||g.mode==='geo-move'){const p=point(event);if(Math.hypot(p.x-g.start.x,p.y-g.start.y)*camera.zoom<3){g.preview=null;previewElements(e=>e);return;}const geometry=g.mode==='geo-vertex'?geoVertex(g.element.geometry,g.index,p):translateGeo(g.element.geometry,p.x-g.start.x,p.y-g.start.y);g.preview=geometry;previewElements(e=>e.id===g.element.id?{...e,geometry}:e);return;}
     if(g.mode==='edge-handle'){moveEdgeHandle(g,point(event));return;}
@@ -575,17 +577,17 @@ ui.addEventListener('pointerup',event=>{
   act(()=>{
     if(g.mode==='pan'){scheduleCameraPaint();return;}
     if(g.mode==='geo-freehand'){if(geoDraft.length>=2)finishGeoDrawing();else{setTool('select');draw();}return;}
-    if(g.mode==='geo-move'||g.mode==='geo-vertex'){if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;draw();return;}
-    if(g.mode==='plan-vertex'){if(g.preview&&g.revision===history.project.revision)dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.preview})||dirty;draw();return;}
+    if(g.mode==='geo-move'||g.mode==='geo-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;}finally{draw();}return;}
+    if(g.mode==='plan-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.preview})||dirty;}finally{draw();}return;}
     if(handleCanvasClick(event,g))return;
     const current=g.revision===history.project.revision;
     if(g.mode==='edge-handle'&&g.preview&&current)edit('connection',{elementId:g.element.id,connection:g.preview},false);
     if(g.mode==='resize'&&g.preview&&current)edit('resize',{elementId:g.element.id,w:g.preview.w,h:g.preview.h},false);
-    if(g.mode==='drag'&&g.delta&&current&&(g.delta.x||g.delta.y))edit('move',{ids:g.moving.map(e=>e.id),dx:g.delta.x,dy:g.delta.y},false);
+    if(g.mode==='drag'&&g.delta&&current&&(g.delta.x||g.delta.y)){try{edit('move',{ids:g.moving.map(e=>e.id),dx:g.delta.x,dy:g.delta.y},false);}catch(e){draw();throw e;}}
     if(g.mode==='marquee'){
       const end=point(event);
       const hidden=groupDescendants(sheet(),sheet().elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id));
-      const candidates=sheet().elements.filter(e=>e.kind==='shape'&&!hidden.has(e.id)&&layerGeometry(e));
+      const candidates=sheet().elements.filter(e=>movable(e)&&!hidden.has(e.id)&&layerGeometry(e));
       selected=[...new Set([...g.initial,...selectRectangle(candidates.map(boxOf),g.start,end)])];
     }
     draw();
@@ -827,7 +829,7 @@ window.addEventListener('keydown',event=>{
   if(sheet().module==='FREE'&&planDraft.length){if(event.key==='Enter'){event.preventDefault();act(finishFree);return;}if(event.key==='Backspace'){event.preventDefault();planDraft.pop();drawCanvas();return;}}
   if(sheet().module==='PLAN'&&planDraft.length){if(event.key==='Enter'&&planMulti(planTool())){event.preventDefault();act(()=>finishPlanDrawing());return;}if(event.key==='Backspace'){event.preventDefault();planDraft.pop();drawCanvas();return;}}
   if(sheet().module==='GEO'&&geoDraft.length){if(event.key==='Enter'){event.preventDefault();act(finishGeoDrawing);return;}if(event.key==='Backspace'){event.preventDefault();geoDraft.pop();drawCanvas();return;}}
-  if(event.key==='Delete'){act(buttons.delete);return;}
+  if(event.key==='Delete'){if(planDraft.length||geoDraft.length){setTool('select');draw();return;}act(buttons.delete);return;}
   const key=event.key.toLowerCase();
   if((event.ctrlKey||event.metaKey)&&key==='z'){
     event.preventDefault();act(event.shiftKey?buttons.redo:buttons.undo);return;
@@ -848,11 +850,11 @@ window.addEventListener('keydown',event=>{
   if(shortcut){event.preventDefault();chooseDrawingTool(shortcut);}
 });
 window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();});
-window.addEventListener('blur',stopSpacePan);
+window.addEventListener('blur',()=>{stopSpacePan();if(gesture){const mode=gesture.mode;gesture=null;if(mode==='geo-freehand')setTool('select');draw();}});
 const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,setOnline,onlineState,clearOnline:()=>{live.reset();setOnline(false);},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
-const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit:()=>{const b=renderSheet(history.project,sheetId,{measure,boundsOnly:true}).bounds,z=Math.min(ui.clientWidth/b.w,1.2);camera={zoom:z,x:(ui.clientWidth-b.w*z)/2,y:52};drawCanvas();}});
+const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 mountTextParser({history:()=>history,openImported:id=>{dirty=true;sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
