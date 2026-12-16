@@ -2,11 +2,13 @@
 export function buildGraph(sheet) {
   const layers=new Set(sheet.layers.filter(l=>l.visible&&l.opacity!==0).map(l=>l.id));
   const nodes=new Map(sheet.elements.filter(e=>e.kind==='shape'&&layers.has(e.layerId)).map(e=>[e.id,e]));
+  const edges=new Map();
   const adjacency=new Map([...nodes.keys()].map(id=>[id,new Set()]));
   for(const e of sheet.elements) if(e.kind==='connector'&&layers.has(e.layerId)&&nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to){
+    if(e.id)edges.set(e.id,e);
     adjacency.get(e.from).add(e.to);adjacency.get(e.to).add(e.from);
   }
-  return {nodes,adjacency};
+  return {nodes,adjacency,edges};
 }
 export function neighborhood(graph,start,depth=1){
   if(!graph.nodes.has(start)||!Number.isInteger(depth)||depth<0)throw new Error('Invalid neighborhood');
@@ -35,4 +37,53 @@ export function analyzeGraph(graph){
   }
   const ranking=[...nodes.keys()].map(id=>({id,degree:adjacency.get(id).size})).sort((a,b)=>b.degree-a.degree||a.id.localeCompare(b.id));
   return {ranking,components,isolated:ranking.filter(n=>n.degree===0).map(n=>n.id)};
+}
+
+// Iterative Tarjan traversal: articulation points and bridges, O(V+E).
+// No recursion, so long chains and large graphs do not exhaust the call stack.
+export function graphBrokers(graph){
+ const discovery=new Map(),low=new Map(),parents=new Map(),children=new Map(),articulation=new Set(),bridges=[];let tick=0;
+ for(const root of graph.nodes.keys()){
+  if(discovery.has(root))continue;
+  discovery.set(root,++tick);low.set(root,tick);children.set(root,0);
+  const stack=[{id:root,iter:graph.adjacency.get(root).values()}];
+  while(stack.length){
+   const f=stack.at(-1),v=f.id,next=f.iter.next();
+   if(!next.done){
+    const w=next.value;
+    if(!discovery.has(w)){
+     parents.set(w,v);children.set(v,children.get(v)+1);children.set(w,0);
+     discovery.set(w,++tick);low.set(w,tick);stack.push({id:w,iter:graph.adjacency.get(w).values()});
+    }else if(w!==parents.get(v))low.set(v,Math.min(low.get(v),discovery.get(w)));
+    continue;
+   }
+   stack.pop();const p=parents.get(v);
+   if(p===undefined){if(children.get(v)>1)articulation.add(v);continue;}
+   low.set(p,Math.min(low.get(p),low.get(v)));
+   if(parents.has(p)&&low.get(v)>=discovery.get(p))articulation.add(p);
+   if(low.get(v)>discovery.get(p))bridges.push([p,v]);
+  }
+ }
+ return {articulation,bridges};
+}
+const normalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().trim();
+// Filters are read-only and can be combined. An edge is shown only when
+// both endpoints match, and its own relation type matches.
+export function filterGraph(graph,{query='',category='',relation='',minimumDegree=0,mode='all',nodeInfo=e=>({label:e.label,category:e.shape}),edgeInfo=e=>({type:e.label})}={}){
+ const words=normalize(query).split(/\s+/).filter(Boolean);
+ const brokers=mode==='brokers'?graphBrokers(graph).articulation:null;
+ const matches=new Set(),edges=new Set();
+ for(const [id,e] of graph.nodes){
+  const info=nodeInfo(e)??{},degree=graph.adjacency.get(id).size;
+  if(degree<minimumDegree||(mode==='isolated'&&degree!==0)||(brokers&&!brokers.has(id)))continue;
+  if(category&&info.category!==category)continue;
+  const hay=normalize([info.label,info.category,...(info.tags??[])].join(' '));
+  if(words.every(w=>hay.includes(w)))matches.add(id);
+ }
+ if(relation){
+  const linked=new Set();
+  for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to)&&edgeInfo(e)?.type===relation){edges.add(id);linked.add(e.from);linked.add(e.to);}
+  for(const id of matches)if(!linked.has(id))matches.delete(id);
+ }else for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to))edges.add(id);
+ return {nodes:matches,edges};
 }
