@@ -82,6 +82,19 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
       basic.querySelector('#rename').hidden=kind==='relation';
     }
     if(main){
+      if(e.kind==='shape'){
+        const panel=el('section');panel.className='detail-body';panel.append(el('strong','Оформлення об’єкта'));
+        const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
+        const color=(name,value,fallback)=>{const input=el('input');input.type='color';input.value=/^#[0-9a-f]{6}$/i.test(value)?value:fallback;return field(name,input);};
+        const number=(name,value,min,max,step=1)=>{const input=el('input');input.type='number';input.min=String(min);input.max=String(max);input.step=String(step);input.value=String(value);return field(name,input);};
+        const shape=el('select');for(const [value,label] of Object.entries(api.shapeTypes)){const o=el('option',label);o.value=value;shape.append(o);}if(!Array.from(shape.options).some(o=>o.value===(e.shape??'rect'))){const o=el('option',e.shape);o.value=e.shape;shape.append(o);}shape.value=e.shape??'rect';field('Форма',shape);
+        const w=number('Ширина',e.geometry.w,1,100000,'any'),h=number('Висота',e.geometry.h,1,100000,'any');
+        const fill=color('Заливка',e.style?.fill,'#dbe8f0'),stroke=color('Контур',e.style?.stroke,'#315b71'),ink=color('Текст',e.style?.ink,'#172d3f');
+        const width=number('Товщина контуру',e.appearance?.strokeWidth??2,0,30,'any'),opacity=number('Прозорість',e.style?.opacity??1,0,1,'any');
+        panel.append(button('Застосувати оформлення',()=>{if(![w,h,width,opacity].every(x=>x.reportValidity()))return;api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:ink.value,width:Number(width.value),opacity:Number(opacity.value)});}));
+        for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
+        props.append(panel);
+      }
       if(e.kind==='connector'){
         const panel=el('section');panel.className='detail-body';panel.append(el('strong','Оформлення стрілки'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
