@@ -155,3 +155,32 @@ export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
   }
   return {positions};
 }
+
+// Layered BFS layout with barycentric ordering. Suitable for networks with a
+// selected focal node; levels describe graph distance, not command authority.
+export function layeredLayout(graph,{root,gap=48,levelGap=100,pinned=new Set()}={}){
+ if(![gap,levelGap].every(n=>Number.isFinite(n)&&n>=0&&n<=10000))throw Error('Invalid spacing');
+ if(root!==undefined&&!graph.nodes.has(root))throw Error('Unknown root');
+ const order=[...graph.nodes.keys()].sort((a,b)=>graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b));
+ if(root!==undefined){order.splice(order.indexOf(root),1);order.unshift(root);}
+ const positions=new Map(),seen=new Set(),bounds=[];
+ const origin=Math.max(0,...[...pinned].filter(id=>graph.nodes.has(id)).map(id=>{const g=graph.nodes.get(id).geometry;return g.x+g.w+gap;}));
+ let x=origin,y=0,rowHeight=0;const target=Math.max(800,Math.sqrt([...graph.nodes.values()].reduce((sum,e)=>sum+(e.geometry.w+gap)*(e.geometry.h+levelGap),0))*1.8);
+ for(const hub of order){
+  if(seen.has(hub))continue;
+  const layers=[[hub]],depth=new Map([[hub,0]]),queue=[hub];seen.add(hub);
+  for(let i=0;i<queue.length;i++)for(const id of graph.adjacency.get(queue[i]))if(!seen.has(id)){seen.add(id);const d=depth.get(queue[i])+1;depth.set(id,d);(layers[d]??=[]).push(id);queue.push(id);}
+  const rank=new Map([[hub,0]]);
+  for(let i=1;i<layers.length;i++){
+   const bary=new Map(layers[i].map(id=>{const prev=[...graph.adjacency.get(id)].filter(n=>depth.get(n)===i-1);return [id,prev.reduce((sum,n)=>sum+rank.get(n),0)/Math.max(1,prev.length)];}));
+   layers[i].sort((a,b)=>bary.get(a)-bary.get(b)||graph.adjacency.get(b).size-graph.adjacency.get(a).size||a.localeCompare(b));layers[i].forEach((id,j)=>rank.set(id,j));
+  }
+  const rows=layers.map(ids=>ids.filter(id=>!pinned.has(id))).filter(ids=>ids.length);if(!rows.length)continue;
+  const sizes=rows.map(ids=>({w:ids.reduce((sum,id)=>sum+graph.nodes.get(id).geometry.w,0)+gap*(ids.length-1),h:Math.max(...ids.map(id=>graph.nodes.get(id).geometry.h))}));
+  const w=Math.max(...sizes.map(s=>s.w)),h=sizes.reduce((sum,s)=>sum+s.h,0)+levelGap*(rows.length-1);
+  if(x>origin&&x+w>origin+target){x=origin;y+=rowHeight+levelGap;rowHeight=0;}
+  let dy=y;rows.forEach((ids,i)=>{let dx=x+(w-sizes[i].w)/2;for(const id of ids){const g=graph.nodes.get(id).geometry;positions.set(id,{x:dx,y:dy+(sizes[i].h-g.h)/2});dx+=g.w+gap;}dy+=sizes[i].h+levelGap;});
+  bounds.push({ids:rows.flat(),x,y,w,h});x+=w+levelGap;rowHeight=Math.max(rowHeight,h);
+ }
+ return {positions,bounds};
+}
