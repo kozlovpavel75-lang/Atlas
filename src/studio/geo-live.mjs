@@ -2,7 +2,7 @@ import {viewportTiles,tileKey} from '../core/osm.mjs';
 // Only the current visible viewport is requested. No prefetch or background area download.
 // Raster payloads stay in a bounded transient cache, not in the project or its history.
 export function liveMap(native,changed){
- const cache=new Map(),failed=new Map(),off=new Set();let timer=null,busy=false,blocked=false,scope='',wanted=[],signature='',generation=0,state='offline',eligible=false;
+ const cache=new Map(),failed=new Map(),off=new Set();let timer=null,busy=false,blocked=false,scope='',wanted=[],signature='',generation=0,state='offline',eligible=false,viewport=null;
  const notify=s=>{if(state!==s){state=s;changed();}};
  const stopTimer=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
  const schedule=(delay=300)=>{stopTimer();if(eligible&&!blocked&&!busy&&wanted.some(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t))))timer=setTimeout(()=>{timer=null;void pump();},delay);};
@@ -18,19 +18,27 @@ export function liveMap(native,changed){
    while(cache.size>96)cache.delete(cache.keys().next().value);
    while(failed.size>128)failed.delete(failed.keys().next().value);
    if(!eligible){state='offline';return;}
-   notify(wanted.some(t=>cache.has(tileKey(t)))?'online':'unavailable');changed();
+   state=wanted.some(t=>cache.has(tileKey(t)))?'online':'unavailable';changed();
   }catch{if(epoch===generation){for(const t of tiles)failed.set(tileKey(t),Date.now());notify('unavailable');}}
   finally{busy=false;schedule(350);}
  }
  return {
   update(key,view,zoom,allow){const next=!!native?.visibleOsm&&allow&&!off.has(key);if(key!==scope||next!==eligible){scope=key;eligible=next;signature='';wanted=[];stopTimer();if(!next)state='offline';}
-   if(!next||blocked)return;
+   viewport=view;if(!next||blocked)return;
    const tiles=viewportTiles(view,zoom),sig=tiles.map(tileKey).join(',');
    if(sig===signature)return;signature=sig;wanted=tiles;
    for(const t of tiles){const k=tileKey(t);if(failed.has(k)&&Date.now()-failed.get(k)>30000)failed.delete(k);}
    state=tiles.some(t=>cache.has(tileKey(t)))?'online':'loading';schedule(180);
   },
-  tiles(){if(!eligible||blocked)return undefined;const rasters=wanted.map(t=>cache.get(tileKey(t))).filter(Boolean);return rasters.length?rasters:undefined;},
+  tiles(){
+   if(!eligible||blocked||!viewport||!wanted.length)return undefined;
+   const target=new Set(wanted.map(tileKey)),rasters=wanted.map(t=>cache.get(tileKey(t))).filter(Boolean);
+   // Use previously viewed tiles while the current resolution is still arriving.
+   // Never fetch fallback tiles: this is a display-only reuse of the in-memory cache.
+   const z=wanted[0].z,intersects=key=>{const [level,x,y]=key.split('/').map(Number),size=3600000/2**level,left=x*size-1800000,top=y*size-1800000;return left<viewport.x+viewport.w&&left+size>viewport.x&&top<viewport.y+viewport.h&&top+size>viewport.y;};
+   const fallback=rasters.length===wanted.length?[]:[...cache.entries()].filter(([key])=>!target.has(key)&&intersects(key)).sort((a,b)=>Math.abs(Number(a[0].split('/')[0])-z)-Math.abs(Number(b[0].split('/')[0])-z)).slice(0,24).sort((a,b)=>Number(a[0].split('/')[0])-Number(b[0].split('/')[0])).map(([,r])=>r);
+   return fallback.length||rasters.length?[...fallback,...rasters]:undefined;
+  },
   state(){return eligible?(blocked?'denied':state):'offline';},
   enabled(key){return !off.has(key)&&!blocked;},
   disable(key){off.add(key);eligible=false;wanted=[];signature='';generation++;stopTimer();state='offline';},

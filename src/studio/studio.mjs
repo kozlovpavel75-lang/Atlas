@@ -48,13 +48,11 @@ const drawingNames={...SHAPE_NAMES,rect:'Блок'};
 const svgNS='http://www.w3.org/2000/svg';
 const drawingSheet=()=>!['GEO','TIME'].includes(sheet().module);
 const native=window.atlasStudio;
-let osmView=null;
 const mapKey=()=>history.project.id+'/'+sheet().id;
-const live=liveMap(native,()=>{if(history&&sheet().module==='GEO'){refreshGeo();drawCanvas();}});
+const live=liveMap(native,()=>{if(history&&sheet().module==='GEO'){drawCanvas();refreshGeo();}});
 const currentOsm=()=>sheet().module==='GEO'&&!fileProtected&&sheet().geoOverview!==false&&!sheet().basemap?.visible?live.tiles():undefined;
 function setOnline(on){if(on){if(fileProtected){status('Для захищеного проєкту онлайн-карту вимкнено');return;}live.enable(mapKey());}else live.disable(mapKey());drawCanvas();refreshGeo();}
 function onlineState(){return fileProtected?'protected':!native?.visibleOsm?'offline':live.state();}
-function showOsm(raster){setOnline(!!raster);}
 const sheet=()=>history.project.sheets.find(s=>s.id===sheetId)??history.project.sheets[0];
 let indexedElements, elementsById;
 function get(id){
@@ -83,11 +81,11 @@ function create(label,shape='rect',x=60,y=60,parentId){
   },false).createdId;
 }
 function fullDemo(){
-  osmView=null;fileToken=null;fileProtected=false;history=new ProjectHistory(createStudioDemo());
+  fileToken=null;fileProtected=false;history=new ProjectHistory(createStudioDemo());
   sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;draw();fit();
 }
-function demo(){osmView=null;fileToken=null;fileProtected=false;history=new ProjectHistory(createProject('ATLAS · Демонстрація','FLOW'));sheetId=sheet().id;layerId=sheet().layers[0].id;const a=create('Вхідні дані','round',80,100),b=create('Перевірка джерел','rect',360,100),c=create('Підтверджено?','diamond',650,100),d=create('Аналітичний висновок','round',900,100),e=create('Уточнення','rect',650,300);for(const [from,to] of [[a,b],[b,c],[c,d],[c,e]])edit('connect',{layerId,from,to},false);selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();fit();}
-function newProject(){if(dirty&&!confirm('Поточні зміни буде втрачено. Продовжити?'))return;osmView=null;fileToken=null;fileProtected=false;const project=createProject('Новий проєкт',$('module').value);project.sheets[0].name=defaultSheetNames[$('module').value];history=new ProjectHistory(project);sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();}
+function demo(){fileToken=null;fileProtected=false;history=new ProjectHistory(createProject('ATLAS · Демонстрація','FLOW'));sheetId=sheet().id;layerId=sheet().layers[0].id;const a=create('Вхідні дані','round',80,100),b=create('Перевірка джерел','rect',360,100),c=create('Підтверджено?','diamond',650,100),d=create('Аналітичний висновок','round',900,100),e=create('Уточнення','rect',650,300);for(const [from,to] of [[a,b],[b,c],[c,d],[c,e]])edit('connect',{layerId,from,to},false);selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();fit();}
+function newProject(){if(dirty&&!confirm('Поточні зміни буде втрачено. Продовжити?'))return;fileToken=null;fileProtected=false;const project=createProject('Новий проєкт',$('module').value);project.sheets[0].name=defaultSheetNames[$('module').value];history=new ProjectHistory(project);sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();}
 function fit(){
   const active=sheet();
   const b=renderSheet(history.project,active.id,{measure,boundsOnly:true}).bounds;
@@ -237,7 +235,7 @@ function syncCanvasOverlays(project){
     overlayPosition(resizeHandle,end.x-6,end.y-6);
   }
   if(inlineId&&e?.id===inlineId){
-    const center=g?toScreen({x:g.x+g.w/2,y:g.y+g.h/2}):{x:ui.clientWidth/2,y:70};
+    const center=e.kind==='geo'?toScreen(projectGeo(e.geometry.type==='Point'?e.geometry.coordinates:e.geometry.type==='Polygon'?e.geometry.coordinates[0][0]:e.geometry.coordinates[0])):g?toScreen({x:g.x+g.w/2,y:g.y+g.h/2}):{x:ui.clientWidth/2,y:70};
     overlayPosition(editor,Math.max(8,Math.min(center.x-editor.offsetWidth/2,ui.clientWidth-editor.offsetWidth-8)),
       Math.max(50,Math.min(center.y-editor.offsetHeight/2,ui.clientHeight-editor.offsetHeight-8)));
   }
@@ -333,7 +331,7 @@ function chooseGeoTool(mode){
  status(mode==='select'?'Перетягуйте карту або об’єкт':mode==='pin'||mode==='text'?'Клацніть потрібне місце':mode==='circle'?'Клацніть центр і край кола':mode==='rectangle'?'Клацніть два протилежні кути':mode==='freehand'?'Затисніть ЛКМ і малюйте':'Клацайте вершини · Enter або Готово для завершення');
 }
 function addGeoDrawing(mode,points){
- const geometry=geoDrawing(mode,points),label=GEO_DRAW_NAMES[mode];
+ const geometry=geoDrawing(mode,points),label=mode==='text'?'Напис':mode==='pin'?'Позначка':'';
  const ids=addGeo(history,{revision:history.project.revision,sheetId,layerId,features:[{label,geometry,geoDraw:geoDecor(mode),style:geoStyle()}]});
  dirty=true;setTool('select');pick(ids[0]);if(mode==='text')startInline(get(ids[0]));
 }
@@ -543,7 +541,7 @@ ui.addEventListener('pointerup',event=>{
     draw();
   });
 });
-for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{if(gesture){gesture=null;draw();}});
+for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{if(gesture){const mode=gesture.mode;gesture=null;if(mode==='geo-freehand')setTool('select');draw();}});
 
 function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
   const actions=[];
@@ -658,7 +656,7 @@ if(native){
       const result=recover?await native.recover(password):await native.open(password);
       if(!result)return;
       history=result.history===undefined?new ProjectHistory(result.project):ProjectHistory.restore(result.project,result.history);
-      osmView=null;fileToken=result.token;fileProtected=result.protected;checkpointRevision=history.project.revision;
+      fileToken=result.token;fileProtected=result.protected;checkpointRevision=history.project.revision;
       sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];pending=null;gesture=null;dirty=recover||result.legacy;
       draw();fit();status(recover?'Копію відкрито · збережіть в окремий файл':result.legacy?'Проєкт 0.2 імпортовано · збережіть в окремий файл':'Проєкт відкрито');
     });
@@ -768,7 +766,7 @@ window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();}
 window.addEventListener('blur',stopSpacePan);
 const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
-const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,showOsm,setOnline,onlineState,clearOnline:()=>{live.reset();setOnline(false);},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
+const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,center:()=>inverseGeo(screenToWorld({x:ui.clientWidth/2,y:ui.clientHeight/2},camera)),layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,setOnline,onlineState,clearOnline:()=>{live.reset();setOnline(false);},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
 const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>{sheetId=id;layerId=sheet().layers[0].id;selected=[];pending=null;draw();fit();}});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});

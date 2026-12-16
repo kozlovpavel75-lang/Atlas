@@ -143,6 +143,12 @@ export function renderGeo(project,sheet,{
   const ordered=[...features].reverse().sort((a,b)=>Number(b.active)-Number(a.active)||types[a.g.type]-types[b.g.type]);
   for(const feature of ordered){
     if(!feature.name)continue;
+    if(feature.e.geoDraw?.mode==='text'){
+      const a=feature.points[0];if(!pointInView(a,v))continue;
+      const label={x:a.x,y:a.y,size:16,text:feature.name.slice(0,500)};
+      layout.reserve({x:a.x,y:a.y-17*unit,w:Math.max(1,measure(label.text)*unit*16/14),h:20*unit});
+      captions.push(mapLabel(label,unit,{color:col(feature.e.style?.stroke,'#162b38'),weight:600,feature,editor}));continue;
+    }
     const anchors=geoLabelAnchors(feature.g.type,feature.points,v);
     const centered=feature.g.type!=='Point';
     const label=layout.place(feature.name,anchors,{size:14,gap:centered?11:14,centered});
