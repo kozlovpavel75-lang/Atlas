@@ -3,7 +3,7 @@ import { ProjectHistory } from './history.mjs';
 import { makeStarter } from './wizard.mjs';
 import { createRelation } from './link.mjs';
 import { addGeo } from './geo.mjs';
-import { addEvent, structureRelation } from './time-structure.mjs';
+import { addEvent, structureRelation, setTimelineView } from './time-structure.mjs';
 import { addLane, addPlanMark, calibratePlan, setProcess } from './flow-plan.mjs';
 import { putVisual } from './info-free.mjs';
 import { putComponent } from './components.mjs';
@@ -64,9 +64,10 @@ export function createStudioDemo() {
     {label:'Умовний пункт Б',geometry:{type:'Point',coordinates:[30.7,46.5]}},
     {label:'Умовний маршрут',geometry:{type:'LineString',coordinates:[[24.0,49.8],[26.5,49.4],[28.5,48.9],[30.7,46.5]]}},
   ]}));
-  addEvent(h,options('TIME',{label:'Старт навчального проєкту',date:{kind:'exact',start:'2026-12-10'},participantIds:[lab.id]}));
-  addEvent(h,options('TIME',{label:'Орієнтовна демонстрація',date:{kind:'approximate',start:'2026-12',end:'2026-12'},participantIds:[group.id]}));
+  addEvent(h,options('TIME',{label:'Старт навчального проєкту',category:'Планування',confidence:'confirmed',date:{kind:'exact',start:'2026-12-10'},participantIds:[lab.id]}));
+  addEvent(h,options('TIME',{label:'Орієнтовна демонстрація',category:'Програма',confidence:'hypothesis',relatedEventIds:[h.project.events[0].id],date:{kind:'approximate',start:'2026-12',end:'2026-12'},participantIds:[group.id]}));
   addEvent(h,options('TIME',{label:'Окрема презентація',date:{kind:'unknown'}}));
+  setTimelineView(h,{revision:h.project.revision,sheetId:sheet('TIME').id,mode:'lanes'});
   const flow = sheet('FLOW');
   addLane(h,options('FLOW',{label:'Оцінювання матеріалів',geometry:{x:28,y:63,w:1062,h:330}}));
   const decision = flow.elements.find(e=>e.shape==='diamond');

@@ -51,7 +51,7 @@ const layer=(id,name)=>({id,name,visible:true,locked:false,opacity:1});
 const paper={kind:'solid',color:'#f4f1e9'};
 p.sheets=specs.map(([id,module,name])=>({id,module,name,layers:[layer(id+'-base','Основний'),layer(id+'-detail','Деталі')],elements:[],
   ...(module==='INFO'?{page:{w:1440,h:810},backgrounds:{screen:paper,export:paper}}:{}),
-  ...(id==='scale'?{timelineView:'scale'}:{}),
+  ...(id==='scale'?{timelineView:'scale'}:id==='time'?{timelineView:'lanes'}:{}),
 }));
 p.sources=[{id:'demo-brief',title:'Вигаданий навчальний бриф',note:'Усі дані створено для демонстрації ATLAS.'}];
 const facts=[
@@ -93,21 +93,22 @@ chart('brief','Записи за тижнями','line',at(34,305,665,460),rows(
 
 const views={};
 for(const [i,[entityId,label]] of facts.entries()){
-  const spots=[[344,112],[48,177],[28,330],[585,330],[600,106],[309,490]];
-  const [x,y]=spots[i];views[entityId]=shape('link',label,at(x,y,244,100),{entityId,kind:['round','person','round','hexagon','pin','round'][i],tone:i===0?'ink':i%2?'steel':'paper'});
+  const spots=[[465,70],[465,330],[45,330],[885,330],[45,620],[885,620]];
+  const [x,y]=spots[i];views[entityId]=shape('link',label,at(x,y,310,180),{entityId,kind:'round',tone:i===0?'ink':i%2?'steel':'paper'});
 }
 for(const [a,b,label,mode,confidence,waypoints] of [
   ['hub','lead','координує','straight','confirmed',[]],
   ['hub','ops','програма','orthogonal','confirmed',[]],
   ['hub','tech','обладнання','auto','confirmed',[]],
-  ['partner','tech','можлива підтримка','curve','hypothesis',[{x:615,y:515}]],
-  ['ops','venue','бронювання','manual','disputed',[{x:300,y:282},{x:665,y:282}]],
+  ['partner','tech','можлива підтримка','curve','hypothesis',[{x:1240,y:560}]],
+  ['ops','venue','бронювання','auto','disputed',[]],
 ]){
   createRelation(h,{...req('link',true),from:views[a],to:views[b],label,confidence,sourceIds:['demo-brief'],validFrom:'2026-11-09',connection:{mode,waypoints,arrow:'end'}});
 }
 const card={category:'Координаторка',description:'Вигадана контактна особа. Узгоджує терміни, матеріали і залежності між командами.',tags:['програма','запуск'],confidence:'confirmed',fields:[{name:'Роль',value:'Координація відкриття'},{name:'Канал',value:'Навчальний внутрішній канал'}]};
-saveObjectCard(h,{revision:h.project.revision,sheetId:'link',id:views.lead,label:'Марія Левченко',shape:'round',card,photo:{data:avatar,fit:'cover',layout:'avatar'}});
-executePresentationCommand(h,{revision:h.project.revision,sheetId:'link',type:'legend',legend:{mode:'manual',scope:'sheet',ids:[],dimensions:['confidence'],rows:[{label:'Фактичний зв’язок',color:'#315b71',symbol:'connector'},{label:'Картка спільної сутності',color:'#e8eff3',symbol:'round'}],position:{x:915,y:114},visible:true,pinned:false}});
+saveObjectCard(h,{revision:h.project.revision,sheetId:'link',id:views.lead,label:'Марія Левченко',shape:'round',card,photo:{data:avatar,fit:'cover',layout:'avatar'},display:{mode:'detailed',summary:'Узгодження термінів',fields:['Роль']}});
+for(const [id,label,category] of facts.filter(([id])=>id!=='lead'))saveObjectCard(h,{revision:h.project.revision,sheetId:'link',id:views[id],label,shape:'round',card:{category,description:'Вигадана навчальна сутність.',confidence:'confirmed',tags:[],fields:[{name:'Функція',value:{hub:'Навчальний проєкт',ops:'Підготовка програми',tech:'Обладнання',venue:'Проведення занять',partner:'Партнерська підтримка'}[id]}]},display:{mode:'detailed',summary:'',fields:['Функція']}});
+executePresentationCommand(h,{revision:h.project.revision,sheetId:'link',type:'legend',legend:{mode:'manual',scope:'sheet',ids:[],dimensions:['confidence'],rows:[{label:'Фактичний зв’язок',color:'#315b71',symbol:'connector'},{label:'Картка спільної сутності',color:'#e8eff3',symbol:'round'}],position:{x:45,y:70},visible:true,pinned:false}});
 
 function geo(s,mode,label,coords,color,entityId){
   addGeo(h,{...req(s),features:[{label,geometry:geoDrawing(mode,coords.map(projectGeo)),...(entityId?{entityId}:{}),
@@ -133,7 +134,7 @@ for(const [label,date,category,color,person] of [
   ['Відкриття',{kind:'exact',start:'2026-12-15T10:00:00+02:00'},'Подія','#367a70','hub'],
   ['Фінальна зустріч партнерів',{kind:'unknown'},'Очікується','#725467','partner'],
 ]){
-  const view=addEvent(h,{...req('time'),label,date,category,color,participantIds:[person],sourceIds:['demo-brief'],description:'Умовна подія сценарію запуску.'});
+  const prev=h.project.events.at(-1);const view=addEvent(h,{...req('time'),label,date,category,color,confidence:date.kind==='approximate'||date.kind==='unknown'?'hypothesis':'confirmed',...(person==='lead'?{photoData:avatar}:{}),...(prev&&date.kind!=='unknown'?{relatedEventIds:[prev.id]}:{}),participantIds:[person],sourceIds:['demo-brief'],description:'Умовна подія сценарію запуску.'});
   addEvent(h,{...req('scale'),eventId:sheet('time').elements.find(e=>e.id===view).fact.id});
 }
 
@@ -169,7 +170,10 @@ const marks=[
   ['column','',[[475,176],[499,201]]],['stairs','Сходи',[[654,422],[778,525]]],
   ['route','Шлях від входу',[[161,534],[400,534],[528,384],[614,384],[665,337]]],['callout','Робоча зона',[[680,257],[909,276]]],
 ];
-for(const [mark,label,points,thickness] of marks)addPlanMark(h,{...req('plan'),mark,label,points,thickness});
+for(const [mark,label,points,thickness] of marks)addPlanMark(h,{...req('plan'),mark,label,points,thickness,...(mark==='room'?{zone:label==='Зала 1'?'public':'work'}:mark==='furniture'?{symbol:label==='Круглий стіл'?'meeting':'desk'}:mark==='route'?{routeColor:'#b24e45'}:{})});
+for(const [symbol,points] of [['sofa',[[125,140],[245,190]]],['plant',[[480,120],[523,163]]],['desk',[[125,350],[225,425]]],['cabinet',[[480,440],[530,520]]],['plant',[[765,120],[805,160]]],['server',[[765,340],[805,400]]]])addPlanMark(h,{...req('plan'),mark:'furniture',symbol,points,label:''});
+addPlanMark(h,{...req('plan',true),mark:'marker',points:[[400,380]],label:'1'});
+executePresentationCommand(h,{revision:h.project.revision,sheetId:'plan',type:'legend',legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['symbol','category'],rows:[],position:{x:960,y:105},visible:true,pinned:false}});
 caption('plan','ПЛАН 18 × 12 М / КАЛІБРОВАНО',100,604,720);
 
 const chartRows=rows(['Графи',12],['Карти',7],['Плани',5]);
