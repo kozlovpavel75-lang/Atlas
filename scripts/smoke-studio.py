@@ -93,7 +93,6 @@ def smoke(page):
     canvas_count('connector', 5)
     expect(q('[data-tool="select"]')).to_have_class('active')
     check('FLOW: two-click connector guidance and one-shot tool')
-    edge=q('#canvas [data-kind="connector"]').filter(has=q('[data-route-points]'))
     expect(q('#canvas [data-edge-handle="start"]')).to_have_count(1)
     expect(q('#canvas [data-edge-handle="end"]')).to_have_count(1)
     click('#canvasMenuButton')

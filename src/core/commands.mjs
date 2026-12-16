@@ -1,4 +1,5 @@
 import {SHAPE_NAMES} from './canvas.mjs';
+import {validateConnection} from './routing.mjs';
 import { uuid } from './ids.mjs';
 import { MODULES, makeEntity, entityView } from './project.mjs';
 import { groupDescendants } from './groups.mjs';
@@ -87,7 +88,7 @@ export function executeCommand(session,cmd){
       for(const e of items){if(patch&&e.kind!=='shape')fail('Only shapes support this style command');const next=patch?{...e,style:{...e.style,...patch}}:moveView(e,cmd.dx,cmd.dy);ops.push(replace('elements',next,s.id));}
     }else if(cmd.type==='connection'){
       const [e]=selected(s,[cmd.elementId]);if(e.kind!=='connector')fail('Select a connector');
-      ops=[replace('elements',{...e,connection:cmd.connection},s.id)];
+      ops=[replace('elements',{...e,connection:validateConnection(cmd.connection)},s.id)];
     }else if(cmd.type==='connect'){
       editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,...(cmd.connection===undefined?{}:{connection:cmd.connection}),resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
     }else if(cmd.type==='deleteViews'){

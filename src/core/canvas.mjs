@@ -36,7 +36,7 @@ export function shapeContains(g,kind,p){
  if(kind==='ellipse'||kind==='circle')return x*x+y*y<=1;
  if(kind==='diamond')return x+y<=1;
  const polygon=shapePolygon(g,kind);if(!polygon)return x<=1&&y<=1;
- let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];const dx=b.x-a.x,dy=b.y-a.y,px=p.x-a.x,py=p.y-a.y;if(Math.abs(dx*py-dy*px)<=1e-8*Math.max(1,Math.hypot(dx,dy))&&px*dx+py*dy>=-1e-8&&px*dx+py*dy<=dx*dx+dy*dy+1e-8)return true;if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;
+ let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];const dx=b.x-a.x,dy=b.y-a.y,px=p.x-a.x,py=p.y-a.y;if(dx*dx+dy*dy>1e-16&&Math.abs(dx*py-dy*px)<=1e-8*Math.max(1,Math.hypot(dx,dy))&&px*dx+py*dy>=-1e-8&&px*dx+py*dy<=dx*dx+dy*dy+1e-8)return true;if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;
 }
 export function perimeter(g,kind,toward){
  rect(g);point(toward);const cx=g.x+g.w/2,cy=g.y+g.h/2;let dx=toward.x-cx,dy=toward.y-cy;if(dx===0&&dy===0)dx=1;

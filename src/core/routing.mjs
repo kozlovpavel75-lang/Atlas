@@ -26,7 +26,7 @@ export function routeForEditor(start,end,obstacles,{clearance=8,maxObstacles=8}=
 export const CONNECTION_MODES=['auto','straight','orthogonal','manual','curve'];
 const bounded=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 export function validateConnection(c){
- if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!['mode','start','end','waypoints','arrow'].includes(k))||!CONNECTION_MODES.includes(c.mode)||!Array.isArray(c.waypoints)||c.waypoints.length>32||c.waypoints.some(p=>!p||Object.keys(p).some(k=>!['x','y'].includes(k))||!bounded(p.x,-1e7,1e7)||!bounded(p.y,-1e7,1e7))||['start','end'].some(k=>c[k]!==undefined&&!bounded(c[k],-Math.PI,Math.PI))||c.arrow!==undefined&&!['none','start','end','both'].includes(c.arrow))throw Error('Invalid connector routing');
+ if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!['mode','start','end','waypoints','arrow'].includes(k))||!CONNECTION_MODES.includes(c.mode)||!Array.isArray(c.waypoints)||c.waypoints.length>32||c.waypoints.some(p=>!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).some(k=>!['x','y'].includes(k))||!bounded(p.x,-1e7,1e7)||!bounded(p.y,-1e7,1e7))||['start','end'].some(k=>c[k]!==undefined&&!bounded(c[k],-Math.PI,Math.PI))||c.arrow!==undefined&&!['none','start','end','both'].includes(c.arrow))throw Error('Invalid connector routing');
  return c;
 }
 // Store an angle in normalized coordinates, not a screen pixel. Resizing or moving the
@@ -45,7 +45,7 @@ function lead(g,p){
  return Math.abs(dx/g.w)>=Math.abs(dy/g.h)?{x:dx<0?g.x-12:g.x+g.w+12,y:p.y}:{x:p.x,y:dy<0?g.y-12:g.y+g.h+12};
 }
 export function connectionRoute(a,ak,b,bk,connection,obstacles){
- const c=connection??{mode:'auto',waypoints:[]},stops=c.waypoints??[],mode=c.mode;
+ const c=connection??{mode:'auto',waypoints:[]},mode=c.mode,stops=mode==='straight'?[]:c.waypoints??[];
  const start=anchorPoint(a,ak,c.start,stops[0]??center(b)),end=anchorPoint(b,bk,c.end,stops.at(-1)??center(a));
  if(mode==='straight')return {ok:true,points:[start,end],start,end};
  if(mode==='manual'||mode==='curve')return {ok:true,points:simplify([start,...stops,end]),start,end};

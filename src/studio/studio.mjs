@@ -205,6 +205,7 @@ function renameable(element){
   return element?.kind==='shape'||element?.kind==='group'||(element?.kind==='connector'&&!element.fact);
 }
 function elementAt(event){
+  const handle=event.target.closest('[data-edge-id]');if(handle&&ui.contains(handle))return get(handle.dataset.edgeId);
   const target=event.target.closest('[data-element]')??document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-element]');
   return target&&ui.contains(target)?get(target.dataset.element):undefined;
 }
@@ -302,7 +303,7 @@ const connectionOf=e=>e.connection??{mode:'auto',waypoints:[]};
 function renderedRoute(e){const group=[...ui.querySelectorAll('[data-route-points]')].find(n=>n.dataset.element===e.id);return group?JSON.parse(group.dataset.routePoints):[];}
 function customRoute(e){const c=connectionOf(e);if(['manual','curve'].includes(c.mode))return structuredClone(c);return {...c,mode:'manual',waypoints:renderedRoute(e).slice(1,-1).slice(0,32)};}
 function changeConnection(e,patch){if(!editable(e))throw Error('Шар заблоковано');edit('connection',{elementId:e.id,connection:{...connectionOf(e),...patch}});}
-function addRoutePoint(e,position){const route=customRoute(e),points=renderedRoute(e);if(route.waypoints.length>=32||points.length<2)throw Error('Ліміт точок маршруту');const i=Math.min(route.waypoints.length,nearestSegment(points,position));route.waypoints.splice(i,0,position);changeConnection(e,route);}
+function addRoutePoint(e,position){const route=customRoute(e),points=renderedRoute(e);if(route.waypoints.length>=32||points.length<2)throw Error('Ліміт точок маршруту');const i=Math.min(route.waypoints.length,nearestSegment([points[0],...route.waypoints,points.at(-1)],position));route.waypoints.splice(i,0,position);changeConnection(e,route);}
 function beginEdgeHandle(event,handle){
  const e=get(handle.dataset.edgeId);if(e?.kind!=='connector'||!editable(e))return;
  const key=handle.dataset.edgeHandle,route=key==='start'||key==='end'?structuredClone(connectionOf(e)):customRoute(e);
@@ -495,10 +496,14 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     if(only?.kind==='connector'){
       const c=connectionOf(only);
       for(const [mode,title] of [['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Під прямим кутом'],['manual','Вільний'],['curve','Плавна крива']])add('route-'+mode,(c.mode===mode?'✓ ':'')+title,()=>{
-        if(mode==='manual'||mode==='curve'){const route=customRoute(only);changeConnection(only,{...route,mode});}else changeConnection(only,{mode,waypoints:[]});
+        if(mode==='manual'||mode==='curve'){
+          const route=customRoute(only),points=renderedRoute(only);
+          if(mode==='curve'&&!route.waypoints.length&&points.length>=2){const a=points[0],b=points.at(-1),dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1,offset=Math.min(60,length*.18);route.waypoints.push({x:(a.x+b.x)/2-dy/length*offset,y:(a.y+b.y)/2+dx/length*offset});}
+          changeConnection(only,{...route,mode});
+        }else changeConnection(only,{mode,waypoints:mode==='orthogonal'?c.waypoints:[]});
       },locked);
       const points=renderedRoute(only);
-      add('route-add-point','Додати точку маршруту',()=>addRoutePoint(only,atCursor?point(event):points[Math.floor(points.length/2)]),locked||points.length<2);
+      add('route-add-point','Додати точку маршруту',()=>addRoutePoint(only,atCursor?point(event):{x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2}),locked||points.length<2);
       add('route-remove-point','Видалити найближчу точку',()=>{const route=customRoute(only),p=atCursor?point(event):route.waypoints.at(-1);if(!p||!route.waypoints.length)return;let i=0;route.waypoints.forEach((q,j)=>{if(Math.hypot(q.x-p.x,q.y-p.y)<Math.hypot(route.waypoints[i].x-p.x,route.waypoints[i].y-p.y))i=j;});route.waypoints.splice(i,1);changeConnection(only,route);},locked||(!c.waypoints.length&&points.length<=2));
       add('route-reset','Скинути кріплення і маршрут',()=>edit('connection',{elementId:only.id,connection:{mode:'auto',waypoints:[],...(c.arrow?{arrow:c.arrow}:{})}}),locked);
       actions.push(null);
