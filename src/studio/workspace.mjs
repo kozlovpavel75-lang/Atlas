@@ -225,6 +225,7 @@ body[data-ui-theme=light] #canvasMenu [data-action=delete]:is(:hover:not(:disabl
 #canvas[data-placing=true],#canvas.geo-pin{cursor:crosshair}
 #canvas.space-pan,#canvas.panning{cursor:grab}
 #canvas.space-pan [data-element],#canvas.panning [data-element]{cursor:inherit}
+#canvas.grabbing,#canvas.grabbing [data-element]{cursor:grabbing}
 #canvas:focus-visible{outline:2px solid var(--canvas-focus);outline-offset:-2px}
 #canvas [data-editor=true] rect,#canvas [data-connector-preview]{stroke:var(--canvas-focus)}
 #canvas [data-edge-handle]{cursor:grab;touch-action:none}#canvas [data-edge-handle]:active{cursor:grabbing}

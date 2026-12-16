@@ -94,13 +94,28 @@ function fullDemo(){
 }
 function demo(){fileToken=null;fileProtected=false;history=new ProjectHistory(createProject('ATLAS · Демонстрація','FLOW'));sheetId=sheet().id;layerId=sheet().layers[0].id;const a=create('Вхідні дані','round',80,100),b=create('Перевірка джерел','rect',360,100),c=create('Підтверджено?','diamond',650,100),d=create('Аналітичний висновок','round',900,100),e=create('Уточнення','rect',650,300);for(const [from,to] of [[a,b],[b,c],[c,d],[c,e]])edit('connect',{layerId,from,to},false);selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();fit();}
 function newProject(){if(dirty&&!confirm('Поточні зміни буде втрачено. Продовжити?'))return;fileToken=null;fileProtected=false;const project=createProject('Новий проєкт',$('module').value);project.sheets[0].name=defaultSheetNames[$('module').value];history=new ProjectHistory(project);sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();}
+function canvasInsets(){
+  const canvas=ui.getBoundingClientRect();
+  const toolbar=ui.parentElement.querySelector('.canvas-toolbar').getBoundingClientRect();
+  const actions=ui.parentElement.querySelector('.canvas-actions').getBoundingClientRect();
+  const limit=canvas.height/4;
+  return {
+    top:Math.min(limit,Math.max(16,toolbar.bottom-canvas.top+12)),
+    bottom:Math.min(limit,Math.max(16,canvas.bottom-actions.top+12)),
+  };
+}
 function fit(){
   const active=sheet();
   const b=renderSheet(history.project,active.id,{measure,boundsOnly:true}).bounds;
-  if(active.module==='TIME'){const z=Math.min(Math.max(1,ui.clientWidth)/b.w,1.2);camera={zoom:z,x:(ui.clientWidth-b.w*z)/2,y:52};drawCanvas();return;}
-  const margin=active.module==='GEO'?Math.min(58,ui.clientHeight/5):0;
-  const z=Math.max(.00001,Math.min(Math.max(1,ui.clientWidth)/Math.max(1,b.w),Math.max(1,ui.clientHeight-2*margin)/Math.max(1,b.h),1.5));
-  camera={zoom:z,x:(ui.clientWidth-b.w*z)/2-b.x*z,y:(ui.clientHeight-b.h*z)/2-b.y*z};
+  const {top,bottom}=canvasInsets();
+  const width=Math.max(1,ui.clientWidth-32),height=Math.max(1,ui.clientHeight-top-bottom);
+  if(active.module==='TIME'){
+    const zoom=Math.min(width/b.w,1.2);
+    camera={zoom,x:(ui.clientWidth-b.w*zoom)/2,y:top};
+  }else{
+    const zoom=Math.max(.00001,Math.min(width/Math.max(1,b.w),height/Math.max(1,b.h),1.5));
+    camera={zoom,x:(ui.clientWidth-b.w*zoom)/2-b.x*zoom,y:top+(height-b.h*zoom)/2-b.y*zoom};
+  }
   drawCanvas();
 }
 function containsViewport(outer,inner){
@@ -442,8 +457,9 @@ ui.addEventListener('pointerdown',event=>{
   act(()=>{
     const start=point(event),element=elementAt(event);
     ui.focus({preventScroll:true});
-    if(tool==='pan'||spacePan||event.button===1){
-      capture(event,{mode:'pan',x:event.clientX,y:event.clientY,camera:{...camera}});return;
+    const empty=tool==='select'&&!element&&!event.shiftKey;
+    if(tool==='pan'||spacePan||event.button===1||empty){
+      capture(event,{mode:'pan',camera:{...camera},empty:empty&&event.button===0&&!spacePan});return;
     }
     if(sheet().module==='GEO'){geoPress(event,start,element);return;}
     if(sheet().module==='PLAN'){if(planPress(event,start,element))return;const v=event.target.closest('[data-plan-vertex]');if(v&&element?.kind==='planMark'&&editable(element)){capture(event,{mode:'plan-vertex',start,element,index:Number(v.dataset.planVertex),revision:history.project.revision});return;}}
@@ -510,7 +526,11 @@ ui.addEventListener('pointermove',event=>{
   act(()=>{
     const g=gesture;
     if(g.mode==='pan'){
-      camera={...g.camera,x:g.camera.x+event.clientX-g.x,y:g.camera.y+event.clientY-g.y};
+      const x=event.clientX-g.clientX,y=event.clientY-g.clientY;
+      if(!g.moved&&Math.hypot(x,y)<4)return;
+      g.moved=true;
+      ui.classList.add('grabbing');
+      camera={...g.camera,x:g.camera.x+x,y:g.camera.y+y};
       scheduleCameraPaint();return;
     }
     if(g.mode==='click')return;
@@ -554,7 +574,7 @@ ui.addEventListener('pointermove',event=>{
 // The SVG is repainted when selection changes. Match successive clicks by model ID
 // so a redraw between clicks does not turn a double-click into two separate actions.
 function handleCanvasClick(event,finished){
-  if(tool!=='select'||event.pointerType!=='mouse'||!['drag','marquee','click'].includes(finished.mode))return false;
+  if(tool!=='select'||event.pointerType!=='mouse'||!(['drag','marquee','click'].includes(finished.mode)||finished.empty))return false;
   const {clientX,clientY,timeStamp}=event;
   const moved=Math.hypot(clientX-finished.clientX,clientY-finished.clientY)>5;
   if(moved){lastCanvasClick=null;return false;}
@@ -575,7 +595,12 @@ ui.addEventListener('pointerup',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
   const g=gesture;gesture=null;
   act(()=>{
-    if(g.mode==='pan'){scheduleCameraPaint();return;}
+    if(g.mode==='pan'){
+      ui.classList.remove('grabbing');
+      if(g.moved||!g.empty){lastCanvasClick=null;scheduleCameraPaint();return;}
+      if(!drawingSheet()||!handleCanvasClick(event,g))pick(null);
+      return;
+    }
     if(g.mode==='geo-freehand'){if(geoDraft.length>=2)finishGeoDrawing();else{setTool('select');draw();}return;}
     if(g.mode==='geo-move'||g.mode==='geo-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;}finally{draw();}return;}
     if(g.mode==='plan-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.preview})||dirty;}finally{draw();}return;}
@@ -593,7 +618,7 @@ ui.addEventListener('pointerup',event=>{
     draw();
   });
 });
-for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{if(gesture){const mode=gesture.mode;gesture=null;if(mode==='geo-freehand')setTool('select');draw();}});
+for(const event of ['pointercancel','lostpointercapture'])ui.addEventListener(event,()=>{ui.classList.remove('grabbing');if(gesture){const mode=gesture.mode;gesture=null;if(mode==='geo-freehand')setTool('select');draw();}});
 
 function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
   const actions=[];
@@ -688,13 +713,23 @@ $('canvasMenuButton').onclick=()=>{
   const anchor=$('canvasMenuButton'),r=anchor.getBoundingClientRect();
   showCanvasMenu({clientX:r.left,clientY:r.bottom+6},chosen()[0],{anchor});
 };
-ui.addEventListener('wheel',event=>{
+ui.parentElement.addEventListener('wheel',event=>{
+  if(!event.target.closest('#canvas,.canvas-toolbar,.canvas-actions')||event.target.closest('details[open],input,select,textarea'))return;
   event.preventDefault();
-  const r=ui.getBoundingClientRect();
-  const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?r.height:1);
-  if(sheet().module==='TIME'&&!event.ctrlKey&&!event.metaKey){const b=paintedView?.bounds;if(b)camera.y=Math.max(Math.min(52,ui.clientHeight-24-b.h*camera.zoom),Math.min(52,camera.y-delta));drawCanvas();return;}
-  changeZoom({x:event.clientX-r.left,y:event.clientY-r.top},Math.exp(-delta*.0015));
-},{passive:false});
+  const r=ui.getBoundingClientRect(),unit=event.deltaMode===1?16:event.deltaMode===2?r.height:1;
+  const dx=event.deltaX*unit,dy=event.deltaY*unit;
+  const zoomModifier=event.ctrlKey||event.metaKey;
+  if(!zoomModifier&&(event.shiftKey||Math.abs(dx)>Math.abs(dy))){
+    camera.x-=dx||dy;
+    scheduleCameraPaint();return;
+  }
+  if(sheet().module==='TIME'&&!zoomModifier){
+    const b=paintedView?.bounds,{top,bottom}=canvasInsets();
+    if(b)camera.y=Math.max(Math.min(top,ui.clientHeight-bottom-b.h*camera.zoom),Math.min(top,camera.y-dy));
+    scheduleCameraPaint();return;
+  }
+  if(dy!==0)changeZoom({x:event.clientX-r.left,y:event.clientY-r.top},Math.exp(-dy*.0015));
+},{passive:false,capture:true});
 for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
   $(id).onclick=()=>changeZoom({x:ui.clientWidth/2,y:ui.clientHeight/2},factor);
 }
@@ -824,8 +859,10 @@ function replaceProject(action){
 for(const m of MODULES){const o=document.createElement('option');o.value=o.textContent=m;$('module').append(o);}for(const p of builtinStyles()){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('preset').append(o);}
 function stopSpacePan(){spacePan=false;ui.classList.remove('space-pan');}
 window.addEventListener('keydown',event=>{
-  if(event.code==='Space'&&event.target===ui){event.preventDefault();spacePan=true;ui.classList.add('space-pan');return;}
   if(event.target.closest('input,select,textarea')||document.querySelector('dialog[open]')||!$('canvasMenu').hidden)return;
+  if(event.code==='Space'&&(event.target===ui||ui.matches(':hover'))){
+    event.preventDefault();spacePan=true;ui.classList.add('space-pan');return;
+  }
   if(sheet().module==='FREE'&&planDraft.length){if(event.key==='Enter'){event.preventDefault();act(finishFree);return;}if(event.key==='Backspace'){event.preventDefault();planDraft.pop();drawCanvas();return;}}
   if(sheet().module==='PLAN'&&planDraft.length){if(event.key==='Enter'&&planMulti(planTool())){event.preventDefault();act(()=>finishPlanDrawing());return;}if(event.key==='Backspace'){event.preventDefault();planDraft.pop();drawCanvas();return;}}
   if(sheet().module==='GEO'&&geoDraft.length){if(event.key==='Enter'){event.preventDefault();act(finishGeoDrawing);return;}if(event.key==='Backspace'){event.preventDefault();geoDraft.pop();drawCanvas();return;}}
@@ -835,7 +872,7 @@ window.addEventListener('keydown',event=>{
     event.preventDefault();act(event.shiftKey?buttons.redo:buttons.undo);return;
   }
   if(event.key==='Escape'){
-    gesture=null;selected=[];setTool('select');draw();return;
+    gesture=null;ui.classList.remove('grabbing');selected=[];setTool('select');draw();return;
   }
   if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){
     event.preventDefault();showCanvasMenu(viewportCenter(),chosen()[0]);return;
