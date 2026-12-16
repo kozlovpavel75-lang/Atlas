@@ -90,7 +90,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         const opacity=el('input');opacity.type='range';opacity.min='0.05';opacity.max='1';opacity.step='.05';opacity.value=String(e.style?.opacity??1);field('Прозорість',opacity);
         const arrow=select('Напрямок',[['none','Без стрілки'],['start','На початку'],['end','У кінці'],['both','Двостороння']],e.connection?.arrow??(fact?.direction==='undirected'?'none':'end'));
         const mode=select('Маршрут',[['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Прямокутний'],['manual','Вільний'],['curve','Крива']],e.connection?.mode??'auto');
-        const save=button('Застосувати оформлення',()=>api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value}));panel.append(save);
+        const width=el('input');width.type='number';width.min='0.5';width.max='30';width.step='.5';width.value=String(e.appearance?.strokeWidth??2.2);field('Товщина',width);const dash=select('Лінія',[['solid','Суцільна'],['dash','Штрихова'],['dot','Пунктир']],e.appearance?.dash??'solid');const save=button('Застосувати оформлення',()=>{if(!width.reportValidity())return;api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value,width:Number(width.value),dash:dash.value});});panel.append(save);
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
