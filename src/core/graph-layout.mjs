@@ -113,29 +113,32 @@ export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
     const step=k*.3*(1-t/iterations)+1;
     nodes.forEach((p,i)=>{if(p.fixed)return;const f=forces[i];const gravity=.015+.008*Math.log1p(graph.adjacency.get(p.id).size);f.x-=p.x*gravity;f.y-=p.y*gravity;const d=Math.max(step,Math.hypot(f.x,f.y));p.x+=f.x/d*step;p.y+=f.y/d*step;});
   }
-  // Reduce crossings on bounded graphs by exchanging positions of equal-size
-  // neighboring cards only when the local crossing count strictly improves.
-  if(n<=300&&edges.length<=1200){
-    const incident=nodes.map(()=>[]);edges.forEach(([i,j],e)=>{incident[i].push(e);incident[j].push(e);});
+  // Bound crossing reduction by edge count and total pair evaluations. Keep this
+  // optional at large scale: precise pairwise tests can otherwise freeze the UI.
+  if(n<=160&&edges.length<=400){
+    const incident=nodes.map(()=>[]);edges.forEach(([i,j],k)=>{incident[i].push(k);incident[j].push(k);});
     const cross=(a,b,c,d)=>{
       const orient=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
-      return orient(a,b,c)*orient(a,b,d)<0&&orient(c,d,a)*orient(c,d,b)<0;
+      const ab1=orient(a,b,c),ab2=orient(a,b,d),cd1=orient(c,d,a),cd2=orient(c,d,b);
+      return ab1*ab2<0&&cd1*cd2<0;
     };
     const score=(i,j)=>{
       const affected=new Set([...incident[i],...incident[j]]);let total=0;
       for(const e of affected){const [a,b]=edges[e];for(let f=0;f<edges.length;f++){
-        if(f===e||affected.has(f)&&f<e)continue;const [c,d]=edges[f];
-        if(a===c||a===d||b===c||b===d)continue;
+        if(f===e||(affected.has(f)&&f<e))continue;
+        const [c,d]=edges[f];if(a===c||a===d||b===c||b===d)continue;
         if(cross(nodes[a],nodes[b],nodes[c],nodes[d]))total++;
       }}return total;
     };
     for(let pass=0;pass<2;pass++)for(let i=0;i<n;i++){
       const p=nodes[i];if(p.fixed)continue;
-      const candidates=nodes.map((q,j)=>({q,j,d:Math.hypot(p.x-q.x,p.y-q.y)})).filter(({q,j})=>j>i&&!q.fixed&&q.w===p.w&&q.h===p.h).sort((a,b)=>a.d-b.d).slice(0,2);
-      for(const {q,j} of candidates){
-        const before=score(i,j);if(!before)continue;
-        [p.x,q.x]=[q.x,p.x];[p.y,q.y]=[q.y,p.y];
-        if(score(i,j)>=before){[p.x,q.x]=[q.x,p.x];[p.y,q.y]=[q.y,p.y];}
+      const candidates=nodes.map((q,j)=>({q,j,d:Math.hypot(p.x-q.x,p.y-q.y)}))
+        .filter(({q,j})=>j>i&&!q.fixed&&q.w===p.w&&q.h===p.h)
+        .sort((a,b)=>a.d-b.d).slice(0,2);
+      for(const {q} of candidates){
+        const j=nodes.indexOf(q),before=score(i,j);if(!before)continue;
+        const px=p.x,py=p.y;p.x=q.x;p.y=q.y;q.x=px;q.y=py;
+        if(score(i,j)>=before){q.x=p.x;q.y=p.y;p.x=px;p.y=py;}
       }
     }
   }
