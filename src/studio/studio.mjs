@@ -1,5 +1,5 @@
-import {buildGraph,neighborhood} from '../core/graph-intelligence.mjs';
-import {clusterLayout,radialLayout,forceLayout} from '../core/graph-layout.mjs';
+import {buildGraph,neighborhood,shortestPath} from '../core/graph-intelligence.mjs';
+import {clusterLayout,radialLayout,forceLayout,detectCommunities} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
@@ -152,13 +152,14 @@ let graphFocus=null;
 function paintGraphFocus(){
   if(!graphFocus||graphFocus.owner!==history||graphFocus.sheetId!==sheetId)return;
   const s=sheet(),graph=buildGraph(s);
-  if(!graph.nodes.has(graphFocus.root)){graphFocus=null;return;}
-  const ids=neighborhood(graph,graphFocus.root,graphFocus.depth);
-  const visible=new Set(ids.keys());
-  for(const e of s.elements)if(e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to))visible.add(e.id);
+  if(!graph.nodes.has(graphFocus.root)||(graphFocus.end&&!graph.nodes.has(graphFocus.end))){graphFocus=null;return;}
+  const path=graphFocus.end?shortestPath(graph,graphFocus.root,graphFocus.end):null;
+  const ids=graphFocus.end?new Map((path??[]).map((id,i)=>[id,i])):neighborhood(graph,graphFocus.root,graphFocus.depth);
+  const visible=new Set(ids.keys()),elements=new Map(s.elements.map(e=>[e.id,e]));
+  for(const e of s.elements)if(e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to)&&(!path||Math.abs(ids.get(e.from)-ids.get(e.to))===1))visible.add(e.id);
   for(const node of ui.querySelectorAll('[data-element]')){
-    const id=node.dataset.element,e=graph.nodes.get(id)??s.elements.find(e=>e.id===id);
-    if(e&&['shape','connector'].includes(e.kind)&&!visible.has(id))node.style.opacity='.10';
+    const id=node.dataset.element,e=elements.get(id);
+    if(e&&['shape','connector'].includes(e.kind)&&!visible.has(id))node.style.opacity=String(Number(node.getAttribute('opacity')??1)*.10);
   }
 }
 function setGraphFocus(root,depth){
@@ -899,6 +900,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       add('ungroup','Розгрупувати',buttons.ungroup,locked);
     }
     if(actions.length)actions.push(null);
+    if(sheet().module==='LINK'&&chosen().length===2&&chosen().every(e=>e.kind==='shape'))add('graph-path','Показати найкоротший шлях',focusGraphPath);
     if(chosen().length>1&&chosen().every(e=>e.kind==='shape'))add('presentation-grid','Розкласти рівною сіткою',()=>{dirty=arrangePresentationGrid(history,{revision:history.project.revision,sheetId,ids:chosen().map(e=>e.id),columns:Math.ceil(Math.sqrt(chosen().length))})||dirty;draw();},false);
     if(only?.kind==='shape'||multi)add('style','Стиль і заливка…',()=>refreshWorkspace.openPanel('preset'));
     add('properties','Властивості…',()=>refreshWorkspace.openPanel('label'));
@@ -918,6 +920,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     add('module',label,()=>refreshWorkspace.openPanel(id));
     if(sheet().module==='LINK'){
       add('graph-cluster','Компонування за спільнотами',()=>applyGraphLayout('cluster'));
+      add('graph-group','Створити групи спільнот',groupGraphCommunities);
       add('graph-radial','Радіальне компонування',()=>applyGraphLayout('radial'));
       add('graph-force','Силове компонування',()=>applyGraphLayout('force'));
     }
@@ -968,6 +971,26 @@ ui.parentElement.addEventListener('wheel',event=>{
 },{passive:false,capture:true});
 for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
   $(id).onclick=()=>changeZoom({x:ui.clientWidth/2,y:ui.clientHeight/2},factor);
+}
+function focusGraphPath(){
+  const [a,b]=chosen(),path=shortestPath(buildGraph(sheet()),a.id,b.id);
+  if(!path){status('Між об’єктами немає зв’язку');return;}
+  graphFocus={owner:history,sheetId,root:a.id,end:b.id};drawCanvas();status('Найкоротший шлях: '+(path.length-1)+' зв’язків');
+}
+function groupGraphCommunities(){
+  const s=sheet(),graph=buildGraph(s),ops=[];let count=0;
+  for(const community of detectCommunities(graph)){
+    const layers=new Map();
+    for(const id of community){const e=graph.nodes.get(id);if(e.parentGroupId!==undefined||!editable(e))continue;const list=layers.get(e.layerId)??[];list.push(e);layers.set(e.layerId,list);}
+    for(const [layerId,members] of layers){
+      if(members.length<2)continue;
+      const id=uuid();count++;
+      ops.push({action:'insert',collection:'elements',sheetId:s.id,record:{id,kind:'group',layerId,label:'Спільнота '+count+' · '+members.length,collapsed:false,resourceIds:[]}});
+      for(const e of members)ops.push({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,parentGroupId:id}});
+    }
+  }
+  if(!ops.length){status('Немає доступних спільнот для групування');return;}
+  dirty=history.commit('Групування спільнот',ops)||dirty;draw();status('Створено груп: '+count);
 }
 function applyGraphLayout(mode,root){
   const s=sheet(),graph=buildGraph(s);
