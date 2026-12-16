@@ -346,12 +346,13 @@ function styleGroup(){
  const d=$('groupDialog'),name=$('groupName');name.value=existing?.label??'';
  $('groupHeading').textContent=existing?'Оформлення групи':'Об’єднати '+items.length+' об’єкти';$('groupError').textContent='';
  let chosenTone=groupTones.find(t=>t[1]===existing?.container?.fill)??groupTones[0];
- const buttons=groupTones.map(t=>{const b=document.createElement('button');b.type='button';b.textContent=t[0];b.style.setProperty('--group-fill',t[1]);b.style.setProperty('--group-stroke',t[2]);b.setAttribute('aria-pressed',String(t===chosenTone));b.onclick=()=>{chosenTone=t;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(groupTones[i]===t)));};return b;});
+ $('groupFill').value=existing?.container?.fill??chosenTone[1];$('groupStroke').value=existing?.container?.stroke??chosenTone[2];$('groupOpacity').value=String(existing?.container?.opacity??.48);
+ const buttons=groupTones.map(t=>{const b=document.createElement('button');b.type='button';b.textContent=t[0];b.style.setProperty('--group-fill',t[1]);b.style.setProperty('--group-stroke',t[2]);b.setAttribute('aria-pressed',String(t===chosenTone));b.onclick=()=>{chosenTone=t;$('groupFill').value=t[1];$('groupStroke').value=t[2];buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(groupTones[i]===t)));};return b;});
  $('groupPalette').replaceChildren(...buttons);
  $('groupForm').onsubmit=event=>{event.preventDefault();try{
   if(history!==owner||history.project.revision!==revision||sheetId!==requestSheet)throw Error('Аркуш змінився. Відкрийте групу ще раз.');
   const label=name.value.trim();if(!label)throw Error('Вкажіть назву групи');
-  const container={fill:chosenTone[1],stroke:chosenTone[2],opacity:.48,padding:26,headerHeight:40,radius:16};
+  const container={padding:26,headerHeight:40,radius:16,...existing?.container,fill:$('groupFill').value,stroke:$('groupStroke').value,opacity:Number($('groupOpacity').value)};
   let id=existing?.id;
   if(existing){history.commit('Оформлення групи',[{action:'replace',collection:'elements',sheetId,id,record:{...existing,label,container}}]);dirty=true;}
   else id=group('group',{ids:items.map(e=>e.id),label,container},false).createdId;
