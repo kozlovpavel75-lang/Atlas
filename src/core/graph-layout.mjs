@@ -110,6 +110,32 @@ export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
     const step=k*.3*(1-t/iterations)+1;
     nodes.forEach((p,i)=>{if(p.fixed)return;const f=forces[i];const gravity=.015+.008*Math.log1p(graph.adjacency.get(p.id).size);f.x-=p.x*gravity;f.y-=p.y*gravity;const d=Math.max(step,Math.hypot(f.x,f.y));p.x+=f.x/d*step;p.y+=f.y/d*step;});
   }
+  // Reduce crossings on bounded graphs by exchanging positions of equal-size
+  // neighboring cards only when the local crossing count strictly improves.
+  if(n<=300&&edges.length<=1200){
+    const incident=nodes.map(()=>[]);edges.forEach(([i,j],e)=>{incident[i].push(e);incident[j].push(e);});
+    const cross=(a,b,c,d)=>{
+      const orient=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+      return orient(a,b,c)*orient(a,b,d)<0&&orient(c,d,a)*orient(c,d,b)<0;
+    };
+    const score=(i,j)=>{
+      const affected=new Set([...incident[i],...incident[j]]);let total=0;
+      for(const e of affected){const [a,b]=edges[e];for(let f=0;f<edges.length;f++){
+        if(f===e||affected.has(f)&&f<e)continue;const [c,d]=edges[f];
+        if(a===c||a===d||b===c||b===d)continue;
+        if(cross(nodes[a],nodes[b],nodes[c],nodes[d]))total++;
+      }}return total;
+    };
+    for(let pass=0;pass<2;pass++)for(let i=0;i<n;i++){
+      const p=nodes[i];if(p.fixed)continue;
+      const candidates=nodes.map((q,j)=>({q,j,d:Math.hypot(p.x-q.x,p.y-q.y)})).filter(({q,j})=>j>i&&!q.fixed&&q.w===p.w&&q.h===p.h).sort((a,b)=>a.d-b.d).slice(0,2);
+      for(const {q,j} of candidates){
+        const before=score(i,j);if(!before)continue;
+        [p.x,q.x]=[q.x,p.x];[p.y,q.y]=[q.y,p.y];
+        if(score(i,j)>=before){[p.x,q.x]=[q.x,p.x];[p.y,q.y]=[q.y,p.y];}
+      }
+    }
+  }
   // Final rectangle collision pass. Fixed nodes are obstacles, never moved.
   const placed=nodes.filter(p=>p.fixed);
   for(const p of nodes.filter(p=>!p.fixed)){
