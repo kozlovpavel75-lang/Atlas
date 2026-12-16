@@ -132,6 +132,7 @@ export function renderGeo(project,sheet,{
   }
   layout.reserve({x:v.x,y:footBottom-footHeight,w:footWidth,h:footHeight});
   layout.reserve({x:v.x+v.w-44*unit,y:v.y,w:44*unit,h:64*unit});
+  const scaleY=footBottom-footHeight-44*unit,lat=inverseGeo({x:0,y:v.y+v.h/2})[1],metersPerWorld=111195*Math.cos(lat*Math.PI/180)/10000,maxMeters=140*unit*metersPerWorld,pow=10**Math.floor(Math.log10(Math.max(.000001,maxMeters))),step=[5,2,1].find(n=>n*pow<=maxMeters)??.5,meters=step*pow,scaleW=meters/metersPerWorld;const scaleVisible=scaleY>v.y+80*unit&&v.w>220*unit&&Number.isFinite(scaleW);if(scaleVisible)layout.reserve({x:v.x+8*unit,y:scaleY,w:Math.max(150*unit,scaleW+18*unit),h:38*unit});
   for(const box of overlays)layout.reserve(box);
   for(const feature of features){
     if(feature.g.type==='Point')layout.reserve(markerBox(feature.points[0],(feature.active?12:8)*unit));
@@ -175,6 +176,7 @@ export function renderGeo(project,sheet,{
     const y=footBottom-(12+16*(footLines.length-index-1))*unit;
     parts.push(`<text x="${v.x+12*unit}" y="${y}" font-family="Arial, sans-serif" font-size="${12*unit}" fill="#42596b" stroke="#faf7ee" stroke-width="${2*unit}" paint-order="stroke">${esc(text)}</text>`);
   }
+  if(scaleVisible){const x=v.x+17*unit,y=scaleY+25*unit,sw=scaleW;parts.push(`<g pointer-events="none"><rect x="${x-8*unit}" y="${scaleY}" width="${Math.max(150*unit,sw+18*unit)}" height="${37*unit}" rx="${6*unit}" fill="#fffefa" fill-opacity=".93" stroke="#a7b6bc" stroke-width="${.8*unit}"/><path d="M ${x} ${y} H ${x+sw} M ${x} ${y-5*unit} V ${y+3*unit} M ${x+sw/2} ${y-4*unit} V ${y+3*unit} M ${x+sw} ${y-5*unit} V ${y+3*unit}" fill="none" stroke="#304657" stroke-width="${1.5*unit}"/><text x="${x}" y="${y-10*unit}" font-size="${11*unit}" fill="#304657">0</text><text x="${x+sw}" y="${y-10*unit}" text-anchor="end" font-size="${11*unit}" fill="#304657">${meters>=1000?meters/1000+' км':Number(meters.toPrecision(3))+' м'}</text></g>`);}
   const nx=v.x+v.w-24*unit,ny=v.y+25*unit;
   parts.push(`<path d="M ${nx} ${ny+28*unit} V ${ny} l ${-5*unit} ${9*unit} m ${5*unit} ${-9*unit} l ${5*unit} ${9*unit}" fill="none" stroke="#42596b" stroke-width="${2*unit}"/><text x="${nx-4*unit}" y="${ny-6*unit}" font-size="${12*unit}">N</text>`);
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};

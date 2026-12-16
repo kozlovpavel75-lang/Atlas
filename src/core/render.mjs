@@ -1,6 +1,6 @@
 import {renderMedia,pngForExport} from './media.mjs';
 import {renderVisual,visualWarnings} from './info-free-render.mjs';
-import {extraBox,renderExtra,planOrder} from './flow-plan-render.mjs';
+import {extraBox,renderExtra,planOrder,renderPlanCaption} from './flow-plan-render.mjs';
 import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
@@ -202,6 +202,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     }
     parts.push(`<g opacity="${opacity(l.opacity)}">${layer.join('')}</g>`);
   }
+  if(sheet.module==='PLAN')for(const e of sheet.elements.filter(e=>shown(e)&&e.kind==='planMark'&&e.mark==='room'))parts.push('<g opacity="'+opacity(layers.get(e.layerId).opacity)+'">'+renderPlanCaption(e,sheet,editor)+'</g>');
   if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:248,h:40+rows.length*22},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const y=lp.y+43+i*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');return box({x:lp.x+12,y:y-11,w:12,h:12},{rx:2,fill:c})+label(lp.x+32,y,(r.dimension?r.dimension+': ':'')+r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
   if(editor&&edgeHandles.length)parts.push('<g data-editor="true">'+edgeHandles.join('')+'</g>');
