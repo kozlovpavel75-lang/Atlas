@@ -36,3 +36,5 @@ test('a structure block with one subordinate is atomic and the resize is undoabl
   assert.deepEqual(s.project.sheets[0].elements.find(e=>e.id===copy).fact,child().fact);
   assert.equal(s.project.relations.length,1);
 });
+
+test('specialized object category and process role are created atomically',()=>{const {s,run}=setup(),id=shape(s,run,{label:'Person',newEntity:true,category:'Особа',shape:'person'});assert.equal(s.project.entities[0].category,'Особа');assert.equal(s.project.sheets[0].elements.find(e=>e.id===id).shape,'person');const sheetId=run('sheet',{module:'FLOW',name:'Process'}).createdId,layerId=s.project.sheets.find(s=>s.id===sheetId).layers[0].id;run('shape',{sheetId,layerId,shape:'diamond',label:'Choice',geometry,processRole:'decision'});assert.equal(s.project.sheets.find(s=>s.id===sheetId).elements[0].process.role,'decision');});

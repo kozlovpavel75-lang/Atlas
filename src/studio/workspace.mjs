@@ -33,10 +33,10 @@ const glyphs={
 };
 const moduleColors={LINK:'jade',GEO:'mint',TIME:'amber',STRUCTURE:'blue',FLOW:'lime',PLAN:'cyan',INFO:'violet',FREE:'rose'};
 const emptyStart={
-  LINK:['Почніть із першої сутності','Додайте блок, а потім з’єднайте його з іншими.', 'Додати блок','rect'],
+  LINK:['Почніть із першої сутності','Оберіть особу, організацію або об’єкт. Фактичний зв’язок має назву та достовірність.', 'Додати об’єкт','rect'],
   TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','timeQuickAdd'],
   STRUCTURE:['Хто на чолі ієрархії?','Додайте верхній блок. Підлеглі блоки можна додати через правий клік.', 'Додати блок','rect'],
-  FLOW:['З чого починається процес?','Поставте перший блок і введіть його назву.', 'Додати блок','rect'],
+  FLOW:['З чого починається процес?','Додайте початок, дії та рішення. З’єднайте кроки переходами.', 'Додати дію','rect'],
   PLAN:['Почніть план приміщення','Намалюйте стіни або кімнату. Для реальних розмірів встановіть масштаб.', 'Намалювати стіну','planWall'],
   INFO:['Покажіть дані наочно','Виберіть діаграму за зразком і введіть свої дані.', 'Обрати діаграму','infoQuickChart'],
   FREE:['Почніть із фігури або тексту','Розміщуйте об’єкти на полотні та змінюйте їхні розміри мишею.', 'Додати блок','rect'],
@@ -169,7 +169,7 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
   box-shadow:0 2px 3px #14213026,0 8px 18px #13192534,inset 0 1px var(--edge-light);
 }
 .canvas-toolbar{top:12px;left:12px}
-.canvas-toolbar>span{display:flex;gap:3px;align-items:center}
+.canvas-toolbar>span,.module-inline{display:flex;gap:3px;align-items:center;flex-wrap:wrap}.canvas-toolbar{flex-wrap:wrap}
 .canvas-toolbar button,.canvas-toolbar summary,.canvas-actions button,.top-actions button,.workspace-actions button{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;white-space:nowrap;
 }
@@ -546,6 +546,9 @@ export function mountWorkspace(api){
     const drawings=document.getElementById('drawingTools');
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
+    const module=sheet.module;for(const [id,m] of [['linkQuick','LINK'],['structureQuick','STRUCTURE'],['flowQuick','FLOW'],['freeQuick','FREE'],['infoQuick','INFO']])document.getElementById(id).hidden=module!==m;
+    const rect=document.querySelector('[data-tool=rect]'),connect=document.querySelector('[data-tool=connect]');rect.hidden=module==='INFO';connect.hidden=module==='INFO';rect.lastChild.nodeValue=({LINK:'Об’єкт',STRUCTURE:'Посада',FLOW:'Дія'}[module]??'Блок');connect.lastChild.nodeValue=({STRUCTURE:'Підпорядкування',FLOW:'Перехід'}[module]??'Зв’язок');
+    document.getElementById('shapePicker').hidden=module==='INFO'&&!pro;document.getElementById('quickImage').hidden=!['FREE','INFO'].includes(module);document.getElementById('structureChild').disabled=available.length!==1||available[0]?.fact?.kind!=='entity';
     document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
     document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';

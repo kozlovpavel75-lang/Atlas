@@ -13,13 +13,13 @@ export function objectCard(project,e){
  const f=e.fact?.kind==='entity'?project.entities.find(f=>f.id===e.fact.id):null;
  return f?{category:f.category??'',description:f.description??'',tags:f.tags??[],confidence:f.confidence??'unverified',fields:f.cardFields??[]}:e.card??{category:'',description:'',tags:[],confidence:'unverified',fields:[]};
 }
-export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo}){
+export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,process}){
  const p=h.project,s=p.sheets.find(s=>s.id===sheetId),e=s?.elements.find(e=>e.id===id),l=s?.layers.find(l=>l.id===e?.layerId);
  if(p.revision!==revision||e?.kind!=='shape'||!l?.visible||l.locked||!l.opacity)throw Error('Об’єкт або аркуш змінився чи заблокований');
  if(!Object.hasOwn(SHAPE_NAMES,shape))throw Error('Invalid shape');
  if(!text(label,500)||!label.trim())throw Error('Вкажіть назву');
  validateCard(card);
- const next={...e,shape};if(photo)next.photo=photo;else delete next.photo;
+ const next={...e,shape};if(process!==undefined){if(s.module!=='FLOW')throw Error('Invalid process card');next.process=process;}if(photo)next.photo=photo;else delete next.photo;
  const ops=[];if(e.fact?.kind==='entity'){const f=p.entities.find(f=>f.id===e.fact.id);const {fields,...rest}=card;ops.push({action:'replace',collection:'entities',id:f.id,record:{...f,...rest,label,cardFields:fields}});delete next.labelOverride;}
  else{next.label=label;next.card=card;delete next.labelOverride;}
  validateObjectDetails(next,s);

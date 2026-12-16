@@ -33,7 +33,7 @@ export function moveView(element,dx,dy){
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
   return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
 }
-const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
+const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId','category','processRole'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
 // filesystem paths, network operations or implicit fact creation.
 export function executeCommand(session,cmd){
@@ -55,7 +55,7 @@ export function executeCommand(session,cmd){
       if(cmd.parentId!==undefined&&(s.module!=='STRUCTURE'||!cmd.newEntity))fail('Subordinate requires a new structure entity');
       let e;
       if(cmd.newEntity){
-        const fact=makeEntity(str(cmd.label,500),'Об’єкт');
+        const fact=makeEntity(str(cmd.label,500),cmd.category===undefined?'Об’єкт':str(cmd.category,200));
         ops.push(insert('entities',fact));
         e=entityView(fact.id,cmd.layerId,g,style);
       }else if(cmd.entityId!==undefined){
@@ -65,6 +65,7 @@ export function executeCommand(session,cmd){
       }else{
         e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};
       }
+      if(cmd.processRole!==undefined){if(s.module!=='FLOW'||!['start','end','step','decision','subprocess'].includes(cmd.processRole))fail('Invalid process role');e.process={role:cmd.processRole,assignee:'',description:''};}
       e.shape=cmd.shape;createdId=e.id;ops.push(insert('elements',e,s.id));
       if(cmd.parentId!==undefined){
         const [parent]=selected(s,[cmd.parentId]);

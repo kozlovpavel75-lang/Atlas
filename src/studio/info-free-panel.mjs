@@ -103,7 +103,7 @@ export function mountInfoFree(api){
     const hint=document.createElement('span');hint.textContent=purpose;
     const img=document.createElement('img');img.alt='';img.src=preview(key);
     choice.append(img,title,hint);
-    choice.onclick=()=>{setType(key,{defaults:key!==type});picker.close();$('label').focus();};
+    choice.onclick=()=>{setType(key,{defaults:key!==type});picker.close();$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};
     picker.querySelector('.chart-grid').append(choice);
   }
   $('choose').onclick=()=>{
@@ -138,7 +138,8 @@ export function mountInfoFree(api){
     result.textContent='Дані додано до редактора';
   });
   function put(id){
-    const [x,y,w,h]=nums(v('box'));
+    let [x,y,w,h]=nums(v('box'));
+    if(!id&&!$('advanced').open){const frames=api.sheet().elements.map(e=>e.geometry).filter(g=>g&&Number.isFinite(g.w)&&Number.isFinite(g.h));for(let i=0;i<100&&frames.some(g=>x<g.x+g.w+18&&x+w+18>g.x&&y<g.y+g.h+18&&y+h+18>g.y);i++){x+=w+30;if(x>1600){x=100;y+=h+30;}}}
     const data=paths.has(type)?{points:v('points').split(/\r?\n/).filter(s=>s.trim()).map(nums)}:{rows:rowsFromInput()};
     const agg=type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{};
     const visual={type,unit:v('unit'),color:v('color'),fill:v('fill'),...data,...agg};
@@ -157,7 +158,7 @@ export function mountInfoFree(api){
     $('data').value=JSON.stringify(p.points??p.rows,null,2);
   });
   setRows(samples.slice(0,3));
-  return ()=>{
+  const sync=()=>{
     const next=api.sheet().module;
     panel.hidden=!['INFO','FREE','FLOW','PLAN','LINK','STRUCTURE'].includes(next);
     if(module!==next){
@@ -167,4 +168,5 @@ export function mountInfoFree(api){
     }
     $('edit').hidden=!selected();
   };
+  sync.choose=key=>{setType(key,{defaults:true});$('label').value='';if(!paths.has(key))setRows(key==='kpi'?[{label:'',value:''}]:[{label:'',value:''},{label:'',value:''}]);$('label').focus();};return sync;
 }
