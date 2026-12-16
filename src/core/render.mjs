@@ -208,7 +208,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
       // LINK overview: avoid decoding photos and rendering unreadable card metadata.
       // Export and selected cards retain their original presentation.
-      const overview=sheet.module==='LINK'&&editor&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0&&!selectedIds.has(e.id)&&k!=='text'&&b.w*pixelsPerUnit<160;
+      const overview=sheet.module==='LINK'&&shapes.length>=80&&editor&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0&&!selectedIds.has(e.id)&&k!=='text'&&b.w*pixelsPerUnit<160;
       if(overview){
         const z=pixelsPerUnit,showLabel=b.w*z>=55&&b.h*z>=16;
         const title=String(getLabel(e)).slice(0,500),available=Math.max(1,b.w-16);
