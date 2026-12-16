@@ -4,11 +4,11 @@ const text=(v,max)=>typeof v==='string'&&v.length<=max;
 export const DETAILED_CARD_SHAPES=Object.freeze(['rect','round','person']);
 export const CARD_SUMMARY_LIMIT=320;
 function validateCardDisplay(display){
- if(!display||Object.keys(display).some(k=>!['mode','summary','fields'].includes(k))||
-  !['compact','detailed'].includes(display.mode)||!text(display.summary,CARD_SUMMARY_LIMIT)||(display.fields!==undefined&&(!Array.isArray(display.fields)||display.fields.length>12||display.fields.some(v=>!text(v,200)||!v.trim())||new Set(display.fields).size!==display.fields.length)))throw Error('Invalid card display');
+ if(!display||Object.keys(display).some(k=>!['mode','summary','fields','layout'].includes(k))||
+  (display.layout!==undefined&&!['standard','banner','minimal'].includes(display.layout))||!['compact','detailed'].includes(display.mode)||!text(display.summary,CARD_SUMMARY_LIMIT)||(display.fields!==undefined&&(!Array.isArray(display.fields)||display.fields.length>12||display.fields.some(v=>!text(v,200)||!v.trim())||new Set(display.fields).size!==display.fields.length)))throw Error('Invalid card display');
 }
 export function validateCard(card){
- if(!card||typeof card!=='object'||Array.isArray(card)||Object.keys(card).some(k=>!['category','description','tags','confidence','fields'].includes(k))||!text(card.category,200)||!text(card.description,20000)||!Array.isArray(card.tags)||card.tags.length>100||card.tags.some(t=>!text(t,100))||!['unverified','confirmed','hypothesis','disputed'].includes(card.confidence)||!Array.isArray(card.fields)||card.fields.length>100||card.fields.some(f=>!f||Object.keys(f).some(k=>!['name','value'].includes(k))||!text(f.name,200)||!f.name.trim()||!text(f.value,10000)))throw Error('Invalid object card');
+ if(!card||typeof card!=='object'||Array.isArray(card)||Object.keys(card).some(k=>!['category','description','tags','confidence','fields','confidenceScore'].includes(k))||(card.confidenceScore!==undefined&&(!Number.isFinite(card.confidenceScore)||card.confidenceScore<0||card.confidenceScore>1))||!text(card.category,200)||!text(card.description,20000)||!Array.isArray(card.tags)||card.tags.length>100||card.tags.some(t=>!text(t,100))||!['unverified','confirmed','hypothesis','disputed'].includes(card.confidence)||!Array.isArray(card.fields)||card.fields.length>100||card.fields.some(f=>!f||Object.keys(f).some(k=>!['name','value'].includes(k))||!text(f.name,200)||!f.name.trim()||!text(f.value,10000)))throw Error('Invalid object card');
  return card;
 }
 export function validateObjectDetails(e,s){
@@ -21,7 +21,7 @@ export function validateObjectDetails(e,s){
 }
 export function objectCard(project,e){
  const f=e.fact?.kind==='entity'?project.entities.find(f=>f.id===e.fact.id):null;
- return f?{category:f.category??'',description:f.description??'',tags:f.tags??[],confidence:f.confidence??'unverified',fields:f.cardFields??[]}:e.card??{category:'',description:'',tags:[],confidence:'unverified',fields:[]};
+ return f?{category:f.category??'',description:f.description??'',tags:f.tags??[],confidence:f.confidence??'unverified',...(f.confidenceScore!==undefined?{confidenceScore:f.confidenceScore}:{}),fields:f.cardFields??[]}:e.card??{category:'',description:'',tags:[],confidence:'unverified',fields:[]};
 }
 export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,process,display}){
  const p=h.project,s=p.sheets.find(s=>s.id===sheetId),e=s?.elements.find(e=>e.id===id),l=s?.layers.find(l=>l.id===e?.layerId);
@@ -39,7 +39,7 @@ export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,pro
   if(display.mode==='detailed'||display.summary)next.cardDisplay={...display,...(display.fields?{fields:display.fields.filter(name=>card.fields.some(f=>f.name===name))}:{})};
   else delete next.cardDisplay;
  }
- const ops=[];if(e.fact?.kind==='entity'){const f=p.entities.find(f=>f.id===e.fact.id);const {fields,...rest}=card;ops.push({action:'replace',collection:'entities',id:f.id,record:{...f,...rest,label,cardFields:fields}});delete next.labelOverride;}
+ const ops=[];if(e.fact?.kind==='entity'){const f=p.entities.find(f=>f.id===e.fact.id);const {fields,...rest}=card;ops.push({action:'replace',collection:'entities',id:f.id,record:{...Object.fromEntries(Object.entries(f).filter(([k])=>k!=='confidenceScore')),...rest,label,cardFields:fields}});delete next.labelOverride;}
  else{next.label=label;next.card=card;delete next.labelOverride;}
  validateObjectDetails(next,s);
  ops.push({action:'replace',collection:'elements',sheetId,id,record:next});

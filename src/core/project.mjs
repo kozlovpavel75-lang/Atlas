@@ -15,7 +15,7 @@ import { validateLinkRelation } from './link.mjs';
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
 import { validateGroups } from './groups.mjs';
 import { validateAppearance, validateBackgrounds } from './appearance.mjs';
-import { validateStyleLibrary, validateContainer, validateLegend } from './presentation.mjs';
+import { validateStyleLibrary, validateContainer, validateLegend, validateSlideFrame } from './presentation.mjs';
 export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -51,7 +51,7 @@ export function validateProject(p) {
     if (typeof r.label!=='string') fail('Invalid fact label');
     references(r.sourceIds,source,'source'); references(r.resourceIds,resource,'resource');
   }
-  for(const r of entity.values())if(r.cardFields!==undefined)validateCard({category:r.category??'',description:r.description??'',tags:r.tags??[],confidence:r.confidence??'unverified',fields:r.cardFields});
+  for(const r of entity.values())if(r.cardFields!==undefined)validateCard({category:r.category??'',description:r.description??'',tags:r.tags??[],confidence:r.confidence??'unverified',...(r.confidenceScore!==undefined?{confidenceScore:r.confidenceScore}:{}),fields:r.cardFields});
   for (const r of relation.values()) { if (!entity.has(r.from)||!entity.has(r.to)) fail('Missing relation endpoint'); validateLinkRelation(r); }
   for (const r of event.values()) {
     references(r.participantIds,entity,'participant');
@@ -64,6 +64,7 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if(s.slideFrame!==undefined)validateSlideFrame(s.slideFrame);
     if(s.timelineSettings!==undefined){if(s.module!=='TIME')fail('Timeline settings require TIME sheet');validateTimelineSettings(s.timelineSettings);}
     if(s.timelineView!==undefined&&(s.module!=='TIME'||!['cards','scale','lanes','density','compare'].includes(s.timelineView)))fail('Invalid timeline view');
     if(s.geoOverview!==undefined&&(s.module!=='GEO'||typeof s.geoOverview!=='boolean'))fail('Invalid GEO overview');

@@ -31,7 +31,7 @@ import {executeCommand,moveView,resizeLimits} from '../core/commands.mjs';
 import {executeArrangeCommand} from '../core/arrange.mjs';
 import {executeGroupCommand,groupDescendants} from '../core/groups.mjs';
 import {executeAppearanceCommand} from '../core/appearance.mjs';
-import {builtinStyles,executePresentationCommand} from '../core/presentation.mjs';
+import {builtinStyles,executePresentationCommand,SLIDE_FORMATS,setSlideFrame,arrangePresentationGrid,validateSlideFrame} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 import {fitTextBox} from '../core/text-fit.mjs';
 import {zoomAt,screenToWorld} from '../core/canvas.mjs';
@@ -139,6 +139,7 @@ function miniUpdate(project,view){
  svg.replaceChildren(...edges,...nodes.map(({e,g})=>make('rect',{x:g.x*z+ox,y:g.y*z+oy,width:Math.max(1,g.w*z),height:Math.max(1,g.h*z),rx:1,fill:/^#[0-9a-f]{6}$/i.test(e.style?.fill??'')?e.style.fill:'#c5d4dd',stroke:'#8194a2','stroke-width':.5})));const frame=make('rect',{id:'miniMapViewport',fill:'#b78e3820',stroke:'#ac833c','stroke-width':1.5,'pointer-events':'none'});svg.append(frame);miniCache={project,sheetId,frame};}
  if(miniProjection&&miniCache){const {z,ox,oy}=miniProjection,{frame}=miniCache;for(const [k,v] of Object.entries({x:view.x*z+ox,y:view.y*z+oy,width:view.w*z,height:view.h*z}))frame.setAttribute(k,v);}
 }
+$('slideSetup').onclick=()=>{const d=$('slideDialog'),f=sheet().slideFrame??{w:1920,h:1080,theme:'paper',margin:48,title:sheet().name,subtitle:'',footer:''};for(const [k,id] of Object.entries({w:'slideW',h:'slideH',theme:'slideTheme',margin:'slideMargin',title:'slideTitle',subtitle:'slideSubtitle',footer:'slideFooter'}))$(id).value=f[k];$('slideFormat').value=Object.keys(SLIDE_FORMATS).find(k=>SLIDE_FORMATS[k][0]===f.w&&SLIDE_FORMATS[k][1]===f.h)??'custom';const read=()=>validateSlideFrame({w:Number($('slideW').value),h:Number($('slideH').value),theme:$('slideTheme').value,margin:Number($('slideMargin').value),title:$('slideTitle').value,subtitle:$('slideSubtitle').value,footer:$('slideFooter').value});const preview=()=>{try{const frame=read(),p={...history.project,sheets:history.project.sheets.map(s=>s.id===sheetId?{...s,slideFrame:frame}:s)},r=renderSheet(p,sheetId,{target:'export',measure});$('slidePreview').innerHTML=r.svg;const svg=$('slidePreview').firstElementChild;svg.style.width='100%';svg.style.height='100%';$('slideError').textContent=r.warnings.slice(0,3).join(' · ');}catch(e){$('slideError').textContent=e.message;}};const apply=frame=>{try{dirty=setSlideFrame(history,{revision:history.project.revision,sheetId,frame})||dirty;d.close();draw();}catch(e){$('slideError').textContent=e.message;}};$('slideFormat').onchange=()=>{const size=SLIDE_FORMATS[$('slideFormat').value];if(size){$('slideW').value=size[0];$('slideH').value=size[1];}preview();};$('slideRefresh').onclick=preview;$('slideCancel').onclick=()=>d.close();$('slideDisable').onclick=()=>apply(null);$('slideSave').onclick=()=>{try{apply(read());}catch(e){$('slideError').textContent=e.message;}};d.showModal();preview();};
 $('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
 $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
 function drawCanvas(project=history.project,cameraOnly=false){
@@ -342,8 +343,8 @@ function clickConnection(element,position){
 function openRelationDialog(from,to,connection){
  if(from.fact?.kind!=='entity'||to.fact?.kind!=='entity'||from.fact.id===to.fact.id)throw Error('Виберіть дві різні сутності');
  const d=$('linkRelationDialog'),req={history,revision:history.project.revision,sheetId,layerId,from:from.id,to:to.id,connection};
- $('linkRelationPair').textContent=resolvedLabel(history.project,from)+' → '+resolvedLabel(history.project,to);$('linkRelationLabel').value='';$('linkRelationDirection').value='directed';$('linkRelationConfidence').value='unverified';$('linkRelationError').textContent='';d.showModal();$('linkRelationLabel').focus();
- $('linkRelationSave').onclick=()=>{try{if(req.history!==history||req.sheetId!==sheetId||req.revision!==history.project.revision)throw Error('Аркуш змінився');const label=$('linkRelationLabel').value.trim();const r=createRelation(history,{revision:req.revision,sheetId,layerId:req.layerId,from:req.from,to:req.to,connection:req.connection,label,direction:$('linkRelationDirection').value,confidence:$('linkRelationConfidence').value});dirty=true;d.close();setTool('select');pick(r.elementId);}catch(e){$('linkRelationError').textContent=e.message;}};
+ $('linkRelationPair').textContent=resolvedLabel(history.project,from)+' → '+resolvedLabel(history.project,to);$('linkRelationLabel').value='';$('linkRelationDirection').value='directed';$('linkRelationConfidence').value='unverified';$('linkRelationScore').value='';$('linkRelationError').textContent='';d.showModal();$('linkRelationLabel').focus();
+ $('linkRelationSave').onclick=()=>{try{if(req.history!==history||req.sheetId!==sheetId||req.revision!==history.project.revision)throw Error('Аркуш змінився');const label=$('linkRelationLabel').value.trim();const r=createRelation(history,{revision:req.revision,sheetId,layerId:req.layerId,from:req.from,to:req.to,connection:req.connection,label,direction:$('linkRelationDirection').value,confidence:$('linkRelationConfidence').value,...($('linkRelationScore').value!==''?{confidenceScore:Number($('linkRelationScore').value)}:{})});dirty=true;d.close();setTool('select');pick(r.elementId);}catch(e){$('linkRelationError').textContent=e.message;}};
 }
 function showConnectorPreview(event){
   const from=get(pending);if(!from?.geometry)return;
@@ -688,6 +689,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       add('ungroup','Розгрупувати',buttons.ungroup,locked);
     }
     if(actions.length)actions.push(null);
+    if(chosen().length>1&&chosen().every(e=>e.kind==='shape'))add('presentation-grid','Розкласти рівною сіткою',()=>{dirty=arrangePresentationGrid(history,{revision:history.project.revision,sheetId,ids:chosen().map(e=>e.id),columns:Math.ceil(Math.sqrt(chosen().length))})||dirty;draw();},false);
     if(only?.kind==='shape'||multi)add('style','Стиль і заливка…',()=>refreshWorkspace.openPanel('preset'));
     add('properties','Властивості…',()=>refreshWorkspace.openPanel('label'));
     add('delete','Видалити',buttons.delete,!chosen().every(editable));
@@ -878,7 +880,7 @@ function replaceProject(action){
     status('Готово');
   });
 }
-for(const m of MODULES){const o=document.createElement('option');o.value=o.textContent=m;$('module').append(o);}for(const p of builtinStyles()){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('preset').append(o);}
+for(const m of MODULES){const o=document.createElement('option');o.value=o.textContent=m;$('module').append(o);}for(const p of builtinStyles()){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('preset').append(o);const b=document.createElement('button');b.type='button';b.title=p.name;b.setAttribute('aria-label',p.name);b.textContent='Aa';b.style.background=p.style.fill;b.style.color=p.style.ink;b.style.borderColor=p.style.stroke;b.style.fontWeight='650';b.onclick=()=>{if(!shapeIds().length)return;$('preset').value=p.id;act(buttons.style);};$('styleSwatches').append(b);}
 function stopSpacePan(){spacePan=false;ui.classList.remove('space-pan');}
 window.addEventListener('keydown',event=>{
   if(event.target.closest('input,select,textarea')||document.querySelector('dialog[open]')||!$('canvasMenu').hidden)return;
@@ -924,7 +926,7 @@ mountExport({history:()=>history,sheet,measure,openSheet:id=>{dirty=true;sheetId
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=[elementId];pending=null;draw();fit();}});
 const refreshWorkspace=mountWorkspace({
-  openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
+  openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='geo')geoEditStyle(e);else if(e.kind==='planMark'){$('planMore').open=true;if(e.mark==='room')$('planZone').value=e.zone??'neutral';if(e.mark==='furniture')$('planSymbol').value=e.symbol??'generic';if(e.mark==='route')$('planRouteColor').value=e.routeColor??'#b24e45';}else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
   project:()=>history.project,sheet,selection:chosen,label:resolvedLabel,
   create:module=>replaceProject(()=>{$('module').value=module;newProject();fit();}),
   addSheet:module=>act(()=>{$('module').value=module;buttons.addSheet();}),locate:(id,elementId)=>{sheetId=id;layerId=sheet().layers[0].id;selected=elementId?[elementId]:[];pending=null;draw();fit();status(elementId?'Знайдено: '+resolvedLabel(history.project,get(elementId))+' · приховані об’єкти можуть не відображатися':'Аркуш відкрито');}});

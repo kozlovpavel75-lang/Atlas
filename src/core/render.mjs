@@ -6,7 +6,7 @@ import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBounds,groupDescendants} from './groups.mjs';
-import {containerBounds,legendRows} from './presentation.mjs';
+import {containerBounds,legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {connectionRoute,connectionPath} from './routing.mjs';
 import {wrapText} from './text-fit.mjs';
@@ -20,7 +20,7 @@ const kind=e=>e.shape??e.legacy?.kind??'rect';
 const center=g=>({x:g.x+g.w/2,y:g.y+g.h/2});
 function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,...extra})}/>`;}
 function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Segoe UI, Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
-function connectionLabel(points,text,confidence){
+function connectionLabel(points,text,confidence,score){
   if(!text)return '';
   if(points.length===1)return label(points[0].x+8,points[0].y+4,text.slice(0,120),{fill:'#233b51'});
   let segment=1,longest=-1;
@@ -30,7 +30,7 @@ function connectionLabel(points,text,confidence){
   }
   const a=points[segment-1],b=points[segment],vertical=a.x===b.x;
   const title=text.slice(0,120),lines=wrapText(title,176,s=>Array.from(s).length*6.7).slice(0,5),w=Math.min(192,Math.max(36,...lines.map(s=>Array.from(s).length*6.7+18))),h=lines.length*15+8,x=(a.x+b.x)/2+(vertical?10:0),y=(a.y+b.y)/2-(vertical?0:4),left=vertical?x:x-w/2;
-  const badge=certaintyBadge[confidence],short={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence];const bw=short?Math.max(46,short.length*6+14):0;return box({x:left,y:y-h/2,w,h},{rx:Math.min(8,h/2),fill:'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(left+w/2,y-h/2+15+i*15,line,{'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#233b51'})).join('')+(badge&&short?box({x:left+(w-bw)/2,y:y+h/2+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(left+w/2,y+h/2+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
+  const badge=certaintyBadge[confidence],short0={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence],short=short0?(short0+(Number.isFinite(score)?' · '+score.toFixed(2):'')):'';const bw=short?Math.max(46,short.length*6+14):0;return box({x:left,y:y-h/2,w,h},{rx:Math.min(8,h/2),fill:'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(left+w/2,y-h/2+15+i*15,line,{'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#233b51'})).join('')+(badge&&short?box({x:left+(w-bw)/2,y:y+h/2+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(left+w/2,y+h/2+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
 }
 function shape(g,k,a){
  if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
@@ -55,21 +55,21 @@ function cardExcerpt(text,width,measure,count){
  return clipped;
 }
 function detailedCard(e,b,id,title,fact,measure,editor,defs){
- const photo=e.photo,backdrop=photo?.layout==='background';
- const avatar=photo&&!backdrop;
+ const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
+ const avatar=photo&&!backdrop&&!banner;
  const padding=15,size=avatar?Math.min(112,b.w*.28,b.h-39):0;
- const x=b.x+padding+(avatar?size+13:0),y=b.y+padding;
+ const x=b.x+padding+(avatar?size+13:0),y=b.y+padding+(banner?Math.min(90,b.h*.27)+8:0);
  const width=b.x+b.w-padding-x;
  const ink=backdrop?'#ffffff':safeColor(e.style?.ink,'#142b40');
  const accent=backdrop?'#f4cf9a':safeColor(e.style?.stroke,'#547492');
  let out='';
  if(photo){
-  const p=backdrop?b:{x:b.x+padding,y,w:size,h:size};
+  const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:Math.min(90,b.h*.27)}:{x:b.x+padding,y,w:size,h:size};
   const clip=id+'-portrait';
-  if(avatar)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:9})+'</clipPath>');
+  if(avatar||banner)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:9})+'</clipPath>');
   out+=`<image${attrs({x:p.x,y:p.y,width:p.w,height:p.h,href:editor?photo.data:pngForExport(photo.data),
    preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',
-   ...(avatar?{'clip-path':'url(#'+clip+')'}:{}),'pointer-events':'none'})}/>`;
+   ...(avatar||banner?{'clip-path':'url(#'+clip+')'}:{}),'pointer-events':'none'})}/>`;
   if(backdrop)out+=box(b,{fill:'#101b2b',opacity:.80,'pointer-events':'none'});
  }
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200), badge=certaintyBadge[fact?.confidence??e.card?.confidence];
@@ -83,10 +83,10 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs){
  const sourceCount=fact?.sourceIds?.length??0;
  const footerLabel=sourceCount?('Джерел: '+sourceCount):'';
  if(badge){
-  const badgeWidth=Math.max(62,measure(badge.name)*.84+18);
+  const score=fact?.confidenceScore??e.card?.confidenceScore,badgeText=badge.name+(Number.isFinite(score)?' · '+score.toFixed(2):''),badgeWidth=Math.max(62,measure(badgeText)*.84+18);
   if(badgeWidth<=width){
    out+=box({x,y:footerY,w:badgeWidth,h:17},{rx:7,fill:badge.fill});
-   out+=label(x+8,footerY+12,badge.name,{'font-size':10,'font-weight':650,fill:badge.ink});
+   out+=label(x+8,footerY+12,badgeText,{'font-size':10,'font-weight':650,fill:badge.ink});
   }
   if(footerLabel&&badgeWidth+12+measure(footerLabel)*.82<=width)out+=label(b.x+b.w-padding,footerY+12,footerLabel,{'font-size':11,'text-anchor':'end',fill:ink});
  }else if(footerLabel)out+=label(x,footerY+12,footerLabel,{'font-size':11,fill:ink});
@@ -94,8 +94,9 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs){
  return out;
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
-export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}}}={}){
+export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
+  if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext});
   if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly});
   if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport,onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions});
   const warnings=[],defs=[],parts=[],edgeHandles=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
@@ -156,7 +157,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const arrowAt=(p,angle)=>`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${p.x} ${p.y}) rotate(${angle})`})}/>`;
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,'stroke-linecap':'round','stroke-linejoin':'round',...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption,relation?.confidence)}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,'stroke-linecap':'round','stroke-linejoin':'round',...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore)}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
@@ -204,3 +205,5 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }
+
+function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext}){const f=sheet.slideFrame,t=SLIDE_THEMES[f.theme],frame={x:0,y:0,w:f.w,h:f.h},area=slideLayout(f),v=viewport??frame;if(!validBox(v))throw Error('Invalid slide viewport');const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true}),scale=Math.min(area.w/raw.bounds.w,area.h/raw.bounds.h),warnings=[...raw.warnings];if(!['GEO','TIME'].includes(sheet.module)&&scale*12<10)warnings.push('Slide: small text after fitting; split or simplify the composition');if(boundsOnly)return {bounds:frame,warnings};const m=f.margin,limit=(str,n)=>str.length>n?str.slice(0,n-1)+'…':str,title=limit(f.title,Math.max(10,Math.floor((f.w-2*m)/25))),subtitle=limit(f.subtitle,Math.max(10,Math.floor((f.w-2*m)/13))),footer=limit(f.footer,Math.max(10,Math.floor((f.w-2*m)/10)));const nested=raw.svg.replace(/^<svg\b[^>]*>/,`<svg x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" viewBox="${raw.bounds.x} ${raw.bounds.y} ${raw.bounds.w} ${raw.bounds.h}" preserveAspectRatio="xMidYMid meet">`);const chrome=box(frame,{fill:t.paper})+(f.title?label(m,m+35,title,{'font-size':34,'font-weight':750,fill:t.ink}):'')+(f.subtitle?label(m,m+66,subtitle,{'font-size':18,fill:t.muted}):'')+(f.title||f.subtitle?box({x:m,y:m+85,w:f.w-2*m,h:2},{fill:t.accent}):'')+(f.footer?label(m,f.h-m,footer,{'font-size':15,fill:t.muted}):'');return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}">${chrome}${nested}</svg>`,bounds:frame,warnings};}

@@ -6,6 +6,7 @@ function day(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.
 function integer(n,min,max){if(!Number.isInteger(n)||n<min||n>max)fail('Invalid graph limit');return n;}
 export function validateLinkRelation(r){
   if(r.direction!==undefined&&!['directed','undirected'].includes(r.direction))fail('Invalid relation direction');
+  if(r.confidenceScore!==undefined&&(!Number.isFinite(r.confidenceScore)||r.confidenceScore<0||r.confidenceScore>1))fail('Invalid confidence score');
   if(r.confidence!==undefined&&!confidence.includes(r.confidence))fail('Invalid relation confidence');
   if(r.type!==undefined)text(r.type,200);
   if(r.validFrom!==undefined)day(r.validFrom);if(r.validTo!==undefined)day(r.validTo);
@@ -31,10 +32,10 @@ export function weakComponents(g){const adj=new Map([...g.entities.keys()].map(i
 export function degreeRanking(g){return [...g.adjacency].map(([id,edges])=>({id,degree:new Set(edges.map(e=>e.to).filter(x=>x!==id)).size})).sort((a,b)=>b.degree-a.degree||a.id.localeCompare(b.id));}
 const op=(action,collection,record,sheetId)=>({action,collection,...(action==='insert'?{record}:{id:record.id,record}),...(sheetId?{sheetId}:{})});
 function visibleLayer(s,id){const l=s.layers.find(l=>l.id===id);if(!l?.visible||l.locked||l.opacity===0)fail('Layer is not editable');return l;}
-export function createRelation(session,{revision,sheetId,layerId,from,to,label,type,direction='directed',confidence:certainty='unverified',validFrom,validTo,tags=[],sourceIds=[],connection}){
+export function createRelation(session,{revision,sheetId,layerId,from,to,label,type,direction='directed',confidence:certainty='unverified',confidenceScore,validFrom,validTo,tags=[],sourceIds=[],connection}){
   const p=session.project;if(p.revision!==revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===sheetId);if(!s||s.module!=='LINK')fail('LINK sheet required');visibleLayer(s,layerId);
   const a=s.elements.find(e=>e.id===from),b=s.elements.find(e=>e.id===to);if(a?.fact?.kind!=='entity'||b?.fact?.kind!=='entity'||a.fact.id===b.fact.id)fail('Select two different entity views');
-  const r=validateLinkRelation({id:uuid(),from:a.fact.id,to:b.fact.id,label:text(label),type:text(type??label,200),direction,confidence:certainty,tags,sourceIds,resourceIds:[],...(validFrom?{validFrom}:{}),...(validTo?{validTo}:{})});
+  const r=validateLinkRelation({id:uuid(),from:a.fact.id,to:b.fact.id,label:text(label),type:text(type??label,200),direction,confidence:certainty,...(confidenceScore!==undefined?{confidenceScore}:{}),tags,sourceIds,resourceIds:[],...(validFrom?{validFrom}:{}),...(validTo?{validTo}:{})});
   const e={id:uuid(),kind:'connector',layerId,from,to,fact:{kind:'relation',id:r.id},...(connection!==undefined?{connection}:{}),resourceIds:[],style:{stroke:'#315b71',opacity:1}};
   session.commit('LINK relation',[op('insert','relations',r),op('insert','elements',e,s.id)]);return {relationId:r.id,elementId:e.id};
 }
