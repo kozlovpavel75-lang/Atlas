@@ -102,3 +102,5 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+# dev.39: rebuild after core regression fixes.
