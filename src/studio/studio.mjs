@@ -1,5 +1,5 @@
 import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
-import {clusterLayout,radialLayout,forceLayout,detectCommunities} from '../core/graph-layout.mjs';
+import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
@@ -889,6 +889,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       if(sheet().module==='STRUCTURE'&&only.fact?.kind==='entity')add('subordinate','Додати підлеглий блок',()=>addSubordinate(only),locked||!editable());
       if(sheet().module==='LINK'&&only.fact?.kind==='entity')add('add-neighbour','Додати пов’язану картку…',()=>openRelationDialog(only),locked||!editable());
       if(sheet().module==='LINK')for(const depth of [1,2,3])add('graph-focus-'+depth,'Фокус: '+depth+' рівні зв’язків',()=>setGraphFocus(only.id,depth));
+      if(sheet().module==='LINK')add('graph-pin',only.layoutPinned?'Дозволити автоматичне переміщення':'Закріпити для автокомпонування',()=>toggleLayoutPins([only]),locked);
       if(sheet().module==='LINK')add('graph-radial-root','Компонувати навколо об’єкта',()=>applyGraphLayout('radial',only.id));
       add('object-card','Відкрити картку…',()=>openObjectCard(only),locked);
       add('object-photo','Вставити / змінити фото…',()=>openObjectCard(only,{photo:true}),locked);
@@ -946,6 +947,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       add('graph-group','Створити групи спільнот',groupGraphCommunities);
       add('graph-radial','Радіальне компонування',()=>applyGraphLayout('radial'));
       add('graph-force','Силове компонування',()=>applyGraphLayout('force'));
+      add('graph-layered','Компонування за рівнями зв’язків',()=>applyGraphLayout('layered'));
     }
     if(sheet().module==='STRUCTURE'){
       add('layout','Упорядкувати ієрархію',()=>{
@@ -1036,7 +1038,7 @@ function toggleGraphCommunityGroups(collapsed){
  if(ops.length){dirty=history.commit('Групи спільнот',ops)||dirty;draw();}
 }
 $('graphToolsToggle').onclick=()=>{const b=$('graphToolsToggle');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));refreshGraphTools();};
-$('graphApplyLayout').onclick=()=>act(()=>applyGraphLayout($('graphLayoutMode').value));
+$('graphApplyLayout').onclick=()=>act(()=>applyGraphLayout($('graphLayoutMode').value,chosen().length===1&&chosen()[0].kind==='shape'?chosen()[0].id:undefined));
 $('graphBuildGroups').onclick=()=>act(groupGraphCommunities);
 $('graphCollapseGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(true));
 $('graphExpandGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(false));
@@ -1063,10 +1065,15 @@ function groupGraphCommunities(){
   if(!ops.length){status('Немає доступних спільнот для групування');return;}
   dirty=history.commit('Групування спільнот',ops)||dirty;draw();status('Створено груп: '+count);
 }
+function toggleLayoutPins(items){
+ const shapes=items.filter(e=>e.kind==='shape'&&editable(e));if(!shapes.length)return;
+ const pin=!shapes.every(e=>e.layoutPinned);const ops=shapes.map(e=>({action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,layoutPinned:pin}}));
+ dirty=history.commit(pin?'Закріпити об’єкти':'Зняти закріплення',ops)||dirty;draw();
+}
 function applyGraphLayout(mode,root){
   const s=sheet(),graph=buildGraph(s);
-  const pinned=new Set([...graph.nodes.values()].filter(e=>e.parentGroupId!==undefined||s.layers.find(l=>l.id===e.layerId)?.locked).map(e=>e.id));
-  const result=mode==='force'?forceLayout(graph,{pinned}):mode==='radial'?radialLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
+  const pinned=new Set([...graph.nodes.values()].filter(e=>e.layoutPinned||e.parentGroupId!==undefined||s.layers.find(l=>l.id===e.layerId)?.locked).map(e=>e.id));
+  const result=mode==='force'?forceLayout(graph,{pinned}):mode==='radial'?radialLayout(graph,{root,pinned}):mode==='layered'?layeredLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
   const ops=[];
   for(const [id,p] of result.positions){
     const e=graph.nodes.get(id);
