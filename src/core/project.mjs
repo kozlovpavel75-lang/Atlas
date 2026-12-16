@@ -1,4 +1,4 @@
-import {validateEventDetails} from './time-structure.mjs';
+import {validateEventDetails,validateTimelineSettings} from './time-structure.mjs';
 import {validateGeo,validateGeoDrawing} from './geo.mjs';
 import {validateConnection} from './routing.mjs';
 import {validatePresentation} from './show-settings.mjs';
@@ -64,7 +64,8 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
-    if(s.timelineView!==undefined&&(s.module!=='TIME'||!['cards','scale','lanes'].includes(s.timelineView)))fail('Invalid timeline view');
+    if(s.timelineSettings!==undefined){if(s.module!=='TIME')fail('Timeline settings require TIME sheet');validateTimelineSettings(s.timelineSettings);}
+    if(s.timelineView!==undefined&&(s.module!=='TIME'||!['cards','scale','lanes','density','compare'].includes(s.timelineView)))fail('Invalid timeline view');
     if(s.geoOverview!==undefined&&(s.module!=='GEO'||typeof s.geoOverview!=='boolean'))fail('Invalid GEO overview');
     if(s.basemap!==undefined){if(s.module!=='GEO')fail('Basemap requires GEO sheet');validateBasemap(s.basemap);}
     if (s.backgrounds!==undefined) validateBackgrounds(s.backgrounds);
