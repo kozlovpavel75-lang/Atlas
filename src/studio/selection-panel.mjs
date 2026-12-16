@@ -83,12 +83,12 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     }
     if(main){
       if(e.kind==='shape'){
-        const panel=el('section');panel.className='detail-body';panel.append(el('strong','Оформлення об’єкта'));
+        const panel=el('details');panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення об’єкта'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
         const color=(name,value,fallback)=>{const input=el('input');input.type='color';input.value=/^#[0-9a-f]{6}$/i.test(value)?value:fallback;return field(name,input);};
-        const number=(name,value,min,max,step=1)=>{const input=el('input');input.type='number';input.min=String(min);input.max=String(max);input.step=String(step);input.value=String(value);return field(name,input);};
+        const number=(name,value,min,max,step=1)=>{const input=el('input');input.type='number';input.min=String(min);input.max=String(max);input.step=String(step);input.required=true;input.value=String(value);return field(name,input);};
         const shape=el('select');for(const [value,label] of Object.entries(api.shapeTypes)){const o=el('option',label);o.value=value;shape.append(o);}if(!Array.from(shape.options).some(o=>o.value===(e.shape??'rect'))){const o=el('option',e.shape);o.value=e.shape;shape.append(o);}shape.value=e.shape??'rect';field('Форма',shape);
-        const w=number('Ширина',e.geometry.w,1,100000,'any'),h=number('Висота',e.geometry.h,1,100000,'any');
+        const w=number('Ширина',e.geometry.w,1,1000000,'any'),h=number('Висота',e.geometry.h,1,100000,'any');
         const fill=color('Заливка',e.style?.fill,'#dbe8f0'),stroke=color('Контур',e.style?.stroke,'#315b71'),ink=color('Текст',e.style?.ink,'#172d3f');
         const width=number('Товщина контуру',e.appearance?.strokeWidth??2,0,30,'any'),opacity=number('Прозорість',e.style?.opacity??1,0,1,'any');
         const fontSize=number('Розмір тексту',e.appearance?.fontSize??14,8,96,'any');const fontWeight=el('select');for(const [v,t] of [[400,'Звичайний'],[600,'Напівжирний'],[700,'Жирний']]){const o=el('option',t);o.value=String(v);fontWeight.append(o);}fontWeight.value=String(e.appearance?.fontWeight??600);field('Накреслення',fontWeight);
@@ -97,14 +97,14 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         props.append(panel);
       }
       if(e.kind==='connector'){
-        const panel=el('section');panel.className='detail-body';panel.append(el('strong','Оформлення стрілки'));
+        const panel=el('details');panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення стрілки'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
         const select=(name,values,current)=>{const input=el('select');for(const [value,label] of values){const o=el('option',label);o.value=value;input.append(o);}input.value=current;return field(name,input);};
         const color=el('input');color.type='color';color.value=/^#[0-9a-f]{6}$/i.test(e.style?.stroke)?e.style.stroke:'#46677e';field('Колір',color);
         const opacity=el('input');opacity.type='range';opacity.min='0.05';opacity.max='1';opacity.step='.05';opacity.value=String(e.style?.opacity??1);field('Прозорість',opacity);
         const arrow=select('Напрямок',[['none','Без стрілки'],['start','На початку'],['end','У кінці'],['both','Двостороння']],e.connection?.arrow??(fact?.direction==='undirected'?'none':'end'));
         const mode=select('Маршрут',[['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Прямокутний'],['manual','Вільний'],['curve','Крива']],e.connection?.mode??'auto');
-        const width=el('input');width.type='number';width.min='0.5';width.max='30';width.step='.5';width.value=String(e.appearance?.strokeWidth??2.2);field('Товщина',width);const dash=select('Лінія',[['solid','Суцільна'],['dash','Штрихова'],['dot','Пунктир']],e.appearance?.dash??'solid');const save=button('Застосувати оформлення',()=>{if(!width.reportValidity())return;api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value,width:Number(width.value),dash:dash.value});});panel.append(save);
+        const width=el('input');width.type='number';width.min='0.5';width.max='30';width.step='any';width.required=true;width.value=String(e.appearance?.strokeWidth??2.2);field('Товщина',width);const dash=select('Лінія',[['solid','Суцільна'],['dash','Штрихова'],['dot','Пунктир']],e.appearance?.dash??'solid');const save=button('Застосувати оформлення',()=>{if(!width.reportValidity())return;api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value,width:Number(width.value),dash:dash.value});});panel.append(save);
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
