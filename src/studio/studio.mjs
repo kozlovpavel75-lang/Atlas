@@ -973,7 +973,7 @@ for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
   $(id).onclick=()=>changeZoom({x:ui.clientWidth/2,y:ui.clientHeight/2},factor);
 }
 function refreshGraphTools(){
- const s=sheet(),active=s.module==='LINK';$('linkGraphTools').hidden=!active;if(!active)return;
+ const s=sheet(),active=s.module==='LINK';$('graphToolsToggle').hidden=!active;$('linkGraphTools').hidden=!active||$('graphToolsToggle').getAttribute('aria-expanded')!=='true';if(!active)return;
  const graph=buildGraph(s),nodes=chosen().filter(e=>graph.nodes.has(e.id)),count=graph.nodes.size;
  $('graphStats').textContent=count+' об’єктів · '+s.elements.filter(e=>e.kind==='connector'&&graph.nodes.has(e.from)&&graph.nodes.has(e.to)).length+' зв’язків';
  $('graphFocusSelected').disabled=nodes.length!==1;$('graphPathSelected').disabled=nodes.length!==2;
@@ -987,6 +987,7 @@ function toggleGraphCommunityGroups(collapsed){
  const s=sheet(),ops=s.elements.filter(e=>e.kind==='group'&&e.label.startsWith('Спільнота ')&&e.collapsed!==collapsed&&editable(e)).map(e=>({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,collapsed}}));
  if(ops.length){dirty=history.commit('Групи спільнот',ops)||dirty;draw();}
 }
+$('graphToolsToggle').onclick=()=>{const b=$('graphToolsToggle');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));refreshGraphTools();};
 $('graphApplyLayout').onclick=()=>act(()=>applyGraphLayout($('graphLayoutMode').value));
 $('graphBuildGroups').onclick=()=>act(groupGraphCommunities);
 $('graphCollapseGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(true));
