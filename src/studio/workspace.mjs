@@ -34,7 +34,7 @@ const glyphs={
 const moduleColors={LINK:'jade',GEO:'mint',TIME:'amber',STRUCTURE:'blue',FLOW:'lime',PLAN:'cyan',INFO:'violet',FREE:'rose'};
 const emptyStart={
   LINK:['Почніть із першої сутності','Додайте блок, а потім з’єднайте його з іншими.', 'Додати блок','rect'],
-  TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','ts-label'],
+  TIME:['Додайте першу подію','Вкажіть назву й дату або позначте дату як невідому.', 'Додати подію','timeQuickAdd'],
   STRUCTURE:['Хто на чолі ієрархії?','Додайте верхній блок. Підлеглі блоки можна додати через правий клік.', 'Додати блок','rect'],
   FLOW:['З чого починається процес?','Поставте перший блок і введіть його назву.', 'Додати блок','rect'],
   PLAN:['Почніть план','Намалюйте об’єкт або задайте відомий розмір для масштабу.', 'Додати блок','rect'],
@@ -190,6 +190,7 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 #shapePicker button{font-size:12px;gap:6px;white-space:normal;text-align:left}
 #shapePicker button span{width:22px;flex-shrink:0;text-align:center;font-size:18px;color:var(--accent)}
 .object-card-dialog{width:min(790px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:var(--shadow)}
+.time-event-dialog{max-width:640px}.time-event-dialog [data-event=error]{color:#d66e63}.time-event-dialog input[type=color]{width:60px;height:32px;padding:3px}.time-event-dialog [hidden]{display:none!important}
 .object-card-dialog::backdrop{background:var(--scrim)}
 .object-card-grid{display:grid;grid-template-columns:180px minmax(0,1fr);gap:20px}
 .object-card-dialog label{display:block;flex:1;font-size:12px;color:var(--muted);margin:5px 0}
@@ -203,7 +204,7 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 @media(max-width:600px){.object-card-grid{grid-template-columns:1fr}.object-card-dialog img,.object-card-dialog [data-card=placeholder]{height:110px}}
 
 #canvasMenuButton{border-left:1px solid var(--border);border-top-left-radius:0;border-bottom-left-radius:0}
-#geoQuickMap,#infoQuickChart{color:var(--accent)}
+#timeQuickAdd,#geoQuickMap,#infoQuickChart{color:var(--accent)}
 #geoPalette{flex-wrap:wrap}#geoPalette details>div{min-width:180px}#geoPalette .geo-style-popup{min-width:220px;padding:10px}#geoPalette .geo-style-popup label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;color:var(--muted)}#geoPalette input[type=number]{width:70px}#geoPalette input[type=range]{width:100px}#canvas [data-geo-vertex]{cursor:grab;touch-action:none}#canvas [data-kind=geo]{cursor:move}
 #canvasMenu{
   position:fixed;z-index:60;min-width:204px;max-width:270px;max-height:calc(100dvh - 16px);
@@ -380,7 +381,7 @@ export function mountWorkspace(api){
     'fp-flow':'data','if-page':'data','cmp-source':'data','media-file':'data','rv-capture':'review','ex-format':'output','show-mode':'output',
   };
   let sheetKey,active='draw',pro=false,leftVisible=false,rightPreference=false,focusRestore;
-  const primaryPanel=new Set(['GEO','TIME']);
+  const primaryPanel=new Set(['GEO']);
   const dataNames={GEO:'Карта',TIME:'Події',INFO:'Діаграми',PLAN:'Розміри',LINK:'Зв’язки',STRUCTURE:'Ієрархія',FLOW:'Процес',FREE:'Композиція'};
   function select(k){
     if(!groups.has(k))return;
@@ -516,11 +517,11 @@ export function mountWorkspace(api){
 
   function sync(){
     const sheet=api.sheet(),available=api.selection(),hasSelection=available.length>0;
-    const specialized=primaryPanel.has(sheet.module);
+    const specialized=['TIME','GEO'].includes(sheet.module);
     const start=emptyStart[sheet.module];
     empty.hidden=!start||sheet.elements.length>0;
     if(sheet.id!==sheetKey){
-      sheetKey=sheet.id;rightPreference=false;leftVisible=specialized;focusRestore=null;
+      sheetKey=sheet.id;rightPreference=false;leftVisible=primaryPanel.has(sheet.module);focusRestore=null;
       select('data');
       for(const section of left.querySelectorAll('details[open]'))section.open=false;
     }
@@ -530,7 +531,7 @@ export function mountWorkspace(api){
       emptyTitle.textContent=title;emptyHint.textContent=hint;emptyAction.textContent=label;
       emptyIcon.replaceChildren(icon(sheet.module));
       emptyAction.onclick=()=>{
-        if(target==='ts-label'){reveal(document.getElementById(target));return;}
+        if(target==='timeQuickAdd'){document.getElementById(target).click();return;}
         if(target==='infoQuickChart'){document.getElementById(target).click();return;}
         document.querySelector(`[data-tool="${target}"]`).click();canvas.focus({preventScroll:true});
       };
@@ -544,6 +545,9 @@ export function mountWorkspace(api){
     const drawings=document.getElementById('drawingTools');
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
+    document.getElementById('timePalette').hidden=sheet.module!=='TIME';
+    document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';
+    document.getElementById('timeQuickView').textContent=sheet.timelineView==='scale'?'Хронологічні картки':'Шкала часу';
     document.getElementById('geoPalette').hidden=sheet.module!=='GEO';
     document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));

@@ -6,7 +6,7 @@ import {createStudioDemo} from '../core/demo-project.mjs';
 import {mountMedia} from './media-panel.mjs';
 import {mountWorkspace} from './workspace.mjs';
 import {mountCanvasMenu} from './canvas-menu.mjs';
-import {layoutStructure,structureRelation} from '../core/time-structure.mjs';
+import {layoutStructure,structureRelation,setTimelineView} from '../core/time-structure.mjs';
 import {mountShow} from './show-panel.mjs';
 import {mountExport} from './export-panel.mjs';
 import {mountReview} from './review-panel.mjs';
@@ -405,7 +405,7 @@ ui.addEventListener('pointerdown',event=>{
     }
     if(sheet().module==='GEO'){geoPress(event,start,element);return;}
     if(!drawingSheet()){
-      if(element)selectElement(element,event.shiftKey);
+      if(element){selectElement(element,event.shiftKey);if(sheet().module==='TIME'&&!event.shiftKey)capture(event,{mode:'click',targetId:element.id});}
       else pick(null);
       return;
     }
@@ -516,6 +516,7 @@ function handleCanvasClick(event,finished){
   lastCanvasClick=null;
   if(id){
     const e=get(id);
+    if(e?.kind==='time'&&editable(e)){pick(id);refreshTS.open(e);return true;}
     if(renameable(e)&&editable(e)){pick(id);if(e.kind==='shape'&&e.shape!=='text')openObjectCard(e);else startInline(e);}
   }else placeShape('rect',point(event),{center:true});
   return true;
@@ -555,6 +556,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
   };
   if(element){
     const locked=!editable(element);
+    if(only?.kind==='time')add('event-edit','Редагувати подію…',()=>refreshTS.open(only),locked);
     if(only&&renameable(only))add('rename','Редагувати підпис',()=>startInline(only),locked);
     if(only?.kind==='geo'){add('geo-style','Стиль об’єкта…',()=>geoEditStyle(only),locked);add('geo-measure','Виміряти / координати',()=>{const g=only.geometry,m=geoMeasure(g);status(g.type==='Point'?g.coordinates[1].toFixed(6)+', '+g.coordinates[0].toFixed(6):Object.entries(m).map(([k,v])=>(k==='areaSquareMeters'?'Площа: ':k==='perimeterMeters'?'Периметр: ':'Довжина: ')+(v/(k==='areaSquareMeters'?1e6:1000)).toFixed(2)+(k==='areaSquareMeters'?' км²':' км')).join(' · '));});}
     if(only?.kind==='shape'){
@@ -594,6 +596,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     add('delete','Видалити',buttons.delete,!chosen().every(editable));
   }else{
     const position=point(atCursor?event:viewportCenter());
+    if(sheet().module==='TIME')add('add-event','Додати подію…',()=>refreshTS.open(),!editable());
     if(drawingSheet()){
       add('add-block','Додати блок',()=>placeShape('rect',position,{center:true}),!editable());
       add('add-text','Додати текст',()=>placeShape('text',position,{center:true}),!editable());
@@ -723,6 +726,9 @@ function chooseDrawingTool(next){
   status(next==='select'?'Готово':'Натисніть на полотні');
 }
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>chooseDrawingTool(b.dataset.tool);
+$('timeQuickAdd').onclick=()=>refreshTS.open();
+$('timeQuickView').onclick=()=>act(()=>{dirty=setTimelineView(history,{revision:history.project.revision,sheetId,mode:sheet().timelineView==='scale'?'cards':'scale'})||dirty;draw();fit();});
+$('timeQuickEdit').onclick=()=>{const e=chosen()[0];if(e?.kind==='time'&&editable(e))refreshTS.open(e);};
 $('geoQuickPin').onclick=()=>chooseGeoTool('pin');
 for(const b of document.querySelectorAll('[data-geo-tool]'))b.onclick=()=>{ $('geoShapeMenu').open=false;chooseGeoTool(b.dataset.geoTool);};
 $('geoFinish').onclick=()=>act(finishGeoDrawing);
@@ -755,6 +761,7 @@ window.addEventListener('keydown',event=>{
   if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){
     event.preventDefault();showCanvasMenu(viewportCenter(),chosen()[0]);return;
   }
+  if(event.key==='F2'&&chosen().length===1&&chosen()[0].kind==='time'){event.preventDefault();if(editable(chosen()[0]))refreshTS.open(chosen()[0]);return;}
   if(event.key==='F2'&&chosen().length===1){
     event.preventDefault();startInline(chosen()[0]);return;
   }

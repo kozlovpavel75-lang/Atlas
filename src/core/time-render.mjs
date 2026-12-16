@@ -1,12 +1,31 @@
 import {timeline} from './time-structure.mjs';
 import {backgroundPaint} from './appearance.mjs';
+import {wrapText} from './text-fit.mjs';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const clip=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+const dateLabel=d=>d.kind==='unknown'?'Дата невідома':d.start+(d.end?' — '+d.end:'')+(d.kind==='approximate'?' · приблизно':'');
 export function renderTime(p,s,{target='screen',selection=[],viewport}={}){
-  const all=timeline(p,s),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[];for(const e of s.elements)if(e.kind!=='time')warnings.push('Unsupported TIME element: '+e.id);
-  const dated=rows.filter(r=>r.bounds),start=dated.length?Math.min(...dated.map(r=>r.bounds[0])):0,end=dated.length?Math.max(...dated.map(r=>r.bounds[1])):1,span=Math.max(1,end-start),x=t=>340+740*(t-start)/span;
-  const bounds={x:0,y:0,w:1160,h:Math.max(300,110+rows.length*56)},v=viewport??bounds,bg=backgroundPaint('atime',s.backgrounds,target),names=new Map(p.entities.map(e=>[e.id,e.label]));
-  if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid viewport');const text=(x,y,t,size=14)=>`<text x="${x}" y="${y}" font-family="Arial" font-size="${size}" fill="#20384b">${esc(t)}</text>`;
-  const parts=[text(24,34,'Хронологія · UTC',23),text(340,62,dated.length?new Date(start).toISOString().slice(0,19):'Немає дат',12),text(880,62,dated.length?new Date(end).toISOString().slice(0,19):'',12)];
-  for(let i=0;i<rows.length;i++){const r=rows[i],f=r.event,y=90+i*56,a=r.bounds?x(r.bounds[0]):340,b=r.bounds?x(r.bounds[1]):340,active=target==='screen'&&selection.includes(r.id);parts.push(`<g${target==='screen'?` data-element="${esc(r.id)}" data-kind="time"`:''}><rect x="15" y="${y-16}" width="1120" height="52" rx="5" fill="${active?'#d6e9ed':i%2?'#eaf0f4':'#f5f8fa'}"/>${text(24,y,f.label.slice(0,38))}${text(24,y+18,f.participantIds.map(id=>names.get(id)??id).join(', ').slice(0,42),11)}${r.bounds?`<line x1="340" x2="1080" y1="${y}" y2="${y}" stroke="#c6d2da"/><rect x="${a}" y="${y-6}" width="${Math.max(4,b-a)}" height="12" rx="4" fill="${f.date.kind==='approximate'?'#b58a37':'#29758a'}"${f.date.kind==='approximate'?' stroke="#78571d" stroke-dasharray="3 2"':''}/>${text(340,y+19,f.date.start+(f.date.end?' – '+f.date.end:'')+(f.date.kind==='approximate'?' · приблизно':''),12)}`:text(340,y+8,'Дата невідома',12)}</g>`);}
-  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
+ const all=timeline(p,s),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[],scaled=s.timelineView==='scale',editor=target==='screen';
+ for(const e of s.elements)if(e.kind!=='time')warnings.push('Unsupported TIME element: '+e.id);
+ const dated=rows.filter(r=>r.bounds),start=dated.length?Math.min(...dated.map(r=>r.bounds[0])):0,end=dated.length?Math.max(...dated.map(r=>r.bounds[1])):1,span=Math.max(1,end-start),tx=t=>455+650*(t-start)/span;
+ const blocks=rows.map(r=>({r,title:wrapText(r.event.label,scaled?380:720,t=>Array.from(t).length*8.1).slice(0,3)}));
+ let y=108;for(const b of blocks){b.y=y;b.h=Math.max(100,b.title.length*19+65);y+=b.h+14;}
+ const bounds={x:0,y:0,w:1160,h:Math.max(300,y+24)},v=viewport??bounds,bg=backgroundPaint('atime',s.backgrounds,target),names=new Map(p.entities.map(e=>[e.id,e.label]));
+ if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid viewport');
+ const text=(x,y,t,size=14,fill='#20384b',weight=400,extra='')=>`<text x="${x}" y="${y}" font-family="Arial, sans-serif" font-size="${size}" fill="${fill}" font-weight="${weight}" ${extra}>${esc(t)}</text>`;
+ const parts=[];
+ if(rows.length||!editor)parts.push(text(32,38,s.name||'Хронологія',25,'#20384b',700),text(32,64,rows.length+' подій · UTC для розрахунків',12,'#617687'));
+ if(scaled&&dated.length){for(let i=0;i<5;i++){const px=455+i*162.5,stamp=new Date(start+span*i/4).toISOString().slice(0,10);parts.push(text(px,90,stamp,11,'#617687',400,i===4?'text-anchor="end"':''),`<line x1="${px}" x2="${px}" y1="100" y2="${y}" stroke="#dce4ea"/>`);}}
+ if(!scaled&&rows.length)parts.push(`<line x1="264" x2="264" y1="108" y2="${blocks.at(-1).y+24}" stroke="#a9bdc8" stroke-width="2"/>`);
+ for(const b of blocks){const {r,title,y,h}=b,f=r.event,c=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a',active=editor&&selection.includes(r.id);if(editor&&viewport&&(y+h<v.y||y>v.y+v.h))continue;
+ const attr=editor?` data-element="${esc(r.id)}" data-kind="time"`:'',head=scaled?32:300,cardX=scaled?20:284,cardW=scaled?1120:850;
+ let body=`<rect x="${cardX}" y="${y}" width="${cardW}" height="${h}" rx="9" fill="${active?'#e0eef1':'#f5f8fa'}" stroke="${active?'#a47a36':'#d7e1e8'}"/><rect x="${cardX}" y="${y+8}" width="4" height="${h-16}" rx="2" fill="${c}"/>`;
+ if(!scaled){body+=`<circle cx="264" cy="${y+24}" r="7" fill="${c}" stroke="#ffffff" stroke-width="3"/>`;const lines=wrapText(dateLabel(f.date),220,t=>Array.from(t).length*6.7).slice(0,3);body+=lines.map((l,i)=>text(247,y+24+i*16,l,12,'#526879',600,'text-anchor="end"')).join('');}
+ body+=title.map((line,i)=>text(head,y+24+i*19,line,16,'#20384b',700)).join('');
+ let sub=y+24+title.length*19;if(!scaled&&f.category){body+=text(head,sub,clip(f.category,80),12,c,600);sub+=16;}
+ const participant=f.participantIds.map(id=>names.get(id)??id).join(', ');if(!scaled&&participant)body+=text(head,sub,clip(participant,100),12,'#617687');
+ if(scaled){body+=text(455,y+24,clip(dateLabel(f.date),80),12,'#526879');if(r.bounds){const a=tx(r.bounds[0]),z=tx(r.bounds[1]);body+=`<line x1="455" x2="1105" y1="${y+49}" y2="${y+49}" stroke="#c6d2da"/><rect x="${Math.min(a,1101)}" y="${y+42}" width="${Math.max(4,z-a)}" height="14" rx="5" fill="${c}"${f.date.kind==='approximate'?' stroke="#78571d" stroke-dasharray="3 2"':''}/>`;}}
+ parts.push(`<g${attr}><title>${esc(f.label+' · '+dateLabel(f.date))}</title>${body}</g>`);
+ }
+ return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
 }

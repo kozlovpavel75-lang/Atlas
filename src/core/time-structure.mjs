@@ -17,9 +17,9 @@ function sheetOf(h,revision,id,module){if(h.project.revision!==revision)fail('St
 function editable(s,id){const l=s.layers.find(l=>l.id===id);if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');}
 const insert=(collection,record,sheetId)=>({action:'insert',collection,record,...(sheetId?{sheetId}:{})});
 const replace=(collection,record,sheetId)=>({action:'replace',collection,id:record.id,record,...(sheetId?{sheetId}:{})});
-export function addEvent(h,{revision,sheetId,layerId,label,date,participantIds=[],sourceIds=[],eventId}){
+export function addEvent(h,{revision,sheetId,layerId,label,date,participantIds=[],sourceIds=[],eventId,description='',category='',color='#29758a'}){
   const s=sheetOf(h,revision,sheetId,'TIME');editable(s,layerId);let event,ops=[];
-  if(eventId!==undefined){event=h.project.events.find(e=>e.id===eventId);if(!event)fail('Unknown event');dateBounds(event.date);}else{if(typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);event={id:uuid(),label,date,participantIds:[...new Set(participantIds)],sourceIds,resourceIds:[]};ops.push(insert('events',event));}
+  if(eventId!==undefined){event=h.project.events.find(e=>e.id===eventId);if(!event)fail('Unknown event');dateBounds(event.date);}else{if(typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color});event={id:uuid(),label,date,description,category,color,participantIds:[...new Set(participantIds)],sourceIds,resourceIds:[]};ops.push(insert('events',event));}
   const view={id:uuid(),kind:'time',layerId,fact:{kind:'event',id:event.id},resourceIds:[]};ops.push(insert('elements',view,s.id));h.commit('TIME event',ops);return view.id;
 }
 export function timeline(p,s,{participantId,from,to}={}){
@@ -60,3 +60,11 @@ export function knownOwnership(p,owner,target,asOf){
   for(const r of edges){const key=r.from+'|'+r.to;if(seen.has(key)||!r.validFrom||r.confidence!=='confirmed'||r.weightUnit!=='%'||!Number.isFinite(r.weight)||r.weight<0||r.weight>100)return {status:'insufficient',reason:'Unconfirmed, undated, duplicate or missing share'};seen.add(key);if(!adj.has(r.from))adj.set(r.from,[]);adj.get(r.from).push(r);incoming.set(r.to,(incoming.get(r.to)??0)+r.weight);if(incoming.get(r.to)>100+1e-8)return {status:'insufficient',reason:'Incoming shares exceed 100%'};}
   const {levels,cyclic}=directLevels(edges.map(r=>({...r,type:'structure:direct'})),p.entities.map(e=>e.id));if(cyclic)return {status:'insufficient',reason:'Cyclic ownership'};const shares=new Map([[owner,1]]);for(const [id] of [...levels].sort((a,b)=>a[1]-b[1]))for(const r of adj.get(id)??[])shares.set(r.to,(shares.get(r.to)??0)+(shares.get(id)??0)*r.weight/100);return {status:'partial',knownPercent:(shares.get(target)??0)*100,reason:'Sum of products of recorded shares; completeness and common denominator not established'};
 }
+
+export function validateEventDetails(e){for(const [key,max] of [['description',20000],['category',200]])if(e[key]!==undefined&&(typeof e[key]!=='string'||e[key].length>max))fail('Invalid event details');if(e.color!==undefined&&(typeof e.color!=='string'||!/^#[0-9a-f]{6}$/i.test(e.color)))fail('Invalid event color');return e;}
+export function updateEvent(h,{revision,sheetId,id,label,date,description='',category='',color='#29758a',participantIds,sourceIds}){
+ const s=sheetOf(h,revision,sheetId,'TIME'),v=s.elements.find(e=>e.id===id&&e.kind==='time');if(!v)fail('Select an event');editable(s,v.layerId);
+ const e=h.project.events.find(e=>e.id===v.fact?.id);if(!e||typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color});
+ return h.commit('Edit event',[replace('events',{...e,label,date,description,category,color,...(participantIds?{participantIds:[...new Set(participantIds)]}:{}),...(sourceIds?{sourceIds:[...new Set(sourceIds)]}:{})})]);
+}
+export function setTimelineView(h,{revision,sheetId,mode}){const s=sheetOf(h,revision,sheetId,'TIME');if(!['cards','scale'].includes(mode))fail('Invalid timeline view');return h.commit('Timeline view',[replace('sheets',{...s,timelineView:mode})]);}
