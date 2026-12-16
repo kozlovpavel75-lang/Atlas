@@ -183,15 +183,15 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(!routed.ok)warnings.push('Route fallback: '+e.id);
       const d=connectionPath(points,connection?.mode==='curve'),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
       const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');
-      const caption=getLabel(e);
+      const edgeWidth=e.appearance?.strokeWidth??2.2,edgeDash=e.appearance?.dash;const caption=getLabel(e);
       if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
-        layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':2.2})}/>`);
+        layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':edgeWidth})}/>`);
         continue;
       }
       const arrowAt=(p,angle)=>`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${p.x} ${p.y}) rotate(${angle})`})}/>`;
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,'stroke-linecap':'round','stroke-linejoin':'round',...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore)}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore)}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
