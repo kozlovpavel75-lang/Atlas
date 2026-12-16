@@ -43,12 +43,12 @@ export function structureRelationRecords(project,{layerId,from,to,type,validFrom
   return {relation,connector};
 }
 
-export function structureRelation(h,{revision,sheetId,layerId,from,to,type,validFrom,validTo,weight}){
+export function structureRelation(h,{revision,sheetId,layerId,from,to,type,validFrom,validTo,weight,connection}){
   const s=sheetOf(h,revision,sheetId,'STRUCTURE');
   editable(s,layerId);
   const a=s.elements.find(e=>e.id===from),b=s.elements.find(e=>e.id===to);
   const {relation,connector}=structureRelationRecords(h.project,{layerId,from:a,to:b,type,validFrom,validTo,weight});
-  h.commit('STRUCTURE relation',[insert('relations',relation),insert('elements',connector,s.id)]);
+  h.commit('STRUCTURE relation',[insert('relations',relation),insert('elements',connection===undefined?connector:{...connector,connection},s.id)]);
   return connector.id;
 }
 export function directLevels(relations,ids=[]){const nodes=new Set(ids),edges=relations.filter(r=>r.type==='structure:direct');for(const r of edges){nodes.add(r.from);nodes.add(r.to);}const degree=new Map([...nodes].map(id=>[id,0])),adj=new Map([...nodes].map(id=>[id,[]])),levels=new Map([...nodes].map(id=>[id,0]));for(const r of edges){degree.set(r.to,degree.get(r.to)+1);adj.get(r.from).push(r.to);}const q=[...nodes].filter(id=>degree.get(id)===0);for(let i=0;i<q.length;i++){for(const n of adj.get(q[i])){levels.set(n,Math.max(levels.get(n),levels.get(q[i])+1));degree.set(n,degree.get(n)-1);if(!degree.get(n))q.push(n);}}return {levels,cyclic:q.length!==nodes.size};}

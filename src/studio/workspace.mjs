@@ -224,6 +224,7 @@ body[data-ui-theme=light] #canvasMenu [data-action=delete]:is(:hover:not(:disabl
 #canvas.space-pan [data-element],#canvas.panning [data-element]{cursor:inherit}
 #canvas:focus-visible{outline:2px solid var(--canvas-focus);outline-offset:-2px}
 #canvas [data-editor=true] rect,#canvas [data-connector-preview]{stroke:var(--canvas-focus)}
+#canvas [data-edge-handle]{cursor:grab;touch-action:none}#canvas [data-edge-handle]:active{cursor:grabbing}
 .canvas-actions{bottom:12px;right:12px}
 #zoom{min-width:56px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:600}
 #zoomOut,#zoomIn{font-size:17px;min-width:28px;padding-inline:5px}

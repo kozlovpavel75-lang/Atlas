@@ -8,7 +8,7 @@ import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBounds,groupDescendants} from './groups.mjs';
 import {containerBounds,legendRows} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
-import {routeForEditor} from './routing.mjs';
+import {connectionRoute,connectionPath} from './routing.mjs';
 import {wrapText} from './text-fit.mjs';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
@@ -44,7 +44,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
   if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport});
   if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport,onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions});
-  const warnings=[],defs=[],parts=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
+  const warnings=[],defs=[],parts=[],edgeHandles=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
   const getLabel=e=>typeof e.labelOverride==='string'?e.labelOverride:e.fact?(facts.get(e.fact.kind+':'+e.fact.id)?.label??''):e.label??'';
   const visible=e=>!!layers.get(e.layerId)?.visible&&opacity(layers.get(e.layerId).opacity)>0&&opacity(e.style?.opacity)>0;
@@ -58,7 +58,8 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   for(const e of sheet.elements)bucket(byLayer,e);for(const e of shapes)bucket(shapesByLayer,e);
   const obstacleEntries=shapeMap.size<=202?[...shapeMap]:null;
   for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
-  const bounds=boundsOf([...shapeMap.values(),...groups.values(),...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
+  const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
+  const bounds=boundsOf([...shapeMap.values(),...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
   const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
   const area=boundsOf([bounds,...(legend.length?[{...lp,w:248,h:40+Math.min(legend.length,200)*22}]:[])]);
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
@@ -83,14 +84,32 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     for(const e of members.filter(e=>e.kind==='connector'&&shown(e))){const aId=hiddenBy.get(e.from)??e.from,bId=hiddenBy.get(e.to)??e.to;if(aId===bId)continue;const a=shapeMap.get(aId)??groups.get(aId),b=shapeMap.get(bId)??groups.get(bId);if(!a||!b)continue;
       const cull=editor&&viewport&&!selectedIds.has(e.id)&&!selectedIds.has(e.from)&&!selectedIds.has(e.to);
       // Straight fallback cannot leave the bounding rectangle of its endpoints.
-      if(cull&&!obstacleEntries&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
-      const start=perimeter(a,groups.has(aId)?'rect':kind(items.get(aId)),center(b)),end=perimeter(b,groups.has(bId)?'rect':kind(items.get(bId)),center(a));const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);const routed=obs&&obs.length<=200?routeForEditor(start,end,obs):{ok:false};const points=routed.ok?routed.points:[start,end];if(cull&&disjoint(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y))))continue;if(!routed.ok)warnings.push('Route fallback: '+e.id);const d=points.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' '),tip=points.at(-2)??start,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI;const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null;const stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e');
+      if(cull&&!obstacleEntries&&!e.connection&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
+      const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v);
+      let connection=e.connection;
+      if(connection&&(aId!==e.from||bId!==e.to))connection={...connection,...(aId!==e.from?{start:undefined}:{}),...(bId!==e.to?{end:undefined}:{})};
+      const routed=connectionRoute(a,groups.has(aId)?'rect':kind(items.get(aId)),b,groups.has(bId)?'rect':kind(items.get(bId)),connection,obs);
+      const {start,end}=routed,points=routed.points;if(cull&&disjoint(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y))))continue;
+      if(!routed.ok)warnings.push('Route fallback: '+e.id);
+      const d=connectionPath(points,connection?.mode==='curve'),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
+      const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');
       const caption=getLabel(e);
       if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
         layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':2.2})}/>`);
         continue;
       }
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}><path${attrs({d,fill:'none',stroke,'stroke-width':2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${e.legacy?.arrow===false||relation?.direction==='undirected'?'':`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${end.x} ${end.y}) rotate(${theta})`})}/>`}${connectionLabel(points,caption)}</g>`);
+      const arrowAt=(p,angle)=>`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${p.x} ${p.y}) rotate(${angle})`})}/>`;
+      const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
+      const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption)}</g>`);
+      if(editing&&!l.locked){
+        const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
+        const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
+        edgeHandles.push(handle(start,'start','#f3ddaa'),handle(end,'end','#f3ddaa'));
+        const custom=['manual','curve'].includes(connection?.mode),bends=custom?connection.waypoints:points.slice(1,-1);
+        bends.forEach((p,i)=>edgeHandles.push(handle(p,'bend:'+i)));
+        if(custom)for(let i=1;i<bends.length;i++){const u=bends[i-1],v=bends[i];if(Math.hypot(u.x-v.x,u.y-v.y)*z>30)edgeHandles.push(handle({x:(u.x+v.x)/2,y:(u.y+v.y)/2},'segment:'+(i-1),'#d7e7ea'));}
+      }
     }
     for(const e of shapesByLayer.get(l.id)??[]){
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
@@ -117,6 +136,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   }
   if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:248,h:40+rows.length*22},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const y=lp.y+43+i*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');return box({x:lp.x+12,y:y-11,w:12,h:12},{rx:2,fill:c})+label(lp.x+32,y,(r.dimension?r.dimension+': ':'')+r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
+  if(editor&&edgeHandles.length)parts.push('<g data-editor="true">'+edgeHandles.join('')+'</g>');
   const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }

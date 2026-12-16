@@ -1,3 +1,4 @@
+import {anchorAngle,anchorPoint,nearestSegment} from '../core/routing.mjs';
 import {mountObjectCard} from './object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {createStudioDemo} from '../core/demo-project.mjs';
@@ -37,6 +38,7 @@ let history, sheetId, layerId, selected=[], tool='select', pending=null, camera=
 let fileToken=null, fileProtected=false, nativeBusy=false;
 let checkpoint=null, checkpointRevision=-1;
 let drawOwner=null, drawSheetId=null, inlineId=null, lastCanvasClick=null;
+let pendingAnchor,pendingWaypoints=[];
 let paintedView=null, cameraFrame=null, zoomDetailTimer=null, spacePan=false;
 const sheetCameras=new Map();
 const editor=$('canvasLabel'),resizeHandle=$('resizeShape'),canvasMenu=mountCanvasMenu(ui);
@@ -269,35 +271,49 @@ function addSubordinate(element){
   for(let offset=0;offset<100&&overlaps(left);offset++)left=x+(w-190)/2+(offset%2===0?1:-1)*Math.ceil((offset+1)/2)*214;
   placeShape('rect',{x:left,y:height},{parentId:element.id});
 }
-function startConnection(id){
-  setTool('connect');pending=id;
+function anchorAt(element,p){const g=element.geometry;return Math.hypot((p.x-g.x-g.w/2)/g.w,(p.y-g.y-g.h/2)/g.h)<.09?undefined:anchorAngle(g,p);}
+function startConnection(id,position){
+  setTool('connect');pending=id;pendingAnchor=id&&position?anchorAt(get(id),position):undefined;
   if(id)pick(id);
-  status(id?'Оберіть блок призначення':'Оберіть початковий блок');
+  status(id?'Оберіть блок призначення або клацніть полотно для точки маршруту':'Оберіть початковий блок');
 }
-function clickConnection(element){
-  if(element?.kind!=='shape')return;
-  if(!pending){startConnection(element.id);return;}
-  if(pending===element.id){status('Оберіть інший блок');return;}
-  const from=get(pending);
-  if(!from){setTool('select');return;}
+function clickConnection(element,position){
+  if(!pending){if(element?.kind==='shape')startConnection(element.id,position);return;}
+  if(!element){if(pendingWaypoints.length<32){pendingWaypoints.push(position);status('Точка маршруту · оберіть наступну точку або кінцевий блок');}return;}
+  if(element.kind!=='shape')return;
+  if(pending===element.id){pendingAnchor=anchorAt(element,position);status('Початкове кріплення оновлено · оберіть блок призначення');return;}
+  const from=get(pending);if(!from){setTool('select');return;}
+  const end=anchorAt(element,position),connection={mode:pendingWaypoints.length?'manual':'auto',waypoints:[...pendingWaypoints],...(pendingAnchor!==undefined?{start:pendingAnchor}:{}),...(end!==undefined?{end}:{})};
+  let id;
   if(sheet().module==='STRUCTURE'&&from.fact?.kind==='entity'&&element.fact?.kind==='entity'){
-    structureRelation(history,{revision:history.project.revision,sheetId,layerId,from:from.id,to:element.id,type:'direct'});
-    dirty=true;
-  }else edit('connect',{layerId,from:from.id,to:element.id},false);
-  setTool('select');draw();status('Зв’язок створено');
+    id=structureRelation(history,{revision:history.project.revision,sheetId,layerId,from:from.id,to:element.id,type:'direct',connection});dirty=true;
+  }else id=edit('connect',{layerId,from:from.id,to:element.id,connection},false).createdId;
+  setTool('select');pick(id);status('Зв’язок створено');
 }
 function showConnectorPreview(event){
-  const from=get(pending)?.geometry;
-  if(!from)return;
-  const end=point(event);
-  let line=ui.querySelector('[data-connector-preview]');
-  if(!line){
-    line=document.createElementNS(svgNS,'line');
-    line.setAttribute('data-connector-preview','');
-    ui.firstElementChild.append(line);
-  }
-  for(const [key,value] of Object.entries({x1:from.x+from.w/2,y1:from.y+from.h/2,x2:end.x,y2:end.y,
-    stroke:'#0d8490','stroke-width':2/camera.zoom,'stroke-dasharray':(7/camera.zoom)+' '+(4/camera.zoom),'pointer-events':'none'}))line.setAttribute(key,value);
+  const from=get(pending);if(!from?.geometry)return;
+  const cursor=point(event),target=elementAt(event),start=anchorPoint(from.geometry,from.shape??from.legacy?.kind??'rect',pendingAnchor,pendingWaypoints[0]??cursor);
+  const end=target?.kind==='shape'&&target.id!==from.id?anchorPoint(target.geometry,target.shape??target.legacy?.kind??'rect',anchorAt(target,cursor),pendingWaypoints.at(-1)??start):cursor;
+  let path=ui.querySelector('[data-connector-preview]');
+  if(!path){path=document.createElementNS(svgNS,'path');path.setAttribute('data-connector-preview','');ui.firstElementChild.append(path);}
+  for(const [key,value] of Object.entries({d:[start,...pendingWaypoints,end].map((p,i)=>(i?'L ':'M ')+p.x+' '+p.y).join(' '),fill:'none',stroke:'#0d8490','stroke-width':2/camera.zoom,'stroke-dasharray':(7/camera.zoom)+' '+(4/camera.zoom),'pointer-events':'none'}))path.setAttribute(key,value);
+}
+const connectionOf=e=>e.connection??{mode:'auto',waypoints:[]};
+function renderedRoute(e){const group=[...ui.querySelectorAll('[data-route-points]')].find(n=>n.dataset.element===e.id);return group?JSON.parse(group.dataset.routePoints):[];}
+function customRoute(e){const c=connectionOf(e);if(['manual','curve'].includes(c.mode))return structuredClone(c);return {...c,mode:'manual',waypoints:renderedRoute(e).slice(1,-1).slice(0,32)};}
+function changeConnection(e,patch){if(!editable(e))throw Error('Шар заблоковано');edit('connection',{elementId:e.id,connection:{...connectionOf(e),...patch}});}
+function addRoutePoint(e,position){const route=customRoute(e),points=renderedRoute(e);if(route.waypoints.length>=32||points.length<2)throw Error('Ліміт точок маршруту');const i=Math.min(route.waypoints.length,nearestSegment(points,position));route.waypoints.splice(i,0,position);changeConnection(e,route);}
+function beginEdgeHandle(event,handle){
+ const e=get(handle.dataset.edgeId);if(e?.kind!=='connector'||!editable(e))return;
+ const key=handle.dataset.edgeHandle,route=key==='start'||key==='end'?structuredClone(connectionOf(e)):customRoute(e);
+ const start=point(event);capture(event,{mode:'edge-handle',start,element:e,key,route,revision:history.project.revision});
+}
+function moveEdgeHandle(g,p){
+ const route=structuredClone(g.route);
+ if(g.key==='start'||g.key==='end'){const node=get(g.key==='start'?g.element.from:g.element.to);if(!node?.geometry)return;const angle=anchorAngle(node.geometry,p);if(angle===undefined)delete route[g.key];else route[g.key]=angle;}
+ else if(g.key.startsWith('bend:')){const i=Number(g.key.split(':')[1]);if(!route.waypoints[i])return;route.waypoints[i]=p;}
+ else{const i=Number(g.key.split(':')[1]);if(!route.waypoints[i+1])return;for(const j of [i,i+1])route.waypoints[j]={x:route.waypoints[j].x+p.x-g.start.x,y:route.waypoints[j].y+p.y-g.start.y};}
+ g.preview=route;previewElements(e=>e.id===g.element.id?{...e,connection:route}:e);
 }
 function layerGeometry(e){
   const layer=sheet().layers.find(l=>l.id===e.layerId);
@@ -328,7 +344,8 @@ ui.addEventListener('pointerdown',event=>{
       else pick(null);
       return;
     }
-    if(tool==='connect'){clickConnection(element);return;}
+    if(tool==='connect'){clickConnection(element,start);return;}
+    const handle=event.target.closest('[data-edge-handle]');if(handle){beginEdgeHandle(event,handle);return;}
     if(tool!=='select'){placeShape(tool,start);return;}
     if(!element){
       capture(event,{mode:'marquee',start,end:start,initial:event.shiftKey?[...selected]:[]});return;
@@ -383,6 +400,7 @@ ui.addEventListener('pointermove',event=>{
       scheduleCameraPaint();return;
     }
     if(g.mode==='click')return;
+    if(g.mode==='edge-handle'){moveEdgeHandle(g,point(event));return;}
     const end=point(event),shift={x:end.x-g.start.x,y:end.y-g.start.y};
     if(g.mode==='resize'){
       g.preview=resizedGeometry(g.element.geometry,shift);
@@ -441,6 +459,7 @@ ui.addEventListener('pointerup',event=>{
     if(g.mode==='pan'){scheduleCameraPaint();return;}
     if(handleCanvasClick(event,g))return;
     const current=g.revision===history.project.revision;
+    if(g.mode==='edge-handle'&&g.preview&&current)edit('connection',{elementId:g.element.id,connection:g.preview},false);
     if(g.mode==='resize'&&g.preview&&current)edit('resize',{elementId:g.element.id,w:g.preview.w,h:g.preview.h},false);
     if(g.mode==='drag'&&g.delta&&current&&(g.delta.x||g.delta.y))edit('move',{ids:g.moving.map(e=>e.id),dx:g.delta.x,dy:g.delta.y},false);
     if(g.mode==='marquee'){
@@ -471,7 +490,19 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       if(sheet().module==='STRUCTURE'&&only.fact?.kind==='entity')add('subordinate','Додати підлеглий блок',()=>addSubordinate(only),locked||!editable());
       add('object-card','Відкрити картку…',()=>openObjectCard(only),locked);
       add('object-photo','Вставити / змінити фото…',()=>openObjectCard(only,{photo:true}),locked);
-      add('connect','Почати зв’язок',()=>startConnection(only.id),!editable());
+      add('connect','Почати зв’язок',()=>startConnection(only.id,atCursor?point(event):undefined),!editable());
+    }
+    if(only?.kind==='connector'){
+      const c=connectionOf(only);
+      for(const [mode,title] of [['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Під прямим кутом'],['manual','Вільний'],['curve','Плавна крива']])add('route-'+mode,(c.mode===mode?'✓ ':'')+title,()=>{
+        if(mode==='manual'||mode==='curve'){const route=customRoute(only);changeConnection(only,{...route,mode});}else changeConnection(only,{mode,waypoints:[]});
+      },locked);
+      const points=renderedRoute(only);
+      add('route-add-point','Додати точку маршруту',()=>addRoutePoint(only,atCursor?point(event):points[Math.floor(points.length/2)]),locked||points.length<2);
+      add('route-remove-point','Видалити найближчу точку',()=>{const route=customRoute(only),p=atCursor?point(event):route.waypoints.at(-1);if(!p||!route.waypoints.length)return;let i=0;route.waypoints.forEach((q,j)=>{if(Math.hypot(q.x-p.x,q.y-p.y)<Math.hypot(route.waypoints[i].x-p.x,route.waypoints[i].y-p.y))i=j;});route.waypoints.splice(i,1);changeConnection(only,route);},locked||(!c.waypoints.length&&points.length<=2));
+      add('route-reset','Скинути кріплення і маршрут',()=>edit('connection',{elementId:only.id,connection:{mode:'auto',waypoints:[],...(c.arrow?{arrow:c.arrow}:{})}}),locked);
+      actions.push(null);
+      for(const [arrow,title] of [['end','Стрілка в кінці'],['start','Стрілка на початку'],['both','Стрілки з обох боків'],['none','Без стрілок']])add('arrow-'+arrow,title,()=>changeConnection(only,{arrow}),locked);
     }
     if(only&&movable(only))add('duplicate','Дублювати',()=>{
       const copy=edit('duplicate',{elementId:only.id,dx:24,dy:24},false);
@@ -587,7 +618,7 @@ if(native){
   $('export').onclick=()=>void nativeAction(async()=>{if(currentOsm()&&!confirm('Онлайн-підкладка OSM не включається до експорту. Продовжити?'))return;const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
 }
 function setTool(next){
-  tool=next;pending=null;lastCanvasClick=null;
+  tool=next;pending=null;pendingAnchor=undefined;pendingWaypoints=[];lastCanvasClick=null;
   ui.querySelector('[data-connector-preview]')?.remove();
   for(const t of document.querySelectorAll('[data-tool]')){
     t.classList.toggle('active',t.dataset.tool===next);

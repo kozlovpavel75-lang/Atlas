@@ -32,7 +32,7 @@ export function moveView(element,dx,dy){
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
   return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
 }
-const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label'],deleteViews:['sheetId','ids']});
+const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
 // filesystem paths, network operations or implicit fact creation.
 export function executeCommand(session,cmd){
@@ -85,8 +85,11 @@ export function executeCommand(session,cmd){
     }else if(cmd.type==='move'||cmd.type==='style'){
       const items=selected(s,cmd.ids);const patch=cmd.type==='style'?stylePatch(cmd.style):null;
       for(const e of items){if(patch&&e.kind!=='shape')fail('Only shapes support this style command');const next=patch?{...e,style:{...e.style,...patch}}:moveView(e,cmd.dx,cmd.dy);ops.push(replace('elements',next,s.id));}
+    }else if(cmd.type==='connection'){
+      const [e]=selected(s,[cmd.elementId]);if(e.kind!=='connector')fail('Select a connector');
+      ops=[replace('elements',{...e,connection:cmd.connection},s.id)];
     }else if(cmd.type==='connect'){
-      editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
+      editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,...(cmd.connection===undefined?{}:{connection:cmd.connection}),resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
     }else if(cmd.type==='deleteViews'){
       const items=selected(s,cmd.ids),ids=groupDescendants(s,items.map(e=>e.id));let changed=true;while(changed){changed=false;for(const e of s.elements)if(e.kind==='connector'&&!ids.has(e.id)&&(ids.has(e.from)||ids.has(e.to))){editable(s,e.layerId);ids.add(e.id);changed=true;}}
       ops=[...ids].map(key=>remove('elements',key,s.id));

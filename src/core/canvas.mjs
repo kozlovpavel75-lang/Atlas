@@ -29,13 +29,14 @@ const poly={
 };
 export function shapePolygon(g,kind){
  if(kind==='round'){const r=Math.min(20,g.w/2,g.h/2);return [[g.x+g.w-r,g.y+r,-Math.PI/2],[g.x+g.w-r,g.y+g.h-r,0],[g.x+r,g.y+g.h-r,Math.PI/2],[g.x+r,g.y+r,Math.PI]].flatMap(([x,y,a])=>Array.from({length:9},(_,i)=>({x:x+r*Math.cos(a+i*Math.PI/16),y:y+r*Math.sin(a+i*Math.PI/16)})));}
- const points=poly[kind];return points?.map(([x,y])=>({x:g.x+x*g.w,y:g.y+y*g.h}))??null;
+ const points=Object.hasOwn(poly,kind)?poly[kind]:null;return points?.map(([x,y])=>({x:g.x+x*g.w,y:g.y+y*g.h}))??null;
 }
 export function shapeContains(g,kind,p){
  rect(g);point(p);const x=Math.abs((p.x-g.x-g.w/2)/(g.w/2)),y=Math.abs((p.y-g.y-g.h/2)/(g.h/2));
  if(kind==='ellipse'||kind==='circle')return x*x+y*y<=1;
+ if(kind==='diamond')return x+y<=1;
  const polygon=shapePolygon(g,kind);if(!polygon)return x<=1&&y<=1;
- let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;
+ let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];const dx=b.x-a.x,dy=b.y-a.y,px=p.x-a.x,py=p.y-a.y;if(Math.abs(dx*py-dy*px)<=1e-8*Math.max(1,Math.hypot(dx,dy))&&px*dx+py*dy>=-1e-8&&px*dx+py*dy<=dx*dx+dy*dy+1e-8)return true;if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;
 }
 export function perimeter(g,kind,toward){
  rect(g);point(toward);const cx=g.x+g.w/2,cy=g.y+g.h/2;let dx=toward.x-cx,dy=toward.y-cy;if(dx===0&&dy===0)dx=1;
@@ -44,7 +45,7 @@ export function perimeter(g,kind,toward){
  const polygon=shapePolygon(g,kind);if(polygon){let t=Infinity;for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length],ex=b.x-a.x,ey=b.y-a.y,ax=a.x-cx,ay=a.y-cy,det=dx*ey-dy*ex;if(Math.abs(det)<1e-10)continue;const u=(ax*ey-ay*ex)/det,v=(ax*dy-ay*dx)/det;if(u>=0&&v>=-1e-9&&v<=1+1e-9)t=Math.min(t,u);}if(Number.isFinite(t))return {x:cx+dx*t,y:cy+dy*t};}
  const scale=Math.max(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};
 }
-export const shapeTextFraction=k=>['diamond','triangle','star','pin'].includes(k)?.50:['ellipse','circle','shield','cloud','hexagon','octagon','trapezoid','parallelogram'].includes(k)?.72:1;
+export const shapeTextFraction=k=>['diamond','triangle','star','pin'].includes(k)?.50:['ellipse','circle','shield','cloud','hexagon','octagon','trapezoid','parallelogram'].includes(k)?.7:1;
 const visible = (s,layers) => {const l=layers.get(s.layerId);return l?.visible&&l.opacity>0&&s.style?.opacity!==0;};
 function shapes(sheet){const layers=new Map(sheet.layers.map(l=>[l.id,l]));return sheet.elements.filter(e=>e.kind==='shape'&&visible(e,layers)).map(e=>({e,l:layers.get(e.layerId)}));}
 export function hitShape(sheet,p,{editableOnly=false}={}){const order=new Map(sheet.layers.map((l,i)=>[l.id,i]));const items=shapes(sheet).sort((a,b)=>order.get(a.e.layerId)-order.get(b.e.layerId));for(let i=items.length-1;i>=0;i--){const {e,l}=items[i];if((!editableOnly||!l.locked)&&shapeContains(e.geometry,e.shape??e.legacy?.kind,p))return e.id;}return null;}

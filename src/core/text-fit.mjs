@@ -1,3 +1,4 @@
+import {shapeTextFraction} from './canvas.mjs';
 // Unicode-aware wrapping with injected measurement (Canvas in the renderer).
 export function wrapText(text,width,measure){
   if(typeof text!=='string'||text.length>10000||!Number.isFinite(width)||width<=0||typeof measure!=='function')throw new Error('Invalid text layout');
@@ -20,7 +21,7 @@ export function wrapText(text,width,measure){
 }
 export function fitTextBox(text,geometry,kind,measure,{lineHeight=18,padding=10,maxWidth=600,maxHeight=10000}={}){
   if(![geometry.w,geometry.h,lineHeight,padding,maxWidth,maxHeight].every(Number.isFinite)||geometry.w<=0||geometry.h<=0||lineHeight<=0||padding<0||maxWidth<=2*padding||maxHeight<=2*padding)throw new Error('Invalid text box');
-  const fraction=kind==='diamond'?.5:kind==='ellipse'?.7:1;
+  const fraction=shapeTextFraction(kind);
   const widest=Math.max(0,...text.split(/\r?\n/).map(measure));
   const w=Math.min(maxWidth,Math.max(geometry.w,Math.ceil(widest/fraction+2*padding)));
   const innerWidth=(w-2*padding)*fraction;

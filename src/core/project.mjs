@@ -1,3 +1,4 @@
+import {validateConnection} from './routing.mjs';
 import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
 import {validateObjectDetails,validateCard} from './object-card.mjs';
@@ -73,6 +74,7 @@ export function validateProject(p) {
       if (!layers.has(e.layerId)) fail('Missing layer');
       validateMedia(e,s);
       validateObjectDetails(e,s);
+      if(e.connection!==undefined){if(e.kind!=='connector')fail('Routing requires a connector');validateConnection(e.connection);}
       if(e.geoMeta!==undefined){if(e.kind!=='geo')fail('GEO metadata requires geographic element');validateGeoMeta(e.geoMeta);}
       if(e.container!==undefined){if(e.kind!=='group')fail('Container requires a group');validateContainer(e.container);}
       if (e.appearance!==undefined) { if(e.kind!=='shape') fail('Appearance requires a shape'); validateAppearance(e.appearance); }

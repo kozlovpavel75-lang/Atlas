@@ -1,3 +1,4 @@
+import {SHAPE_NAMES} from './canvas.mjs';
 import {validateAppearance} from './appearance.mjs';
 import {groupBounds,groupDescendants} from './groups.mjs';
 const fail=m=>{throw new Error(m);};
@@ -6,7 +7,7 @@ const text=(v,max=200)=>{if(typeof v!=='string'||!v.trim()||v.length>max)fail('I
 const number=(v,min,max)=>{if(!Number.isFinite(v)||v<min||v>max)fail('Invalid presentation number');};
 const color=v=>{if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Invalid presentation color');return v;};
 const id=v=>{if(typeof v!=='string'||!(/^[A-Za-z0-9_-]{1,128}$/).test(v))fail('Invalid presentation ID');};
-const symbols=['rect','round','ellipse','diamond','text','line','image','connector'];
+const symbols=[...Object.keys(SHAPE_NAMES),'line','image','connector'];
 const dimensions=['category','confidence','symbol','color'];
 export function builtinStyles(){return [
   ['analytical','Аналітичний','#dbe8f0','#315b71','#172d3f',2],
