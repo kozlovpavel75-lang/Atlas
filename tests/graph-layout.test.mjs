@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildGraph} from '../src/core/graph-intelligence.mjs';
-import {detectCommunities,clusterLayout,radialLayout,forceLayout} from '../src/core/graph-layout.mjs';
+import {detectCommunities,clusterLayout,radialLayout,forceLayout,layeredLayout} from '../src/core/graph-layout.mjs';
 function fixture(n){
  const elements=Array.from({length:n},(_,i)=>({id:String(i),kind:'shape',layerId:'a',geometry:{x:i*10,y:0,w:80+i%3,h:40}}));
  for(let i=1;i<n;i++)if(i%10!==0)elements.push({id:'e'+i,kind:'connector',layerId:'a',from:String(i-1),to:String(i)});
@@ -21,7 +21,7 @@ for(const n of [300,3000])test('layout '+n+' nodes preserves pins and input',()=
  assert.deepEqual(s,before);assert.deepEqual(result,clusterLayout(g,{pinned}));
 });
 
-for(const [name,layout] of [['radial',radialLayout],['force',forceLayout]])for(const n of [100,300,1000,3000])test(name+' '+n+' nodes: deterministic, finite, non-overlapping, pins intact',()=>{
+for(const [name,layout] of [['radial',radialLayout],['force',forceLayout],['layered',layeredLayout]])for(const n of [100,300,1000,3000])test(name+' '+n+' nodes: deterministic, finite, non-overlapping, pins intact',()=>{
  const s=fixture(n),before=structuredClone(s),g=buildGraph(s),pinned=new Set(['0','1']),options={pinned,gap:20,iterations:30};
  const result=layout(g,options);assert.equal(result.positions.size,n-2);
  assert.deepEqual(result,layout(g,options));assert.deepEqual(s,before);
@@ -49,4 +49,9 @@ test('radial root appears only once, even when it is not the highest-degree node
  const {positions}=radialLayout(g,{root:'3'});
  assert.equal(positions.size,4);
  assert.deepEqual([...positions.keys()].sort(),[...g.nodes.keys()].sort());
+});
+
+test('layered layout places the selected root on the first row',()=>{
+ const s=fixture(9),g=buildGraph(s),{positions}=layeredLayout(g,{root:'4'});
+ assert.ok(positions.get('4').y<positions.get('3').y);assert.ok(positions.get('3').y<positions.get('2').y);
 });
