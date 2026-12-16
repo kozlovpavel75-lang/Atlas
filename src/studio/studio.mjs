@@ -1,3 +1,5 @@
+import {buildGraph} from '../core/graph-intelligence.mjs';
+import {clusterLayout,radialLayout} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
@@ -843,6 +845,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     if(only?.kind==='shape'){
       if(sheet().module==='STRUCTURE'&&only.fact?.kind==='entity')add('subordinate','Додати підлеглий блок',()=>addSubordinate(only),locked||!editable());
       if(sheet().module==='LINK'&&only.fact?.kind==='entity')add('add-neighbour','Додати пов’язану картку…',()=>openRelationDialog(only),locked||!editable());
+      if(sheet().module==='LINK')add('graph-radial-root','Компонувати навколо об’єкта',()=>applyGraphLayout('radial',only.id));
       add('object-card','Відкрити картку…',()=>openObjectCard(only),locked);
       add('object-photo','Вставити / змінити фото…',()=>openObjectCard(only,{photo:true}),locked);
       if(sheet().module==='LINK'&&only.fact?.kind==='entity')add('fact-connect','Створити фактичний зв’язок…',()=>startConnection(only.id,atCursor?point(event):undefined,true),locked);
@@ -893,6 +896,10 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     }
     const [id,label]=moduleControls[sheet().module];
     add('module',label,()=>refreshWorkspace.openPanel(id));
+    if(sheet().module==='LINK'){
+      add('graph-cluster','Компонування за спільнотами',()=>applyGraphLayout('cluster'));
+      add('graph-radial','Радіальне компонування',()=>applyGraphLayout('radial'));
+    }
     if(sheet().module==='STRUCTURE'){
       add('layout','Упорядкувати ієрархію',()=>{
         dirty=layoutStructure(history,{revision:history.project.revision,sheetId})||dirty;draw();fit();
@@ -939,6 +946,18 @@ ui.parentElement.addEventListener('wheel',event=>{
 },{passive:false,capture:true});
 for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
   $(id).onclick=()=>changeZoom({x:ui.clientWidth/2,y:ui.clientHeight/2},factor);
+}
+function applyGraphLayout(mode,root){
+  const s=sheet(),graph=buildGraph(s);
+  const pinned=new Set([...graph.nodes.values()].filter(e=>e.parentGroupId!==undefined||s.layers.find(l=>l.id===e.layerId)?.locked).map(e=>e.id));
+  const result=mode==='radial'?radialLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
+  const ops=[];
+  for(const [id,p] of result.positions){
+    const e=graph.nodes.get(id);
+    if(![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e7))throw Error('Компонування виходить за межі полотна');
+    if(e.geometry.x!==p.x||e.geometry.y!==p.y)ops.push({action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,geometry:{...e.geometry,...p}}});
+  }
+  if(ops.length){dirty=history.commit('Компонування графа',ops)||dirty;draw();fit();}
 }
 function rename(){const e=chosen()[0],label=$('label').value.trim();if(chosen().length===1&&e?.kind==='time'&&label){const fact=history.project.events.find(f=>f.id===e.fact.id);dirty=updateEvent(history,{revision:history.project.revision,sheetId,id:e.id,label,date:fact.date,description:fact.description,category:fact.category,color:fact.color})||dirty;draw();return;}if(chosen().length===1&&e?.kind==='geo'&&label){dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:e.id,label})||dirty;draw();return;}if(chosen().length!==1||!e||!label)return;if(!sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0))throw Error('Шар заблоковано');if(e.fact?.kind==='entity'){cmd(executeCommand,'renameEntity',{entityId:e.fact.id,label});return;}history.commit('rename',[{action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,label}}]);dirty=true;draw();}
 function fitText(){const ops=chosen().filter(e=>e.kind==='shape'&&sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0)).map(e=>{const f=fitTextBox(resolvedLabel(history.project,e),e.geometry,e.shape??'rect',measure,{maxWidth:Math.max(600,e.geometry.w)});return {action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,geometry:{...e.geometry,w:f.w,h:f.h}}};});const changed=history.commit('fit text',ops);dirty||=changed;draw();}
