@@ -366,6 +366,13 @@ try {
   equal(await canvas.locator('[data-kind="connector"]').count(),0);
   equal(await canvas.locator('[data-card-view="detailed"]').count(),1);
   check('first LINK card and atomic creation of its neighbour in packaged Studio');
+  await window.locator('#graphToolsToggle').waitFor({state:'visible'});
+  await window.locator('#graphToolsToggle').click();
+  await window.locator('#linkGraphTools').waitFor({state:'visible'});
+  await window.locator('#graphStats').filter({hasText:'1 об’єктів'}).waitFor();
+  await window.locator('#graphToolsToggle').click();
+  await window.locator('#linkGraphTools').waitFor({state:'hidden'});
+  check('graph analytics opens and closes in packaged LINK workspace');
 
   await window.locator('#redo').click();await window.locator('#fit').click();
   const cards=canvas.locator('[data-card-view="detailed"]');
