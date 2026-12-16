@@ -4,6 +4,7 @@ import {pngForExport} from './media.mjs';
 import {basemapBox} from './geo-basemap.mjs';
 import {projectGeo,validateGeo,inverseGeo} from './geo.mjs';
 import {backgroundPaint} from './appearance.mjs';
+import {geoLabelAnchors,geoLabelLayout} from './geo-labels.mjs';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const col=(v,f)=>/^#[0-9a-f]{6}$/i.test(v??'')?v:f;
 const OVERVIEW_ATTRIBUTION='Оглядова карта · Natural Earth';
@@ -12,37 +13,150 @@ const REGION_LABELS=[
   ['Дніпро',35.05,48.46],['Запоріжжя',35.14,47.84],['Донецьк',37.80,48.00],['Сімферополь',34.10,44.95],
   ['Варшава',21.01,52.23],['Бухарест',26.10,44.43],
 ].map(([label,lon,lat])=>({label,...projectGeo([lon,lat])}));
-function overviewMap(v,unit){
+const pointInView = ({x,y},v) => x >= v.x && x <= v.x+v.w && y >= v.y && y <= v.y+v.h;
+const markerBox = ({x,y},radius) => ({x:x-radius,y:y-radius,w:2*radius,h:2*radius});
+const hasOsmSource = feature => ['Nominatim','Overpass','OSRM','OHsome'].includes(feature.e.geoMeta?.provider);
+
+function overviewMap(v,unit,cities) {
   const left=v.x/40,top=v.y/40,right=(v.x+v.w)/40,bottom=(v.y+v.h)/40;
   const paint=items=>items.filter(([x,y,r,b])=>r>=left&&x<=right&&b>=top&&y<=bottom)
     .map(([, , , , d])=>'<path d="'+d+'"/>').join('');
-  const paths=paint(land);
   const water=v.w<1400000?paint(rivers):'';
-  const labels=[];
-  if(v.w<=360000&&v.w>=25000){
-    for(const {label,x,y} of REGION_LABELS){
-      const width=(label.length*8+12)*unit;
-      if(x<v.x||x+width>v.x+v.w||y<v.y+20*unit||y>v.y+v.h)continue;
-      if(labels.some(p=>Math.abs(y-p.y)<19*unit&&x<p.x+p.width&&x+width>p.x))continue;
-      labels.push({label,x,y,width});
+  const dots=cities.map(({x,y})=>`<circle cx="${x}" cy="${y}" r="${2.7*unit}" fill="#496371"/>`).join('');
+  return `<g aria-label="${OVERVIEW_ATTRIBUTION}" pointer-events="none"><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="#cadfe7"/><g transform="scale(40)" fill="#f2eee2" stroke="#a6b9b5" stroke-width="${unit/40}" fill-rule="evenodd">${paint(land)}</g><g transform="scale(40)" fill="none" stroke="#99bac7" stroke-width="${unit/40}">${water}</g>${dots}</g>`;
+}
+
+function coordinateGrid(v,unit) {
+  const parts=[];
+  const step=Math.max(.000001,10**Math.ceil(Math.log10(Math.max(v.w,v.h)/10000/8)));
+  for(let lon=Math.max(-180,Math.ceil(v.x/10000/step)*step),i=0;i<100&&lon<=180&&lon*10000<=v.x+v.w;lon+=step,i++){
+    const x=lon*10000;
+    parts.push(`<path d="M ${x} ${v.y} V ${v.y+v.h}" stroke="#bccbd3" stroke-width="${unit}"/><text x="${x+3*unit}" y="${v.y+16*unit}" font-size="${11*unit}" fill="#617788">${Number(lon.toFixed(6))}°</text>`);
+  }
+  for(let lat=Math.max(-85,Math.ceil(inverseGeo({x:0,y:v.y+v.h}).at(1)/step)*step),i=0;i<100&&lat<=85;lat+=step,i++){
+    const y=projectGeo([0,lat]).y;
+    if(y<v.y||y>v.y+v.h)continue;
+    parts.push(`<path d="M ${v.x} ${y} H ${v.x+v.w}" stroke="#bccbd3" stroke-width="${unit}"/><text x="${v.x+5*unit}" y="${y-3*unit}" font-size="${11*unit}" fill="#617788">${Number(lat.toFixed(6))}°</text>`);
+  }
+  return parts.join('');
+}
+
+function visibleFeatures(sheet,warnings) {
+  const layers=new Map(sheet.layers.map((l,i)=>[l.id,{...l,index:i}]));
+  const features=[];
+  for(const e of sheet.elements){
+    const layer=layers.get(e.layerId);
+    if(!layer?.visible||layer.opacity<=0||e.style?.opacity===0)continue;
+    if(e.kind!=='geo'){warnings.push('Unsupported GEO element: '+e.id);continue;}
+    try{
+      const g=validateGeo(e.geometry);
+      const points=(g.type==='Point'?[g.coordinates]:g.type==='Polygon'?g.coordinates[0]:g.coordinates).map(projectGeo);
+      features.push({e,g,points,layer:layer.index,opacity:Math.max(0,Math.min(1,layer.opacity*(e.style?.opacity??1)))});
+    }catch{warnings.push('Unsupported GEO geometry: '+e.id);}
+  }
+  return features.sort((a,b)=>a.layer-b.layer);
+}
+
+function mapBounds(features,raster) {
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const include=({x,y})=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
+  for(const {points} of features)for(const point of points)include(point);
+  if(raster){include(raster);include({x:raster.x+raster.w,y:raster.y+raster.h});}
+  if(minX===Infinity){include(projectGeo([20,54]));include(projectGeo([43,43]));}
+  const pad=Math.max(raster?20:3500,Math.max(maxX-minX,maxY-minY)*.12);
+  return {x:minX-pad,y:minY-pad,w:Math.max(40,maxX-minX+2*pad),h:Math.max(40,maxY-minY+2*pad)};
+}
+
+function featureShape({e,g,points,opacity,name,active},unit,editor) {
+  const stroke=col(e.style?.stroke,'#24566c'),fill=col(e.style?.fill,'#5fa8b5'),a=points[0];
+  const polygon=g.type==='Polygon',tag=polygon?'polygon':'polyline';
+  const shape=g.type==='Point'
+    ? `<circle cx="${a.x}" cy="${a.y}" r="${6*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${2*unit}"/>`
+    : `<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity=".25" stroke="${stroke}" stroke-width="${2*unit}"/>`;
+  const selected=active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}"/>`:'';
+  return `<g${editor?` data-element="${esc(e.id)}" data-kind="geo"`:''} opacity="${opacity}">${name?`<title>${esc(name)}</title>`:''}${shape}${selected}</g>`;
+}
+
+function mapLabel(label,unit,{color,weight,feature,editor=false}) {
+  const local=editor?` data-geo-caption="${feature?'feature':'city'}"${feature?` data-element="${esc(feature.e.id)}"`:''}`:'';
+  const state=feature?` opacity="${feature.opacity}"`:' pointer-events="none"';
+  const title=feature&&label.text!==feature.name?`<title>${esc(feature.name)}</title>`:'';
+  return `<text${local}${state} x="${label.x}" y="${label.y}" font-family="Arial, sans-serif" font-size="${label.size*unit}" font-weight="${weight}" fill="${color}" stroke="#faf7ee" stroke-width="${3*unit}" stroke-linejoin="round" paint-order="stroke">${title}${esc(label.text)}</text>`;
+}
+
+export function renderGeo(project,sheet,{
+  target='screen',selection=[],viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,
+  measure=text=>Array.from(text).length*9,geoLabelExclusions=[],
+}={}) {
+  const warnings=[],features=visibleFeatures(sheet,warnings),editor=target==='screen';
+  const online=editor&&onlineRaster,image=online||sheet.basemap;
+  const raster=online?onlineBox(online):image?.visible&&image.opacity>0?basemapBox(image):null;
+  const bounds=mapBounds(features,raster);
+  if(boundsOnly)return {bounds,warnings};
+  const v=viewport??bounds;
+  if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid geographic viewport');
+  const longest=Math.max(v.w,v.h);
+  const unit=editor&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?Math.max(1/pixelsPerUnit,longest/4096):longest/900;
+  const overview=!raster&&sheet.geoOverview!==false;
+  const cities=overview&&v.w<=360000&&v.w>=25000?REGION_LABELS.filter(p=>pointInView(p,v)):[];
+  const marks=new Set(editor?selection:[]);
+  const entityNames=new Map(project.entities.map(entity=>[entity.id,entity.label]));
+  for(const feature of features){
+    const {e}=feature;
+    feature.active=marks.has(e.id);
+    const name=e.fact?.kind==='entity'?entityNames.get(e.fact.id)??e.label:e.label;
+    feature.name=typeof name==='string'?name:'';
+  }
+  const sourceNotice=features.some(hasOsmSource);
+  const types={Point:0,LineString:1,Polygon:2};
+  const layout=geoLabelLayout(v,unit,measure);
+  const attribution=`WGS 84 · Web Mercator · ${raster?image.attribution:overview?OVERVIEW_ATTRIBUTION:'Координатна сітка'}`;
+  const footLines=sourceNotice?[OSM_ATTRIBUTION,attribution]:[attribution];
+  const footWidth=(24+Math.max(...footLines.map(text=>measure(text)*12/14)))*unit;
+  const footHeight=(sourceNotice?46:30)*unit;
+  let footBottom=v.y+v.h;
+  const overlays=editor?geoLabelExclusions:[];
+  for(const box of overlays){
+    if(box.x<v.x+footWidth&&box.x+box.w>v.x&&box.y<footBottom&&box.y+box.h>footBottom-footHeight&&box.y>v.y+footHeight){
+      footBottom=box.y;
     }
   }
-  const cities=labels.map(({label,x,y})=>`<circle cx="${x}" cy="${y}" r="${2.7*unit}" fill="#496371"/><text x="${x+6*unit}" y="${y-5*unit}" font-size="${13*unit}" fill="#364c55" stroke="#f2eee2" stroke-width="${3*unit}" paint-order="stroke">${label}</text>`).join('');
-  return `<g aria-label="${OVERVIEW_ATTRIBUTION}" pointer-events="none"><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="#cadfe7"/><g transform="scale(40)" fill="#f2eee2" stroke="#a6b9b5" stroke-width="${unit/40}" fill-rule="evenodd">${paths}</g><g transform="scale(40)" fill="none" stroke="#99bac7" stroke-width="${unit/40}">${water}</g>${cities}</g>`;
-}
-export function renderGeo(project,sheet,{target='screen',selection=[],viewport,onlineRaster,boundsOnly=false}={}){const warnings=[],features=[];for(const l of sheet.layers){if(!l.visible||l.opacity<=0)continue;for(const e of sheet.elements.filter(e=>e.layerId===l.id&&e.style?.opacity!==0)){if(e.kind!=='geo'){warnings.push('Unsupported GEO element: '+e.id);continue;}try{const g=validateGeo(e.geometry),points=(g.type==='Point'?[g.coordinates]:g.type==='Polygon'?g.coordinates[0]:g.coordinates).map(projectGeo);features.push({e,g,points,opacity:l.opacity*(e.style?.opacity??1)});}catch{warnings.push('Unsupported GEO geometry: '+e.id);}}}
-  const online=target==='screen'&&onlineRaster;const image=online||sheet.basemap;const raster=online?onlineBox(online):image?.visible&&image.opacity>0?basemapBox(image):null;const points=features.flatMap(f=>f.points);if(raster)points.push({x:raster.x,y:raster.y},{x:raster.x+raster.w,y:raster.y+raster.h});let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const p of points){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}if(!points.length){const nw=projectGeo([20,54]),se=projectGeo([43,43]);minX=nw.x;maxX=se.x;minY=nw.y;maxY=se.y;}const pad=Math.max(raster?20:3500,Math.max(maxX-minX,maxY-minY)*.12),bounds={x:minX-pad,y:minY-pad,w:Math.max(40,maxX-minX+2*pad),h:Math.max(40,maxY-minY+2*pad)};
-  if(boundsOnly)return {bounds,warnings};
-  const overview=!raster&&sheet.geoOverview!==false;
-  const v=viewport??bounds;if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid geographic viewport');const unit=Math.max(v.w,v.h)/900,bg=backgroundPaint('ageo',sheet.backgrounds,target),parts=[];if(overview)parts.push(overviewMap(v,unit));if(raster)parts.push(`<image x="${raster.x}" y="${raster.y}" width="${raster.w}" height="${raster.h}" preserveAspectRatio="none" href="${esc(target==='export'?pngForExport(image.data):image.data)}" opacity="${image.opacity}"/>`);
-  if(!overview&&!raster){
-  const step=Math.max(.000001,10**Math.ceil(Math.log10(Math.max(v.w,v.h)/10000/8)));for(let lon=Math.max(-180,Math.ceil(v.x/10000/step)*step),i=0;i<100&&lon<=180&&lon*10000<=v.x+v.w;lon+=step,i++){const x=lon*10000;parts.push(`<path d="M ${x} ${v.y} V ${v.y+v.h}" stroke="#bccbd3" stroke-width="${unit}"/><text x="${x+3*unit}" y="${v.y+16*unit}" font-size="${11*unit}" fill="#617788">${Number(lon.toFixed(6))}°</text>`);}
-  for(let lat=Math.max(-85,Math.ceil(inverseGeo({x:0,y:v.y+v.h}).at(1)/step)*step),i=0;i<100&&lat<=85;i++,lat+=step){const y=projectGeo([0,lat]).y;if(y<v.y||y>v.y+v.h)continue;parts.push(`<path d="M ${v.x} ${y} H ${v.x+v.w}" stroke="#bccbd3" stroke-width="${unit}"/><text x="${v.x+5*unit}" y="${y-3*unit}" font-size="${11*unit}" fill="#617788">${Number(lat.toFixed(6))}°</text>`);}
+  layout.reserve({x:v.x,y:footBottom-footHeight,w:footWidth,h:footHeight});
+  layout.reserve({x:v.x+v.w-44*unit,y:v.y,w:44*unit,h:64*unit});
+  for(const box of overlays)layout.reserve(box);
+  for(const feature of features){
+    if(feature.g.type==='Point')layout.reserve(markerBox(feature.points[0],(feature.active?12:8)*unit));
   }
-  // Render each layer in model order. The coordinate grid is not a real basemap.
-  for(const {e,g,points:p,opacity} of features){const stroke=col(e.style?.stroke,'#24566c'),fill=col(e.style?.fill,'#5fa8b5'),active=target==='screen'&&selection.includes(e.id),a=p[0],name=e.fact?.kind==='entity'?project.entities.find(f=>f.id===e.fact.id)?.label:e.label;const shape=g.type==='Point'?`<circle cx="${a.x}" cy="${a.y}" r="${6*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${2*unit}"/>`:`<${g.type==='Polygon'?'polygon':'polyline'} points="${p.map(q=>q.x+','+q.y).join(' ')}" fill="${g.type==='Polygon'?fill:'none'}" fill-opacity=".25" stroke="${stroke}" stroke-width="${2*unit}"/>`;parts.push(`<g${target==='screen'?` data-element="${esc(e.id)}" data-kind="geo"`:''} opacity="${Math.max(0,Math.min(1,opacity))}">${shape}${active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}"/>`:''}<text x="${a.x+10*unit}" y="${a.y-8*unit}" font-size="${13*unit}" fill="#172d3f">${esc(name??'')}</text></g>`);}
-  if(features.some(f=>['Nominatim','Overpass','OSRM','OHsome'].includes(f.e.geoMeta?.provider)))parts.push(`<text x="${v.x+12*unit}" y="${v.y+v.h-28*unit}" font-size="${12*unit}" fill="#42596b">${esc(OSM_ATTRIBUTION)}</text>`);
-  parts.push(`<text x="${v.x+12*unit}" y="${v.y+v.h-12*unit}" font-size="${12*unit}" fill="#42596b">WGS 84 · Web Mercator · ${raster?esc(image.attribution):(overview?OVERVIEW_ATTRIBUTION:'Координатна сітка')}</text>`);const nx=v.x+v.w-24*unit,ny=v.y+25*unit;parts.push(`<path d="M ${nx} ${ny+28*unit} V ${ny} l ${-5*unit} ${9*unit} m ${5*unit} ${-9*unit} l ${5*unit} ${9*unit}" fill="none" stroke="#42596b" stroke-width="${2*unit}"/><text x="${nx-4*unit}" y="${ny-6*unit}" font-size="${12*unit}">N</text>`);
-  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};}
+  for(const city of cities)layout.reserve(markerBox(city,4*unit));
+
+  // User objects have priority over reference cities. Selected objects go first.
+  const captions=[];
+  const ordered=[...features].reverse().sort((a,b)=>Number(b.active)-Number(a.active)||types[a.g.type]-types[b.g.type]);
+  for(const feature of ordered){
+    if(!feature.name)continue;
+    const anchors=geoLabelAnchors(feature.g.type,feature.points,v);
+    const centered=feature.g.type!=='Point';
+    const label=layout.place(feature.name,anchors,{size:14,gap:centered?11:14,centered});
+    if(label)captions.push(mapLabel(label,unit,{color:feature.active?'#0c5667':'#162b38',weight:600,feature,editor}));
+  }
+  const cityCaptions=[];
+  for(const city of cities){
+    const label=layout.place(city.label,[city],{size:12,gap:5});
+    if(label)cityCaptions.push(mapLabel(label,unit,{color:'#45585f',weight:400,editor}));
+  }
+  const bg=backgroundPaint('ageo',sheet.backgrounds,target),parts=[];
+  if(overview)parts.push(overviewMap(v,unit,cities));
+  else if(raster)parts.push(`<image x="${raster.x}" y="${raster.y}" width="${raster.w}" height="${raster.h}" preserveAspectRatio="none" href="${esc(target==='export'?pngForExport(image.data):image.data)}" opacity="${image.opacity}"/>`);
+  else parts.push(coordinateGrid(v,unit));
+  for(const feature of features)parts.push(featureShape(feature,unit,editor));
+  parts.push(cityCaptions.join(''),captions.reverse().join(''));
+  for(const [index,text] of footLines.entries()){
+    const y=footBottom-(12+16*(footLines.length-index-1))*unit;
+    parts.push(`<text x="${v.x+12*unit}" y="${y}" font-family="Arial, sans-serif" font-size="${12*unit}" fill="#42596b" stroke="#faf7ee" stroke-width="${2*unit}" paint-order="stroke">${esc(text)}</text>`);
+  }
+  const nx=v.x+v.w-24*unit,ny=v.y+25*unit;
+  parts.push(`<path d="M ${nx} ${ny+28*unit} V ${ny} l ${-5*unit} ${9*unit} m ${5*unit} ${-9*unit} l ${5*unit} ${9*unit}" fill="none" stroke="#42596b" stroke-width="${2*unit}"/><text x="${nx-4*unit}" y="${ny-6*unit}" font-size="${12*unit}">N</text>`);
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
+}
 
 function onlineBox(b){if(b.attribution!==OSM_ATTRIBUTION||typeof b.data!=='string'||b.data.length>700000||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(b.data)||![b.west,b.south,b.east,b.north].every(Number.isFinite)||b.west>=b.east||b.south>=b.north)throw Error('Invalid online raster');const a=projectGeo([b.west,b.north]),z=projectGeo([b.east,b.south]);return {x:a.x,y:a.y,w:z.x-a.x,h:z.y-a.y};}

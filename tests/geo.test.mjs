@@ -12,3 +12,30 @@ test('radius polygon has correct radial distance and approximate area',()=>{cons
 test('GeoJSON rejects unsupported CRS, multi-geometries and antimeridian crossings',()=>{const j=f=>JSON.stringify({type:'FeatureCollection',features:[{type:'Feature',geometry:f}]});assert.throws(()=>parseGeoJSON(j({type:'MultiPoint',coordinates:[[0,0]]})),/Unsupported/);assert.throws(()=>parseGeoJSON(j({type:'LineString',coordinates:[[179,0],[-179,0]]})),/Antimeridian/);assert.throws(()=>parseGeoJSON('{"type":"FeatureCollection","crs":{},"features":[]}'),/WGS84/);});
 test('batch insert atomic, undo and export retain coordinates, nearest point',()=>{const {h,s,add}=setup();assert.throws(()=>add([point(0,0),point(1,99)]));assert.equal(h.project.revision,0);add([point(26,50,'Near'),point(27,50,'Far')]);const sheet=h.project.sheets[0];assert.equal(exportGeoJSON(h.project,sheet).features.length,2);assert.equal(nearby(h.project,sheet,[26,50],1000)[0].label,'Near');h.undo();assert.equal(h.project.sheets[0].elements.length,0);});
 test('offline SVG includes escaped labels and export excludes editor identifiers',()=>{const {h,add}=setup();add([point(26,50,'<script>'),{label:'Zone',geometry:circleZone([26,50],500)}]);const s=h.project.sheets[0],r=renderGeo(h.project,s);assert.match(r.svg,/&lt;script&gt;/);assert.match(r.svg,/Natural Earth/);assert.match(r.svg,/<polygon/);assert.doesNotMatch(renderGeo(h.project,s,{target:'export'}).svg,/data-element/);assert.equal(r.warnings.length,0);});
+
+test('crowded map gives the selected point a caption and retains every point and full name',()=>{
+  const {h,add}=setup();
+  const names=Array.from({length:12},(_,i)=>'Позначка на спільних координатах '+i);
+  const ids=add(names.map(name=>point(30.52,50.45,name)));
+  const s=h.project.sheets[0],a=projectGeo([30.52,50.45]);
+  const viewport={x:a.x-20000,y:a.y-15000,w:40000,h:30000};
+  const svg=renderGeo(h.project,s,{viewport,pixelsPerUnit:.02,selection:[ids.at(-1)]}).svg;
+  assert.equal((svg.match(/data-kind="geo"/g)??[]).length,names.length);
+  assert.ok((svg.match(/data-geo-caption="feature"/g)??[]).length<names.length);
+  assert.ok(svg.includes(`data-geo-caption="feature" data-element="${ids.at(-1)}"`));
+  for(const name of names)assert.ok(svg.includes(`<title>${name}</title>`));
+  const exported=renderGeo(h.project,s,{viewport,target:'export'}).svg;
+  assert.doesNotMatch(exported,/data-geo-caption|data-element/);
+  for(const name of names)assert.ok(exported.includes(`<title>${name}</title>`));
+});
+
+test('a route gets its caption on the visible segment when neither endpoint is on screen',()=>{
+  const {h,add}=setup();
+  const [id]=add([{label:'Маршрут через екран',geometry:{type:'LineString',coordinates:[[20,49],[40,49]]}}]);
+  const a=projectGeo([30,49]),viewport={x:a.x-15000,y:a.y-8000,w:30000,h:16000};
+  const {svg}=renderGeo(h.project,h.project.sheets[0],{viewport,pixelsPerUnit:.024});
+  const match=svg.match(new RegExp(`data-geo-caption="feature" data-element="${id}" opacity="1" x="([^"]+)" y="([^"]+)"`));
+  assert.ok(match);
+  assert.ok(Math.abs(Number(match[1])-a.x)<6000);
+  assert.ok(Math.abs(Number(match[2])-a.y)<2000);
+});

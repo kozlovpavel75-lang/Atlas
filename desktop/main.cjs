@@ -24,7 +24,7 @@ if(engineering&&app.isPackaged){
 }
 const recoveryRoot=()=>path.join(app.getPath('userData'),'recovery')
 let studioFiles, fileDialogBusy=false
-const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','geo-land','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','show-settings','demo-project','media'])
+const studioModules=new Set(['ids','project','history','commands','arrange','groups','appearance','presentation','render','text-fit','canvas','drag','routing','link','link-layout','geo','geo-render','geo-labels','geo-land','utm','geo-basemap','osm','geo-meta','geo-import','time-structure','time-render','flow-plan','flow-plan-render','info-free','info-free-render','text-parser','smart-paste','wizard','components','review','export-tools','show','show-settings','demo-project','media'])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'atlas',

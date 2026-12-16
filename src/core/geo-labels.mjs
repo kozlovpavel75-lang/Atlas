@@ -1,0 +1,115 @@
+const inside = (p, view) => p.x >= view.x && p.x <= view.x + view.w && p.y >= view.y && p.y <= view.y + view.h;
+const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+function clipSegment(a, b, view) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let start = 0, end = 1;
+  for (const [direction, distance] of [
+    [-dx, a.x - view.x], [dx, view.x + view.w - a.x],
+    [-dy, a.y - view.y], [dy, view.y + view.h - a.y],
+  ]) {
+    if (direction === 0) {
+      if (distance < 0) return null;
+      continue;
+    }
+    if (direction < 0) start = Math.max(start, distance / direction);
+    else end = Math.min(end, distance / direction);
+    if (start > end) return null;
+  }
+  return {a, dx, dy, start, end, length: Math.hypot(dx, dy) * (end - start)};
+}
+
+function withinRing(point, ring) {
+  let inside = false;
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1], b = ring[i];
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+export function geoLabelAnchors(type, points, view) {
+  if (type === 'Point') return inside(points[0], view) ? points : [];
+  let longest;
+  for (let i = 1; i < points.length; i++) {
+    const segment = clipSegment(points[i - 1], points[i], view);
+    if (segment && (!longest || segment.length > longest.length)) longest = segment;
+  }
+  const anchors = longest ? [.5, .25, .75].map(fraction => {
+    const {a, dx, dy, start, end} = longest;
+    const t = start + (end - start) * fraction;
+    return {x: a.x + dx * t, y: a.y + dy * t};
+  }) : [];
+  if (type === 'Polygon') {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const {x, y} of points) {
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x); bottom = Math.max(bottom, y);
+    }
+    const center = {
+      x: (Math.max(view.x, left) + Math.min(view.x + view.w, right)) / 2,
+      y: (Math.max(view.y, top) + Math.min(view.y + view.h, bottom)) / 2,
+    };
+    if (inside(center, view) && withinRing(center, points)) anchors.unshift(center);
+  }
+  return anchors;
+}
+
+function shorten(text, maxWidth, measure) {
+  if (measure(text) <= maxWidth) return text;
+  const chars = Array.from(text);
+  let low = 0, high = chars.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (measure(chars.slice(0, middle).join('') + '…') <= maxWidth) low = middle;
+    else high = middle - 1;
+  }
+  return low ? chars.slice(0, low).join('').trimEnd() + '…' : '';
+}
+
+// Store occupied screen cells so nearby features do not scan all placed labels.
+export function geoLabelLayout(view, unit, measure) {
+  const grid = new Map(), cellSize = 64 * unit;
+  function cells(box) {
+    const keys = [];
+    const left = Math.max(view.x, box.x), right = Math.min(view.x + view.w, box.x + box.w);
+    const top = Math.max(view.y, box.y), bottom = Math.min(view.y + view.h, box.y + box.h);
+    if (left >= right || top >= bottom) return keys;
+    for (let x = Math.floor((left - view.x) / cellSize); x <= Math.floor((right - view.x) / cellSize); x++) {
+      for (let y = Math.floor((top - view.y) / cellSize); y <= Math.floor((bottom - view.y) / cellSize); y++) keys.push(`${x}:${y}`);
+    }
+    return keys;
+  }
+  function reserve(box) {
+    for (const key of cells(box)) {
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(box);
+    }
+  }
+  function place(name, anchors, {size, gap, centered = false}) {
+    if (!name || !anchors.length) return null;
+    const padding = 3 * unit, height = (size + 7) * unit;
+    const widthOf = text => measure(text) * size / 14;
+    const text = shorten(name.replace(/\s+/g, ' ').trim(), Math.min(256, view.w / unit - 20), widthOf);
+    if (!text) return null;
+    const width = widthOf(text) * unit + 2 * padding;
+    const space = gap * unit;
+    for (const {x, y} of anchors) {
+      const sides = [
+        [x + space, y - height - space / 2], [x - width - space, y - height - space / 2],
+        [x + space, y + space / 2], [x - width - space, y + space / 2],
+      ];
+      const center = [[x - width / 2, y - height - space], [x - width / 2, y + space]];
+      for (const [left, top] of centered ? [...center, ...sides] : [...sides, ...center]) {
+        const box = {x: left, y: top, w: width, h: height};
+        if (!inside({x: left - padding, y: top - padding}, view) ||
+            !inside({x: left + width + padding, y: top + height + padding}, view)) continue;
+        if (cells(box).some(key => grid.get(key)?.some(other => intersects(box, other)))) continue;
+        reserve(box);
+        return {text, x: left + padding, y: top + (size + 2) * unit, size};
+      }
+    }
+    return null;
+  }
+  return {reserve, place};
+}

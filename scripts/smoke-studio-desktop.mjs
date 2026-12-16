@@ -232,6 +232,33 @@ try {
   await viewMenu.click();
   check('workspace palette and high-contrast theme switch in Electron');
 
+  await fileMenu();
+  await window.locator('#demo').click();
+  await window.locator('#tabs button[data-module="GEO"]').click();
+  const checkMapLabels=async minimum=>{
+    const result=await canvas.evaluate(node=>{
+      const bounds=Array.from(node.querySelectorAll('[data-geo-caption]'),label=>label.getBoundingClientRect());
+      const controls=Array.from(node.parentElement.querySelectorAll('.canvas-toolbar,.canvas-actions'),el=>el.getBoundingClientRect());
+      const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+      const source=Array.from(node.querySelectorAll('svg>text')).find(text=>text.textContent.startsWith('WGS 84'));
+      return {
+        features:node.querySelectorAll('[data-geo-caption="feature"]').length,
+        collision:bounds.some((box,i)=>bounds.slice(i+1).some(other=>overlaps(box,other))||controls.some(other=>overlaps(box,other))),
+        sourceVisible:source&&!controls.some(box=>overlaps(source.getBoundingClientRect(),box)),
+      };
+    });
+    ok(result.features>=minimum,`Expected ${minimum} visible feature captions, got ${result.features}`);
+    equal(result.collision,false);
+    equal(result.sourceVisible,true);
+  };
+  await canvas.locator('[data-geo-caption="feature"]').first().waitFor();
+  await checkMapLabels(3);
+  const mapView=await canvas.locator('svg').getAttribute('viewBox');
+  await window.locator('#zoomIn').click();
+  await window.waitForFunction(old=>document.querySelector('#canvas svg').getAttribute('viewBox')!==old,mapView);
+  await checkMapLabels(1);
+  check('map feature and city captions avoid other labels and canvas controls at two zoom levels');
+
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);
   deepEqual(requests, []);
