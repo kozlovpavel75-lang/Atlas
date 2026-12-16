@@ -11,6 +11,8 @@ on:
       - 'src/core/render.mjs'
       - 'src/studio/studio.mjs'
       - 'src/studio/index.html'
+      - 'desktop/studio-assets.cjs'
+      - 'tests/studio-assets.test.mjs'
       - 'tests/graph-*.test.mjs'
   workflow_dispatch:
     inputs:
