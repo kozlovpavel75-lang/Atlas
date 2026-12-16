@@ -1,3 +1,4 @@
+import {validateMedia} from './media.mjs';
 import {uuid} from './ids.mjs';
 const fail=m=>{throw Error(m);};
 const day=86400000;
@@ -17,9 +18,9 @@ function sheetOf(h,revision,id,module){if(h.project.revision!==revision)fail('St
 function editable(s,id){const l=s.layers.find(l=>l.id===id);if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');}
 const insert=(collection,record,sheetId)=>({action:'insert',collection,record,...(sheetId?{sheetId}:{})});
 const replace=(collection,record,sheetId)=>({action:'replace',collection,id:record.id,record,...(sheetId?{sheetId}:{})});
-export function addEvent(h,{revision,sheetId,layerId,label,date,participantIds=[],sourceIds=[],eventId,description='',category='',color='#29758a'}){
+export function addEvent(h,{revision,sheetId,layerId,label,date,participantIds=[],sourceIds=[],eventId,description='',category='',color='#29758a',photoData,confidence,relatedEventIds}){
   const s=sheetOf(h,revision,sheetId,'TIME');editable(s,layerId);let event,ops=[];
-  if(eventId!==undefined){event=h.project.events.find(e=>e.id===eventId);if(!event)fail('Unknown event');dateBounds(event.date);}else{if(typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color});event={id:uuid(),label,date,description,category,color,participantIds:[...new Set(participantIds)],sourceIds,resourceIds:[]};ops.push(insert('events',event));}
+  if(eventId!==undefined){event=h.project.events.find(e=>e.id===eventId);if(!event)fail('Unknown event');dateBounds(event.date);}else{if(typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color,photoData,confidence,relatedEventIds});event={id:uuid(),label,date,description,category,color,...(photoData?{photoData}:{}),...(confidence?{confidence}:{}),...(relatedEventIds?.length?{relatedEventIds:[...new Set(relatedEventIds)]}:{}),participantIds:[...new Set(participantIds)],sourceIds,resourceIds:[]};ops.push(insert('events',event));}
   const view={id:uuid(),kind:'time',layerId,fact:{kind:'event',id:event.id},resourceIds:[]};ops.push(insert('elements',view,s.id));h.commit('TIME event',ops);return view.id;
 }
 export function timeline(p,s,{participantId,from,to}={}){
@@ -61,10 +62,9 @@ export function knownOwnership(p,owner,target,asOf){
   const {levels,cyclic}=directLevels(edges.map(r=>({...r,type:'structure:direct'})),p.entities.map(e=>e.id));if(cyclic)return {status:'insufficient',reason:'Cyclic ownership'};const shares=new Map([[owner,1]]);for(const [id] of [...levels].sort((a,b)=>a[1]-b[1]))for(const r of adj.get(id)??[])shares.set(r.to,(shares.get(r.to)??0)+(shares.get(id)??0)*r.weight/100);return {status:'partial',knownPercent:(shares.get(target)??0)*100,reason:'Sum of products of recorded shares; completeness and common denominator not established'};
 }
 
-export function validateEventDetails(e){for(const [key,max] of [['description',20000],['category',200]])if(e[key]!==undefined&&(typeof e[key]!=='string'||e[key].length>max))fail('Invalid event details');if(e.color!==undefined&&(typeof e.color!=='string'||!/^#[0-9a-f]{6}$/i.test(e.color)))fail('Invalid event color');return e;}
-export function updateEvent(h,{revision,sheetId,id,label,date,description='',category='',color='#29758a',participantIds,sourceIds}){
+export function validateEventDetails(e){for(const [key,max] of [['description',20000],['category',200]])if(e[key]!==undefined&&(typeof e[key]!=='string'||e[key].length>max))fail('Invalid event details');if(e.color!==undefined&&(typeof e.color!=='string'||!/^#[0-9a-f]{6}$/i.test(e.color)))fail('Invalid event color');if(e.confidence!==undefined&&!['confirmed','hypothesis','disputed','unverified'].includes(e.confidence))fail('Invalid event confidence');if(e.relatedEventIds!==undefined&&(!Array.isArray(e.relatedEventIds)||e.relatedEventIds.length>100||e.relatedEventIds.some(id=>typeof id!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(id))||new Set(e.relatedEventIds).size!==e.relatedEventIds.length))fail('Invalid event links');if(e.photoData!==undefined){if(typeof e.photoData!=='string'||e.photoData.length>950000)fail('Event photo limit');validateMedia({kind:'rasterImage',geometry:{x:0,y:0,w:100,h:100},label:'Photo',image:{data:e.photoData,fit:'cover',rotation:0,opacity:1}},{module:'FREE'});}return e;}
+export function updateEvent(h,{revision,sheetId,id,label,date,description='',category='',color='#29758a',participantIds,sourceIds,photoData,confidence,relatedEventIds}){
  const s=sheetOf(h,revision,sheetId,'TIME'),v=s.elements.find(e=>e.id===id&&e.kind==='time');if(!v)fail('Select an event');editable(s,v.layerId);
- const e=h.project.events.find(e=>e.id===v.fact?.id);if(!e||typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);validateEventDetails({description,category,color});
- return h.commit('Edit event',[replace('events',{...e,label,date,description,category,color,...(participantIds?{participantIds:[...new Set(participantIds)]}:{}),...(sourceIds?{sourceIds:[...new Set(sourceIds)]}:{})})]);
+ const e=h.project.events.find(e=>e.id===v.fact?.id);if(!e||typeof label!=='string'||!label.trim()||label.length>500)fail('Invalid event label');dateBounds(date);const next={...e,label,date,description,category,color,...(participantIds?{participantIds:[...new Set(participantIds)]}:{}),...(sourceIds?{sourceIds:[...new Set(sourceIds)]}:{}),...(confidence!==undefined?{confidence}:{}),...(relatedEventIds!==undefined?{relatedEventIds:[...new Set(relatedEventIds)]}:{})};if(photoData===null)delete next.photoData;else if(photoData!==undefined)next.photoData=photoData;validateEventDetails(next);return h.commit('Edit event',[replace('events',next)]);
 }
 export function setTimelineView(h,{revision,sheetId,mode}){const s=sheetOf(h,revision,sheetId,'TIME');if(!['cards','scale','lanes'].includes(mode))fail('Invalid timeline view');return h.commit('Timeline view',[replace('sheets',{...s,timelineView:mode})]);}

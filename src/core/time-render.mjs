@@ -1,3 +1,4 @@
+import {pngForExport} from './media.mjs';
 import {timeline} from './time-structure.mjs';
 import {backgroundPaint} from './appearance.mjs';
 import {wrapText} from './text-fit.mjs';
@@ -38,14 +39,14 @@ export function renderLanes(p,s,{target='screen',selection=[],viewport,boundsOnl
  const all=timeline(p,s),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[],editor=target==='screen';
  const dated=rows.filter(r=>r.bounds),start=dated.length?Math.min(...dated.map(r=>r.bounds[0])):0,end=dated.length?Math.max(...dated.map(r=>r.bounds[1])):1,span=Math.max(1,end-start);
  const groups=new Map();for(const r of rows){const key=r.bounds?(r.event.category?.trim()||'Інші події'):'Дата невідома';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
- const W=1440,L=195,R=1408,CW=252,CH=108,axis=125,tx=t=>L+22+(R-L-44)*(t-start)/span,names=new Map(p.entities.map(e=>[e.id,e.label])),colors=['#347d9c','#50856a','#9573af','#b68a42','#6c879b','#ae6375'];
+ const W=1440,L=195,R=1408,CW=286,CH=136,axis=125,tx=t=>L+22+(R-L-44)*(t-start)/span,names=new Map(p.entities.map(e=>[e.id,e.label])),colors=['#347d9c','#50856a','#9573af','#b68a42','#6c879b','#ae6375'];
  const lanes=[];let y=155;for(const [name,items] of groups){const tracks=[],cards=[];for(const r of items){const xDate=r.bounds?tx(r.bounds[0]):null,x=Math.min(R-CW-12,Math.max(L+12,(xDate??L+CW/2)-CW/2));let k=tracks.findIndex(v=>v+12<=x);if(k<0){k=tracks.length;tracks.push(0);}tracks[k]=x+CW;cards.push({r,x,k,xDate});}const h=Math.max(164,42+tracks.length*(CH+22));lanes.push({name,items,cards,y,h,color:colors[lanes.length%colors.length]});y+=h+10;}
  const bounds={x:0,y:0,w:W,h:Math.max(340,y+65)},v=viewport??bounds,bg=backgroundPaint('alanes',s.backgrounds,target);
  if(boundsOnly)return {bounds,warnings};
  if(![v.x,v.y,v.w,v.h].every(Number.isFinite)||v.w<=0||v.h<=0)throw Error('Invalid viewport');
  const text=(x,y,t,size=14,fill='#20384b',weight=400,anchor='start')=>`<text x="${x}" y="${y}" font-family="Segoe UI, Arial, sans-serif" font-size="${size}" fill="${fill}" font-weight="${weight}" text-anchor="${anchor}">${esc(t)}</text>`;
  const rect=(x,y,w,h,fill,stroke='none',rx=8)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${stroke}"/>`;
- const parts=[];if(rows.length||!editor){parts.push(text(26,42,s.name||'Хронологія',28,'#172d3f',700),text(26,68,'Тематичні смуги · '+rows.length+' подій · '+groups.size+' категорій',14,'#617687'));
+ const parts=[],cardParts=[],links=[],defs=[],locations=new Map();if(rows.length||!editor){parts.push(text(26,42,s.name||'Хронологія',28,'#172d3f',700),text(26,68,'Тематичні смуги · '+rows.length+' подій · '+groups.size+' категорій',14,'#617687'));
  if(dated.length)parts.push(rect(1060,20,348,62,'#f0f4f6','#d0dbe2'),text(1075,41,'ПЕРІОД АНАЛІЗУ · UTC',11,'#617687',650),text(1075,65,new Date(start).toISOString().slice(0,10)+' — '+new Date(end).toISOString().slice(0,10),17,'#172d3f',700));}
  if(dated.length){parts.push(`<line x1="${L}" x2="${R}" y1="${axis}" y2="${axis}" stroke="#a6b8c4" stroke-width="1.5"/>`);for(let j=0;j<=5;j++){const x=tx(start+span*j/5),stamp=new Date(start+span*j/5).toISOString().slice(0,span<172800000?16:10).replace('T',' ');parts.push(text(x,111,stamp,12,'#526879',600,j===0?'start':j===5?'end':'middle'),`<circle cx="${x}" cy="${axis}" r="3" fill="#435e72"/>`);}}
  for(const lane of lanes){const {name,cards,y,h,color}=lane;if(viewport&&(y+h<v.y||y>v.y+v.h))continue;
@@ -55,14 +56,18 @@ export function renderLanes(p,s,{target='screen',selection=[],viewport,boundsOnl
  for(const {r,x,k,xDate} of cards){const f=r.event,cy=y+32+k*(CH+22),accent=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:color,active=editor&&selection.includes(r.id);
  if(xDate!==null){const z=tx(r.bounds[1]);parts.push(`<path d="M ${xDate} ${y+12} V ${cy-7} H ${x+CW/2} V ${cy}" fill="none" stroke="${accent}" stroke-opacity=".65" stroke-width="1.2"/><circle cx="${xDate}" cy="${y+12}" r="3.5" fill="${accent}"/>`);if(z-xDate>4)parts.push(`<line x1="${xDate}" x2="${z}" y1="${y+12}" y2="${y+12}" stroke="${accent}" stroke-width="4" stroke-linecap="round"${f.date.kind==='approximate'?' stroke-dasharray="4 3"':''}/>`);}
  let body=rect(x+1,cy+3,CW,CH,'#d6e0e7','none',9)+rect(x,cy,CW,CH,active?'#fff9eb':'#ffffff',active?'#b58c48':'#c6d3dd',9)+rect(x+1,cy+8,4,CH-16,accent,'none',2);
- const date=clip(dateLabel(f.date),32);body+=rect(x+10,cy-10,Math.min(CW-20,date.length*6.3+18),20,'#f7f9fa','#ccd8e0',8)+text(x+19,cy+4,date,11,'#435b70',650);
- const lines=wrapText(f.label,CW-32,t=>Array.from(t).length*7.5).slice(0,2);body+=lines.map((line,i)=>text(x+14,cy+28+i*17,line,14,'#20384b',700)).join('');
- const participant=f.participantIds.map(id=>names.get(id)??id).join(', ');if(participant)body+=text(x+14,cy+72,clip(participant,30),11,'#617687');
- body+=rect(x+12,cy+82,Math.min(CW-24,Math.max(68,(f.category||'Подія').length*6+18)),18,accent+'20','none',7)+text(x+19,cy+95,clip(f.category||'Подія',20),10,'#435b70',650);
- if(f.sourceIds?.length)body+=text(x+CW-12,cy+95,f.sourceIds.length+' дж.',10,'#617687',400,'end');
- parts.push(`<g${editor?' data-element="'+esc(r.id)+'" data-kind="time"':''} opacity="${r.opacity??1}"><title>${esc(f.label+' · '+dateLabel(f.date))}</title>${body}</g>`);
+ locations.set(f.id,{x,y:cy,r});const date=clip(dateLabel(f.date),32);body+=rect(x+10,cy-10,Math.min(CW-20,date.length*6.3+18),20,'#f7f9fa','#ccd8e0',8)+text(x+19,cy+4,date,11,'#435b70',650);
+ const hasPhoto=!!f.photoData,px=x+14,py=cy+20,photoW=76,photoH=96,left=x+(hasPhoto?102:14),available=x+CW-12-left;
+ if(hasPhoto){const id='event-photo-'+esc(r.id);defs.push('<clipPath id="'+id+'">'+rect(px,py,photoW,photoH,'#fff','none',7)+'</clipPath>');body+='<image x="'+px+'" y="'+py+'" width="'+photoW+'" height="'+photoH+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#'+id+')" href="'+esc(editor?f.photoData:pngForExport(f.photoData))+'"/>';}
+ const lines=wrapText(f.label,available,t=>Array.from(t).length*7.4).slice(0,3);body+=lines.map((line,i)=>text(left,cy+28+i*17,line,14,'#20384b',700)).join('');
+ const participant=f.participantIds.map(id=>names.get(id)??id).join(', ');if(participant)body+=text(left,cy+82,clip(participant,Math.floor(available/6.2)),11,'#617687');
+ const category=clip(f.category||'Подія',Math.max(5,Math.floor((available-14)/6)));body+=rect(left,cy+89,Math.min(available,Math.max(56,category.length*6+14)),18,accent+'20','none',7)+text(left+7,cy+102,category,10,'#435b70',650);
+ const cert={confirmed:['Підтверджено','#e1efe5','#24533a'],hypothesis:['Гіпотеза','#f6e7ca','#674819'],disputed:['Спірне','#f0dfe4','#703644'],unverified:['Неперевірено','#e7ebf1','#405570']}[f.confidence];if(cert){const bw=cert[0].length*5.7+13;body+=rect(left,cy+111,bw,17,cert[1],'none',6)+text(left+6,cy+123,cert[0],10,cert[2],650);}
+ if(f.sourceIds?.length)body+=text(x+CW-12,cy+123,f.sourceIds.length+' дж.',10,'#617687',400,'end');
+ cardParts.push(`<g${editor?' data-element="'+esc(r.id)+'" data-kind="time"':''} opacity="${r.opacity??1}"><title>${esc(f.label+' · '+dateLabel(f.date))}</title>${body}</g>`);
  }
  }
- if(rows.length)parts.push(text(26,y+27,'●  Дата події     ━  Період     ···  Прив’язка картки до дати  /  лінії не означають причинність',12,'#617687'));
- return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
+ const seen=new Set();for(const [id,a] of locations){for(const other of a.r.event.relatedEventIds??[]){const b=locations.get(other),key=[id,other].sort().join('|');if(!b||seen.has(key)||links.length>=150)continue;seen.add(key);const x1=a.x+CW/2,x2=b.x+CW/2,y1=a.y+CH,y2=b.y,mid=(y1+y2)/2;links.push(`<path d="M ${x1} ${y1} V ${mid} H ${x2} V ${y2}" fill="none" stroke="#496c89" stroke-width="1.6" stroke-dasharray="5 4" opacity=".85"><title>Явний зв’язок подій</title></path>`);}}parts.push(...links,...cardParts);
+ if(rows.length)parts.push(text(26,y+27,'●  Дата події     ━  Період     ···  Прив’язка до дати     – –  Явний зв’язок (не причинність)',12,'#617687'));
+ return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}"><defs>${bg.defs}${defs.join('')}</defs><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" fill="${bg.fill}"/>${parts.join('')}</svg>`,bounds,warnings};
 }
