@@ -1,4 +1,4 @@
-import {buildGraph} from '../core/graph-intelligence.mjs';
+import {buildGraph,neighborhood} from '../core/graph-intelligence.mjs';
 import {clusterLayout,radialLayout,forceLayout} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
@@ -148,6 +148,24 @@ function miniUpdate(project,view){
 $('slideSetup').onclick=()=>{const d=$('slideDialog'),f=sheet().slideFrame??{w:1920,h:1080,theme:'paper',margin:48,title:sheet().name,subtitle:'',footer:''};for(const [k,id] of Object.entries({w:'slideW',h:'slideH',theme:'slideTheme',margin:'slideMargin',title:'slideTitle',subtitle:'slideSubtitle',footer:'slideFooter'}))$(id).value=f[k];$('slideFormat').value=Object.keys(SLIDE_FORMATS).find(k=>SLIDE_FORMATS[k][0]===f.w&&SLIDE_FORMATS[k][1]===f.h)??'custom';const read=()=>validateSlideFrame({w:Number($('slideW').value),h:Number($('slideH').value),theme:$('slideTheme').value,margin:Number($('slideMargin').value),title:$('slideTitle').value,subtitle:$('slideSubtitle').value,footer:$('slideFooter').value});const preview=()=>{try{const frame=read(),p={...history.project,sheets:history.project.sheets.map(s=>s.id===sheetId?{...s,slideFrame:frame}:s)},r=renderSheet(p,sheetId,{target:'export',measure});$('slidePreview').innerHTML=r.svg;const svg=$('slidePreview').firstElementChild;svg.style.width='100%';svg.style.height='100%';$('slideError').textContent=r.warnings.slice(0,3).join(' · ');}catch(e){$('slideError').textContent=e.message;}};const apply=frame=>{try{dirty=setSlideFrame(history,{revision:history.project.revision,sheetId,frame})||dirty;d.close();draw();}catch(e){$('slideError').textContent=e.message;}};$('slideFormat').onchange=()=>{const size=SLIDE_FORMATS[$('slideFormat').value];if(size){$('slideW').value=size[0];$('slideH').value=size[1];}preview();};$('slideRefresh').onclick=preview;$('slideCancel').onclick=()=>d.close();$('slideDisable').onclick=()=>apply(null);$('slideSave').onclick=()=>{try{apply(read());}catch(e){$('slideError').textContent=e.message;}};d.showModal();preview();};
 $('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
 $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
+let graphFocus=null;
+function paintGraphFocus(){
+  if(!graphFocus||graphFocus.owner!==history||graphFocus.sheetId!==sheetId)return;
+  const s=sheet(),graph=buildGraph(s);
+  if(!graph.nodes.has(graphFocus.root)){graphFocus=null;return;}
+  const ids=neighborhood(graph,graphFocus.root,graphFocus.depth);
+  const visible=new Set(ids.keys());
+  for(const e of s.elements)if(e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to))visible.add(e.id);
+  for(const node of ui.querySelectorAll('[data-element]')){
+    const id=node.dataset.element,e=graph.nodes.get(id)??s.elements.find(e=>e.id===id);
+    if(e&&['shape','connector'].includes(e.kind)&&!visible.has(id))node.style.opacity='.10';
+  }
+}
+function setGraphFocus(root,depth){
+  graphFocus=root?{owner:history,sheetId,root,depth}:null;
+  drawCanvas();
+  if(root)status('Фокус: '+neighborhood(buildGraph(sheet()),root,depth).size+' об’єктів · '+depth+' рівні');
+}
 function drawCanvas(project=history.project,cameraOnly=false){
   const active=sheet(),geo=active.module==='GEO';
   // Resizing or undocking at minimum zoom can exceed the drawing renderer's bounds.
@@ -174,6 +192,7 @@ function drawCanvas(project=history.project,cameraOnly=false){
       ...(geo?{geoLabelExclusions:geoLabelExclusions(view,zoom)}:{}),
     });
     ui.innerHTML=result.svg;
+    paintGraphFocus();
     const svg=ui.firstElementChild;
     svg.setAttribute('width','100%');svg.setAttribute('height','100%');
     paintedView={project,sheetId:active.id,cover,zoom,bounds:result.bounds};
@@ -845,6 +864,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
     if(only?.kind==='shape'){
       if(sheet().module==='STRUCTURE'&&only.fact?.kind==='entity')add('subordinate','Додати підлеглий блок',()=>addSubordinate(only),locked||!editable());
       if(sheet().module==='LINK'&&only.fact?.kind==='entity')add('add-neighbour','Додати пов’язану картку…',()=>openRelationDialog(only),locked||!editable());
+      if(sheet().module==='LINK')for(const depth of [1,2,3])add('graph-focus-'+depth,'Фокус: '+depth+' рівні зв’язків',()=>setGraphFocus(only.id,depth));
       if(sheet().module==='LINK')add('graph-radial-root','Компонувати навколо об’єкта',()=>applyGraphLayout('radial',only.id));
       add('object-card','Відкрити картку…',()=>openObjectCard(only),locked);
       add('object-photo','Вставити / змінити фото…',()=>openObjectCard(only,{photo:true}),locked);
@@ -906,6 +926,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
         dirty=layoutStructure(history,{revision:history.project.revision,sheetId})||dirty;draw();fit();
       },!sheet().elements.some(item=>item.kind==='shape'&&item.fact?.kind==='entity'));
     }
+    if(sheet().module==='LINK'&&graphFocus?.owner===history&&graphFocus.sheetId===sheetId)add('graph-focus-clear','Скинути фокус',()=>setGraphFocus(null));
     add('layers','Шари…',()=>refreshWorkspace.openPanel('addLayer'));
     actions.push(null);
     add('fit','Вмістити схему',fit);
