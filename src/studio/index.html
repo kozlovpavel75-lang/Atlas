@@ -64,6 +64,7 @@ input[type=text]{width:100%}
 <div class="sheetbar"><nav id="tabs" aria-label="Аркуші"></nav><button id="addSheet">Аркуш</button></div>
 <div class="workspace"><aside class="panel"><div id="drawingTools"><input id="newLabel" type="text" class="full" value="" placeholder="Назва для наступної фігури" aria-label="Назва нового об’єкта"><details id="snapOptions"><summary>Прив’язка і сітка</summary><label class="field"><span>Сітка</span><input id="grid" type="checkbox"></label><label class="field"><span>Розумні напрямні</span><input id="guides" type="checkbox" checked></label></details></div><details id="layerTools"><summary>Шари</summary><div id="layers"></div><button id="addLayer" class="full">+ Шар</button></details><details id="entityTools"><summary>Спільні сутності</summary><button id="entity" class="full">+ Створити сутність</button><select id="entities" class="full" aria-label="Спільна сутність"></select><button id="entityView" class="full">Додати представлення</button><button id="detach" class="full">Незалежна копія</button></details></aside><div class="stage">
   <main id="canvas" aria-label="Графічне полотно"></main>
+  <section id="miniMap" hidden aria-label="Огляд схеми"><div class="mini-map-head"><strong>Огляд схеми</strong><button id="miniMapClose" aria-label="Закрити огляд">×</button></div><svg id="miniMapSvg" viewBox="0 0 200 116" aria-label="Навігація по схемі"></svg></section>
   <div class="canvas-toolbar" role="toolbar" aria-label="Інструменти полотна">
     <span id="drawingPalette">
       <button data-tool="select" class="active" aria-pressed="true" title="Вибір (V)">Вибір</button>
@@ -136,6 +137,7 @@ input[type=text]{width:100%}
   <button id="resizeShape" type="button" title="Перетягніть для зміни розміру" aria-label="Змінити розмір фігури" hidden></button>
   <div class="canvas-actions" role="toolbar" aria-label="Вигляд полотна">
     <button id="canvasPan" aria-pressed="false" title="Перетягніть порожнє місце або затисніть середню кнопку миші">Панорама</button>
+    <button id="miniMapToggle" title="Огляд схеми" aria-pressed="false">Огляд</button>
     <button id="zoomOut" aria-label="Зменшити масштаб" title="Зменшити масштаб">−</button>
     <span id="zoom" aria-label="Масштаб"></span>
     <button id="zoomIn" aria-label="Збільшити масштаб" title="Збільшити масштаб">+</button>

@@ -20,7 +20,7 @@ const kind=e=>e.shape??e.legacy?.kind??'rect';
 const center=g=>({x:g.x+g.w/2,y:g.y+g.h/2});
 function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,...extra})}/>`;}
 function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Segoe UI, Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
-function connectionLabel(points,text){
+function connectionLabel(points,text,confidence){
   if(!text)return '';
   if(points.length===1)return label(points[0].x+8,points[0].y+4,text.slice(0,120),{fill:'#233b51'});
   let segment=1,longest=-1;
@@ -30,7 +30,7 @@ function connectionLabel(points,text){
   }
   const a=points[segment-1],b=points[segment],vertical=a.x===b.x;
   const title=text.slice(0,120),lines=wrapText(title,176,s=>Array.from(s).length*6.7).slice(0,5),w=Math.min(192,Math.max(36,...lines.map(s=>Array.from(s).length*6.7+18))),h=lines.length*15+8,x=(a.x+b.x)/2+(vertical?10:0),y=(a.y+b.y)/2-(vertical?0:4),left=vertical?x:x-w/2;
-  return box({x:left,y:y-h/2,w,h},{rx:Math.min(8,h/2),fill:'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(left+w/2,y-h/2+15+i*15,line,{'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#233b51'})).join('');
+  const badge=certaintyBadge[confidence],short={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence];const bw=short?Math.max(46,short.length*6+14):0;return box({x:left,y:y-h/2,w,h},{rx:Math.min(8,h/2),fill:'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(left+w/2,y-h/2+15+i*15,line,{'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#233b51'})).join('')+(badge&&short?box({x:left+(w-bw)/2,y:y+h/2+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(left+w/2,y+h/2+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
 }
 function shape(g,k,a){
  if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
@@ -73,19 +73,13 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs){
   if(backdrop)out+=box(b,{fill:'#101b2b',opacity:.80,'pointer-events':'none'});
  }
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200), badge=certaintyBadge[fact?.confidence??e.card?.confidence];
- if(category){
-  const row=cardExcerpt(category,width,s=>measure(s)*.84,1)[0];
-  out+=label(x,y+11,row,{'font-size':11,'font-weight':650,fill:ink,opacity:.87});
- }
- const titleTop=y+(category?29:16);
+ const titleTop=y+16;
  const titleRows=cardExcerpt(title,width,s=>measure(s)*1.24,2);
  out+=titleRows.map((line,i)=>label(x,titleTop+i*20,line,{'font-size':17,'font-weight':750,fill:ink})).join('');
  const footerY=b.y+b.h-28;
- const start=titleTop+titleRows.length*20+2;
- const summaryRows=Math.min(5,Math.floor((footerY-start-4)/16)+1),summary=e.cardDisplay.summary.trim();
- if(summary&&summaryRows>0){
-  out+=cardExcerpt(summary,width,s=>measure(s)*.93,summaryRows).map((line,i)=>label(x,start+16*i,line,{'font-size':13,fill:ink,opacity:.92})).join('');
- }
+ let start=titleTop+titleRows.length*20;
+ if(category&&start+17<footerY){const row=cardExcerpt(category,Math.max(1,width-14),s=>measure(s)*.84,1)[0]??'',cw=Math.min(width,Math.max(32,measure(row)*.84+14));out+=box({x,y:start-3,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':'#e5edf2'});out+=label(x+7,start+10,row,{'font-size':11,'font-weight':650,fill:ink});start+=23;}
+ const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);const lines=[];for(const f of fields)lines.push(...wrapText(f.name+': '+f.value,width,s=>measure(s)*.86).slice(0,2));const summary=e.cardDisplay.summary.trim();if(summary)lines.push(...wrapText(summary,width,s=>measure(s)*.86));const cap=Math.max(0,Math.floor((footerY-start-4)/15)+1);out+=lines.slice(0,cap).map((line,i)=>label(x,start+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
  const sourceCount=fact?.sourceIds?.length??0;
  const footerLabel=sourceCount?('Джерел: '+sourceCount):'';
  if(badge){
@@ -161,7 +155,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const arrowAt=(p,angle)=>`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${p.x} ${p.y}) rotate(${angle})`})}/>`;
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,'stroke-linecap':'round','stroke-linejoin':'round',...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption)}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?3:2.2,'stroke-linecap':'round','stroke-linejoin':'round',...((relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta):''}${connectionLabel(points,caption,relation?.confidence)}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
@@ -180,7 +174,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
         defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
         const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs);
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
         continue;
       }
       const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(1,Math.min(Math.max(1,b.h-16),Math.max(1,b.w*.36),112)):0;

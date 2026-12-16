@@ -34,7 +34,7 @@ export function moveView(element,dx,dy){
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
   return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
 }
-const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId','category','processRole'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
+const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId','category','processRole','detailed'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
 // filesystem paths, network operations or implicit fact creation.
 export function executeCommand(session,cmd){
@@ -67,6 +67,7 @@ export function executeCommand(session,cmd){
         e={id:id(),kind:'shape',layerId:cmd.layerId,geometry:g,style,label:str(cmd.label,500),resourceIds:[]};
       }
       if(cmd.processRole!==undefined){if(s.module!=='FLOW'||cmd.shape==='text'||!['start','end','step','decision','subprocess'].includes(cmd.processRole))fail('Invalid process role');e.process={role:cmd.processRole,assignee:'',description:''};}
+      if(cmd.detailed!==undefined){if(cmd.detailed!==true||!['LINK','STRUCTURE'].includes(s.module)||!['rect','round','person'].includes(cmd.shape))fail('Invalid detailed card preset');e.cardDisplay={mode:'detailed',summary:''};e.geometry={...e.geometry,w:Math.max(290,e.geometry.w),h:Math.max(176,e.geometry.h)};}
       e.shape=cmd.shape;createdId=e.id;ops.push(insert('elements',e,s.id));
       if(cmd.parentId!==undefined){
         const [parent]=selected(s,[cmd.parentId]);

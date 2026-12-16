@@ -49,7 +49,7 @@ let paintedView=null, cameraFrame=null, zoomDetailTimer=null, spacePan=false;
 const sheetCameras=new Map();
 const editor=$('canvasLabel'),resizeHandle=$('resizeShape'),canvasMenu=mountCanvasMenu(ui);
 const drawingNames={...SHAPE_NAMES,rect:'Блок'};
-const presets={person:{name:'Особа',shape:'person',category:'Особа'},organization:{name:'Організація',shape:'round',category:'Організація'},location:{name:'Місце',shape:'pin',category:'Місце'},document:{name:'Документ',shape:'document',category:'Документ'},start:{name:'Початок',shape:'round',processRole:'start'},step:{name:'Дія',shape:'rect',processRole:'step'},decision:{name:'Рішення',shape:'diamond',processRole:'decision'},end:{name:'Кінець',shape:'round',processRole:'end'},subprocess:{name:'Підпроцес',shape:'round',processRole:'subprocess'}};
+const presets={person:{name:'Особа',shape:'round',category:'Особа'},organization:{name:'Організація',shape:'round',category:'Організація'},location:{name:'Місце',shape:'pin',category:'Місце'},document:{name:'Документ',shape:'document',category:'Документ'},start:{name:'Початок',shape:'round',processRole:'start'},step:{name:'Дія',shape:'rect',processRole:'step'},decision:{name:'Рішення',shape:'diamond',processRole:'decision'},end:{name:'Кінець',shape:'round',processRole:'end'},subprocess:{name:'Підпроцес',shape:'round',processRole:'subprocess'}};
 let factConnection=false;
 function placePreset(key,p){const v=presets[key];if(!v)throw Error('Unknown preset');const id=create(v.name,v.shape,p.x,p.y,undefined,v);setTool('select');pick(id);startInline(get(id));}
 function beginPreset(key){setTool('preset:'+key);status('Клацніть місце на полотні');}
@@ -85,7 +85,7 @@ function create(label,shape='rect',x=60,y=60,parentId,options={}){
   const newEntity=shape!=='text'&&['STRUCTURE','LINK'].includes(sheet().module);
   return edit('shape',{
     layerId,shape,label,geometry:{x,y,w:shape==='circle'?110:options.category?244:190,h:shape==='text'?46:shape==='circle'?110:options.category?100:75},
-    ...(newEntity?{newEntity:true,category:options.category??(sheet().module==='STRUCTURE'?'Посада / підрозділ':'Об’єкт')}:{}),...(parentId?{parentId}:{}),...(sheet().module==='FLOW'&&shape!=='text'?{processRole:options.processRole??'step'}:{}),
+    ...(newEntity?{newEntity:true,category:options.category??(sheet().module==='STRUCTURE'?'Посада / підрозділ':'Об’єкт')}:{}),...(newEntity&&options.category&&['rect','round','person'].includes(shape)?{detailed:true}:{}),...(parentId?{parentId}:{}),...(sheet().module==='FLOW'&&shape!=='text'?{processRole:options.processRole??'step'}:{}),
   },false).createdId;
 }
 function fullDemo(){
@@ -128,6 +128,19 @@ function geoLabelExclusions(view,zoom){
     return {x:view.x+(box.left-canvas.left-4)/zoom,y:view.y+(box.top-canvas.top-4)/zoom,w:(box.width+8)/zoom,h:(box.height+8)/zoom};
   });
 }
+let miniVisible=false,miniCache=null,miniProjection=null;
+function miniUpdate(project,view){
+ const active=project.sheets.find(s=>s.id===sheetId),supported=['LINK','STRUCTURE','FLOW','PLAN','INFO','FREE'].includes(active?.module),panel=$('miniMap'),toggle=$('miniMapToggle');toggle.hidden=!supported;toggle.setAttribute('aria-pressed',String(supported&&miniVisible));panel.hidden=!supported||!miniVisible;if(panel.hidden)return;
+ const svg=$('miniMapSvg');if(!miniCache||miniCache.project!==project||miniCache.sheetId!==sheetId){
+ const hidden=groupDescendants(active,active.elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id)),visible=new Set(active.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id)),nodes=active.elements.filter(e=>visible.has(e.layerId)&&!hidden.has(e.id)&&e.style?.opacity!==0&&e.kind!=='connector').map(e=>({e,g:e.kind==='planMark'?extraBox(e):e.geometry})).filter(o=>o.g&&[o.g.x,o.g.y,o.g.w,o.g.h].every(Number.isFinite)&&o.g.w>0&&o.g.h>0).slice(0,800);
+ if(!nodes.length){svg.replaceChildren();miniProjection=null;miniCache=null;return;}
+ const x=Math.min(...nodes.map(o=>o.g.x)),y=Math.min(...nodes.map(o=>o.g.y)),right=Math.max(...nodes.map(o=>o.g.x+o.g.w)),bottom=Math.max(...nodes.map(o=>o.g.y+o.g.h)),z=Math.min(184/Math.max(1,right-x),100/Math.max(1,bottom-y)),ox=(200-(right-x)*z)/2-x*z,oy=(116-(bottom-y)*z)/2-y*z;
+ miniProjection={z,ox,oy};const make=(tag,attrs)=>{const n=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};const byId=new Map(nodes.map(o=>[o.e.id,o.g])),edges=[];for(const e of active.elements){if(e.kind!=='connector'||!visible.has(e.layerId)||hidden.has(e.id))continue;const a=byId.get(e.from),b=byId.get(e.to);if(a&&b&&edges.length<1000)edges.push(make('line',{x1:(a.x+a.w/2)*z+ox,y1:(a.y+a.h/2)*z+oy,x2:(b.x+b.w/2)*z+ox,y2:(b.y+b.h/2)*z+oy,stroke:'#8396a4','stroke-width':.65}));}
+ svg.replaceChildren(...edges,...nodes.map(({e,g})=>make('rect',{x:g.x*z+ox,y:g.y*z+oy,width:Math.max(1,g.w*z),height:Math.max(1,g.h*z),rx:1,fill:/^#[0-9a-f]{6}$/i.test(e.style?.fill??'')?e.style.fill:'#c5d4dd',stroke:'#8194a2','stroke-width':.5})));const frame=make('rect',{id:'miniMapViewport',fill:'#b78e3820',stroke:'#ac833c','stroke-width':1.5,'pointer-events':'none'});svg.append(frame);miniCache={project,sheetId,frame};}
+ if(miniProjection&&miniCache){const {z,ox,oy}=miniProjection,{frame}=miniCache;for(const [k,v] of Object.entries({x:view.x*z+ox,y:view.y*z+oy,width:view.w*z,height:view.h*z}))frame.setAttribute(k,v);}
+}
+$('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
+$('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
 function drawCanvas(project=history.project,cameraOnly=false){
   const active=sheet(),zoom=camera.zoom;
   const geo=active.module==='GEO';
@@ -154,7 +167,7 @@ function drawCanvas(project=history.project,cameraOnly=false){
     $('warnings').textContent=result.warnings.length?'Попередження: '+result.warnings.length:'';
   }
   ui.firstElementChild.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);
-  syncCanvasOverlays(project);
+  syncCanvasOverlays(project);miniUpdate(project,view);
   if(active.module==='PLAN')drawPlanDraft();
   if(active.module==='FREE')drawFree();
   if(geo){

@@ -354,6 +354,8 @@ strong.brand{font-size:16px;letter-spacing:.19em}
 .atlas-inspector summary{font-size:12px;letter-spacing:.015em}
 .atlas-inspector input:not([type=checkbox]):not([type=range]),.atlas-inspector select,.atlas-inspector textarea{background:var(--surface);min-height:30px}
 .atlas-inspector button{min-height:30px}
+ .card-field-visible{display:inline-flex!important;align-items:center;gap:4px;font-size:11px;white-space:nowrap;min-width:76px}.card-field-visible input{width:auto!important}
+#miniMap{position:absolute;bottom:14px;left:14px;z-index:5;width:210px;background:#fffefa;border:1px solid #b4c2cb;border-radius:9px;box-shadow:0 5px 16px #142b4025;color:#20384b;padding:7px}#miniMap[hidden]{display:none!important}#miniMapSvg{display:block;width:100%;height:116px;cursor:crosshair;background:#f5f6f4;border-radius:5px;border:1px solid #d9e1e4}.mini-map-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px}.mini-map-head button{background:transparent;color:#20384b;border:0;min-height:22px;padding:1px 6px}
 .atlas-context[hidden],.atlas-context-action[hidden]{display:none!important}
 .atlas-context{border:1px solid var(--border);border-radius:9px;padding:12px;margin-bottom:10px;background:var(--surface)}
 .atlas-context-top{display:flex;align-items:center;gap:9px}
