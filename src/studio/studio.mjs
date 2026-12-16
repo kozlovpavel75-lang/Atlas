@@ -193,7 +193,7 @@ function drawCanvas(project=history.project,cameraOnly=false){
       ...(geo?{geoLabelExclusions:geoLabelExclusions(view,zoom)}:{}),
     });
     ui.innerHTML=result.svg;
-    paintGraphFocus();
+    if(active.module==='LINK')paintGraphFocus();
     const svg=ui.firstElementChild;
     svg.setAttribute('width','100%');svg.setAttribute('height','100%');
     paintedView={project,sheetId:active.id,cover,zoom,bounds:result.bounds};
