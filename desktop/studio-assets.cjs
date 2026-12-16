@@ -36,6 +36,8 @@ const assets=new Set([
   '/core/geo-meta.mjs',
   '/core/geo-render.mjs',
   '/core/geo.mjs',
+  '/core/graph-intelligence.mjs',
+  '/core/graph-layout.mjs',
   '/core/groups.mjs',
   '/core/history.mjs',
   '/core/ids.mjs',
