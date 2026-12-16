@@ -86,7 +86,7 @@ export function geoLabelLayout(view, unit, measure) {
       grid.get(key).push(box);
     }
   }
-  function place(name, anchors, {size, gap, centered = false, detail = ''}) {
+  function place(name, anchors, {size, gap, centered = false, detail = '', offset}) {
     if (!name || !anchors.length) return null;
     const padding = (detail?9:3) * unit, height = (detail?size+29:size+7) * unit;
     const widthOf = text => measure(text) * size / 14;
@@ -95,6 +95,7 @@ export function geoLabelLayout(view, unit, measure) {
     const width = Math.max(widthOf(text),detail?widthOf(detail)*.8:0) * unit + 2 * padding;
     const space = gap * unit;
     for (const {x, y} of anchors) {
+      if(offset){const box={x:x+offset[0]*unit,y:y+offset[1]*unit,w:width,h:height};if(inside({x:box.x,y:box.y},view)&&inside({x:box.x+width,y:box.y+height},view)){reserve(box);return {text,x:box.x+padding,y:box.y+(size+(detail?7:2))*unit,size,box,anchor:{x,y},detail};}}
       const sides = [
         [x + space, y - height - space / 2], [x - width - space, y - height - space / 2],
         [x + space, y + space / 2], [x - width - space, y + space / 2],

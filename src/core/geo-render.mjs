@@ -67,6 +67,7 @@ function mapBounds(features,raster) {
   return {x:minX-pad,y:minY-pad,w:Math.max(40,maxX-minX+2*pad),h:Math.max(40,maxY-minY+2*pad)};
 }
 
+function thematicMarker(a,unit,fill,stroke,kind){const paths={building:'M-6 6V-7H6V6M-3 -4h1m4 0h1m-6 4h1m4 0h1M-1 6V3H1V6',warehouse:'M-8 -2L0 -8 8 -2V7H-8ZM-4 7V0H4V7M-4 3H4',person:'M0 -7a3 3 0 1 0 0 6a3 3 0 0 0 0 -6M-6 7V4a6 6 0 0 1 12 0v3',truck:'M-9 -5H2V4H-9ZM2 -2H6L9 1V4H2M-6 6a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0',document:'M-5 -8H2L6 -4V8H-5ZM2 -8V-4H6M-2 0H3M-2 4H3',warning:'M0 -8L9 7H-9ZM0 -3V2M0 5h.01',hub:'M-8 7H8M-6 4V-1H-3V4M-1 4V-5H2V4M4 4V-8H7V4',flag:'M-5 8V-8M-5 -7H7L4 -3 7 1H-5'};return `<g transform="translate(${a.x} ${a.y}) scale(${unit})"><path d="M0 2L-10 -10A13 13 0 1 1 10 -10Z" fill="${fill}" stroke="#ffffff" stroke-width="2"/><circle cy="-15" r="10" fill="${stroke}"/>${kind==='pin'?'<circle cy="-15" r="4" fill="#fff"/>':`<path d="${paths[kind]??paths.hub}" transform="translate(0 -15) scale(.85)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`}</g>`;}
 function featureShape({e,g,points,opacity,name,active},unit,editor) {
   const stroke=col(e.style?.stroke,'#24566c'),fill=col(e.style?.fill,'#5fa8b5'),a=points[0],d=e.geoDraw;
   const polygon=g.type==='Polygon',tag=polygon?'polygon':'polyline',width=(d?.width??2)*unit;
@@ -74,6 +75,7 @@ function featureShape({e,g,points,opacity,name,active},unit,editor) {
   let shape=g.type==='Point'
     ? d?.mode==='text'?editor?`<circle cx="${a.x}" cy="${a.y}" r="${4*unit}" fill="transparent" stroke="${active?stroke:'none'}" stroke-width="${unit}"/>`:'':`<circle cx="${a.x}" cy="${a.y}" r="${8*unit}" fill="#ffffff" stroke="${stroke}" stroke-width="${unit}"/><circle cx="${a.x}" cy="${a.y}" r="${5.5*unit}" fill="${fill}" stroke="${stroke}" stroke-width="${unit}"/>`
     : `${g.type==='LineString'?`<polyline points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${width+3*unit}" stroke-linecap="round" stroke-linejoin="round"/>`:''}<${tag} points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="${polygon?fill:'none'}" fill-opacity="${d?.fillOpacity??.25}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`;
+  if(g.type==='Point'&&d?.mode==='pin'&&d.marker&&d.marker!=='dot')shape=thematicMarker(a,unit,fill,stroke,d.marker);
   if(g.type==='LineString'&&editor)shape+=`<polyline points="${points.map(q=>q.x+','+q.y).join(' ')}" fill="none" stroke="transparent" stroke-width="${Math.max(12*unit,width)}" pointer-events="stroke"/>`;
   if(d?.mode==='arrow'&&points.length>1){const b=points.at(-1),prev=points.slice(0,-1).reverse().find(q=>q.x!==b.x||q.y!==b.y);if(prev){const angle=Math.atan2(b.y-prev.y,b.x-prev.x)*180/Math.PI;shape+=`<path d="M 0 0 L ${-15*unit} ${-6*unit} L ${-15*unit} ${6*unit} Z" fill="${stroke}" transform="translate(${b.x} ${b.y}) rotate(${angle})"/>`;}}
   const selected=active?`<circle cx="${a.x}" cy="${a.y}" r="${10*unit}" fill="none" stroke="#0d9b9f" stroke-width="${2*unit}" pointer-events="none"/>`:'';
@@ -135,7 +137,7 @@ export function renderGeo(project,sheet,{
   const scaleY=footBottom-footHeight-44*unit,lat=inverseGeo({x:0,y:v.y+v.h/2})[1],metersPerWorld=111195*Math.cos(lat*Math.PI/180)/10000,maxMeters=140*unit*metersPerWorld,pow=10**Math.floor(Math.log10(Math.max(.000001,maxMeters))),step=[5,2,1].find(n=>n*pow<=maxMeters)??.5,meters=step*pow,scaleW=meters/metersPerWorld;const scaleVisible=scaleY>v.y+80*unit&&v.w>220*unit&&Number.isFinite(scaleW);if(scaleVisible)layout.reserve({x:v.x+8*unit,y:scaleY,w:Math.max(150*unit,scaleW+18*unit),h:38*unit});
   for(const box of overlays)layout.reserve(box);
   for(const feature of features){
-    if(feature.g.type==='Point')layout.reserve(markerBox(feature.points[0],(feature.active?12:8)*unit));
+    if(feature.g.type==='Point')layout.reserve(markerBox(feature.points[0],(feature.e.geoDraw?.marker&&feature.e.geoDraw.marker!=='dot'?30:feature.active?12:8)*unit));
   }
   for(const city of cities)layout.reserve(markerBox(city,4*unit));
 
@@ -153,10 +155,10 @@ export function renderGeo(project,sheet,{
     const anchors=geoLabelAnchors(feature.g.type,feature.points,v);
     const centered=feature.g.type!=='Point';
     const m=geoMeasure(feature.g),detail=feature.g.type==='LineString'?(m.lengthMeters/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})+' км · довжина лінії':feature.g.type==='Polygon'?(m.areaSquareMeters/1e6).toLocaleString('uk-UA',{maximumFractionDigits:2})+' км² · площа':feature.e.geoDraw?.mode==='pin'?feature.g.coordinates[1].toFixed(4)+'° / '+feature.g.coordinates[0].toFixed(4)+'°':'';
-    const label=layout.place(feature.name,anchors,{size:14,gap:centered?20:14,centered,detail});
-    if(label){if(!detail)captions.push(mapLabel(label,unit,{color:feature.active?'#0c5667':'#162b38',weight:600,feature,editor}));else{
+    const custom=feature.e.geoDraw?.captionDetail,caption=custom??detail;const label=layout.place(feature.name,anchors,{size:14,gap:centered?20:14,centered,detail:caption,offset:feature.e.geoDraw?.captionOffset});
+    if(label){if(!caption)captions.push(mapLabel(label,unit,{color:feature.active?'#0c5667':'#162b38',weight:600,feature,editor}));else{
       const b=label.box,a=label.anchor,c=col(feature.e.style?.stroke,'#24566c'),x=Math.max(b.x,Math.min(b.x+b.w,a.x)),y=Math.max(b.y,Math.min(b.y+b.h,a.y));
-      captions.push(`<g${editor?' data-element="'+esc(feature.e.id)+'" data-kind="geo"':''}><title>${esc(feature.name)}</title><line x1="${a.x}" y1="${a.y}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${1.8*unit}"/><rect x="${b.x+unit}" y="${b.y+2*unit}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#20384b" opacity=".13"/><rect${editor?' data-geo-caption="feature"':''} x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#fffefa" stroke="${c}" stroke-width="${unit}"/><rect x="${b.x+unit}" y="${b.y+5*unit}" width="${3*unit}" height="${b.h-10*unit}" rx="${unit}" fill="${c}"/><text x="${label.x}" y="${label.y}" font-family="Segoe UI, Arial, sans-serif" font-size="${14*unit}" font-weight="700" fill="#172d3f">${esc(label.text)}</text><text x="${label.x}" y="${label.y+16*unit}" font-family="Segoe UI, Arial, sans-serif" font-size="${11*unit}" fill="#526879">${esc(detail)}</text></g>`);
+      captions.push(`<g${editor?' data-element="'+esc(feature.e.id)+'" data-kind="geo"':''}><title>${esc(feature.name)}</title><line x1="${a.x}" y1="${a.y}" x2="${x}" y2="${y}" stroke="${c}" stroke-width="${1.8*unit}"/><rect x="${b.x+unit}" y="${b.y+2*unit}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#20384b" opacity=".13"/><rect${editor?' data-geo-caption="feature"':''} x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${7*unit}" fill="#fffefa" stroke="${c}" stroke-width="${unit}"/><rect x="${b.x+unit}" y="${b.y+5*unit}" width="${3*unit}" height="${b.h-10*unit}" rx="${unit}" fill="${c}"/><text x="${label.x}" y="${label.y}" font-family="Segoe UI, Arial, sans-serif" font-size="${14*unit}" font-weight="700" fill="#172d3f">${esc(label.text)}</text><text x="${label.x}" y="${label.y+16*unit}" font-family="Segoe UI, Arial, sans-serif" font-size="${11*unit}" fill="#526879">${esc(caption)}</text></g>`);
     }}
   }
   const cityCaptions=[];
