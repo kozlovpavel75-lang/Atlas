@@ -6,10 +6,12 @@ function color(v){if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Inval
 function gradient(g){fields(g,['from','to','angle']);color(g.from);color(g.to);n(g.angle,0,360);}
 function effect(e,shadow){fields(e,shadow?['color','opacity','radius','dx','dy']:['color','opacity','radius']);color(e.color);n(e.opacity,0,1);n(e.radius,0,80);if(shadow){n(e.dx,-100,100);n(e.dy,-100,100);}}
 export function validateAppearance(a){
-  fields(a,['gradient','shadow','halo','strokeWidth','dash']);
+  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight']);
   if(a.gradient!==undefined)gradient(a.gradient);
   if(a.shadow!==undefined)effect(a.shadow,true);
   if(a.halo!==undefined)effect(a.halo,false);
+  if(a.fontSize!==undefined)n(a.fontSize,8,96);
+  if(a.fontWeight!==undefined&&![400,600,700].includes(a.fontWeight))fail('Invalid font weight');
   if(a.strokeWidth!==undefined)n(a.strokeWidth,0,30);
   if(a.dash!==undefined&&!['solid','dash','dot'].includes(a.dash))fail('Invalid dash');
   return a;
