@@ -70,3 +70,15 @@ jobs:
           $env:ATLAS_TEST_PORTABLE = '1'
           npm run test:desktop
           if ($LASTEXITCODE -or !(Test-Path "$moved\data\profile")) { throw 'Portable smoke failed' }
+
+      - name: Upload verified Windows Engineering packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-Engineering-1.0.0-dev.34-Windows-x64
+          path: |
+            out/engineering/*Standard-x64.exe
+            out/engineering/*Portable-x64.zip
+            out/engineering/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
