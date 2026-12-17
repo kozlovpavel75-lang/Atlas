@@ -1,5 +1,5 @@
 import {validateEventDetails,validateTimelineSettings} from './time-structure.mjs';
-import {validateGeo,validateGeoDrawing} from './geo.mjs';
+import {validateGeo,validateGeoDrawing,validateGeoView} from './geo.mjs';
 import {validateConnection} from './routing.mjs';
 import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
@@ -69,6 +69,8 @@ export function validateProject(p) {
     if(s.timelineView!==undefined&&(s.module!=='TIME'||!['cards','scale','lanes','density','compare'].includes(s.timelineView)))fail('Invalid timeline view');
     if(s.mapTone!==undefined&&(s.module!=='GEO'||!['natural','mono'].includes(s.mapTone)))fail('Invalid map tone');
     if(s.geoOverview!==undefined&&(s.module!=='GEO'||typeof s.geoOverview!=='boolean'))fail('Invalid GEO overview');
+    if(s.geoOnline!==undefined&&(s.module!=='GEO'||typeof s.geoOnline!=='boolean'))fail('Invalid GEO online preference');
+    if(s.geoView!==undefined){if(s.module!=='GEO')fail('Saved GEO view requires GEO sheet');validateGeoView(s.geoView);}
     if(s.basemap!==undefined){if(s.module!=='GEO')fail('Basemap requires GEO sheet');validateBasemap(s.basemap);}
     if (s.backgrounds!==undefined) validateBackgrounds(s.backgrounds);
     if (s.styles!==undefined) validateStyleLibrary(s.styles);
@@ -163,3 +165,4 @@ export function migrateValidatedV1(old) {
   }
   return validateProject(p);
 }
+

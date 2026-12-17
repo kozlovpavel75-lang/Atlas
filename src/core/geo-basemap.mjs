@@ -1,4 +1,4 @@
-import {projectGeo} from './geo.mjs';
+import {projectGeo,validateGeoView} from './geo.mjs';
 // One bounded, self-contained raster per sheet; only bounded PNG data.
 // Bounds refer to corners of an already north-up Web Mercator image. No reprojection.
 export function validateBasemap(b){
@@ -11,4 +11,19 @@ export function validateBasemap(b){
   projectGeo([b.west,b.north]);projectGeo([b.east,b.south]);return b;
 }
 export function basemapBox(b){validateBasemap(b);const a=projectGeo([b.west,b.north]),z=projectGeo([b.east,b.south]);return {x:a.x,y:a.y,w:z.x-a.x,h:z.y-a.y};}
-export function setBasemap(h,{revision,sheetId,basemap}){if(h.project.revision!==revision)throw Error('Stale revision');const s=h.project.sheets.find(s=>s.id===sheetId);if(s?.module!=='GEO')throw Error('GEO sheet required');const {basemap:old,...rest}=s;return h.commit('GEO basemap',[{action:'replace',collection:'sheets',id:s.id,record:basemap===null?rest:{...rest,basemap:structuredClone(validateBasemap(basemap))}}]);}
+export function setBasemap(h,{revision,sheetId,basemap}){if(h.project.revision!==revision)throw Error('Stale revision');const s=h.project.sheets.find(s=>s.id===sheetId);if(s?.module!=='GEO')throw Error('GEO sheet required');const {basemap:old,...rest}=s;return h.commit('GEO basemap',[{action:'replace',collection:'sheets',id:s.id,record:basemap===null?rest:{...rest,...(basemap.visible?{geoOnline:false}:{}),basemap:structuredClone(validateBasemap(basemap))}}]);}
+
+
+// Persist view/mode independently of transient tile/cache data.
+export function setGeoView(h,{revision,sheetId,view}){
+ if(h.project.revision!==revision)throw Error('Stale revision');
+ const s=h.project.sheets.find(s=>s.id===sheetId);if(s?.module!=='GEO')throw Error('GEO sheet required');
+ return h.commit('GEO saved view',[{action:'replace',collection:'sheets',id:s.id,record:{...s,geoView:structuredClone(validateGeoView(view))}}]);
+}
+export function setGeoMode(h,{revision,sheetId,mode}){
+ if(h.project.revision!==revision)throw Error('Stale revision');
+ const s=h.project.sheets.find(s=>s.id===sheetId);if(s?.module!=='GEO'||!['online','overview','grid','offline'].includes(mode))throw Error('Invalid GEO map mode');
+ const record={...s,geoOnline:mode==='online',...(['online','overview','grid'].includes(mode)?{geoOverview:mode!=='grid',...(s.basemap?{basemap:{...s.basemap,visible:false}}:{})}:{})};
+ return h.commit('GEO map mode',[{action:'replace',collection:'sheets',id:s.id,record}]);
+}
+export function geoOnlineAllowed(s,protectedFile=false){return s.module==='GEO'&&!protectedFile&&s.geoOnline!==false&&s.geoOverview!==false&&!s.basemap?.visible;}

@@ -30,3 +30,29 @@ test('basemap SVG export removes PNG metadata and trailing bytes without modifyi
   assert.equal(Buffer.from(s.basemap.data.split(',')[1],'base64').includes(Buffer.from('PRIVATE')),true);
   assert.ok(renderGeo(p,s).svg.includes(embedded.toString('base64')));
 });
+
+
+import {setGeoMode,setGeoView,geoOnlineAllowed} from '../src/core/geo-basemap.mjs';
+import {geoCamera,geoViewFromCamera,constrainGeoCamera,GEO_MAX_ZOOM} from '../src/core/geo.mjs';
+test('map preference and saved view persist in native project and undo atomically',async()=>{
+ const h=new ProjectHistory(createProject('Geo','GEO')),id=h.project.sheets[0].id,req=()=>({revision:h.project.revision,sheetId:id});
+ assert.equal(geoOnlineAllowed(h.project.sheets[0]),true);
+ setGeoView(h,{...req(),view:{center:[30.5234,50.4501],zoom:3}});
+ setGeoMode(h,{...req(),mode:'offline'});
+ assert.equal(geoOnlineAllowed(h.project.sheets[0]),false);
+ assert.equal(geoOnlineAllowed({...h.project.sheets[0],geoOnline:true},true),false);
+ const {project}=await decodeProject(await encodeProject(h.project));assert.deepEqual(project,h.project);
+ h.undo();assert.equal(geoOnlineAllowed(h.project.sheets[0]),true);
+ setBasemap(h,{...req(),basemap:raster});assert.equal(geoOnlineAllowed(h.project.sheets[0]),false);
+ setGeoMode(h,{...req(),mode:'online'});assert.equal(h.project.sheets[0].basemap.visible,false);
+ assert.equal(geoOnlineAllowed(h.project.sheets[0]),true);h.undo();assert.equal(h.project.sheets[0].basemap.visible,true);
+ assert.throws(()=>setGeoView(h,{...req(),view:{center:[0,90],zoom:1}}),/Mercator/);
+});
+test('saved camera retains geographical center across sizes and clamps world bounds',()=>{
+ const v={center:[30,50],zoom:2.5},a=geoCamera(v,900,700),b=geoCamera(v,500,300);
+ for(const [camera,w,h] of [[a,900,700],[b,500,300]]){
+  const q=geoViewFromCamera(camera,w,h);assert.ok(Math.abs(q.center[0]-30)<1e-9&&Math.abs(q.center[1]-50)<1e-9);assert.equal(q.zoom,2.5);
+ }
+ const c=constrainGeoCamera({x:1e10,y:-1e10,zoom:GEO_MAX_ZOOM},900,600);assert.ok(Number.isFinite(c.x)&&Number.isFinite(c.y));
+ assert.doesNotThrow(()=>geoViewFromCamera(c,900,600));
+});

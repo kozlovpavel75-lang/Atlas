@@ -90,7 +90,9 @@ export function geoLabelLayout(view, unit, measure) {
     if (!name || !anchors.length) return null;
     const padding = (detail?9:3) * unit, height = (detail?size+29:size+7) * unit;
     const widthOf = text => measure(text) * size / 14;
-    const text = shorten(name.replace(/\s+/g, ' ').trim(), Math.min(256, view.w / unit - 20), widthOf);
+    const maxWidth=Math.max(1,Math.min(256,view.w/unit-24));
+    const text = shorten(name.replace(/\s+/g, ' ').trim(),maxWidth,widthOf);
+    detail=detail?shorten(detail,maxWidth,t=>widthOf(t)*.8):'';
     if (!text) return null;
     const width = Math.max(widthOf(text),detail?widthOf(detail)*.8:0) * unit + 2 * padding;
     const space = gap * unit;
@@ -114,3 +116,4 @@ export function geoLabelLayout(view, unit, measure) {
   }
   return {reserve, place};
 }
+

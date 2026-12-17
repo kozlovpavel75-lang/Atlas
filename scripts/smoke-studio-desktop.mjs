@@ -297,6 +297,24 @@ try {
   await window.locator('#osm-hide').click();
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
   check('offline map, cancelled consent, and approved live OSM viewport through Electron IPC');
+  // A saved geographic center is portable between window sizes and independent
+  // of online tiles; restoring it must not re-enable network access.
+  await window.locator('#osm-center').fill('50.4501, 30.5234');
+  await window.locator('#osm-zoom').selectOption('15');
+  await window.locator('#osm-goto').click();
+  await window.locator('#osm-save-view').click();
+  const storedMapView=await canvas.locator('svg').getAttribute('viewBox');
+  await window.locator('#osm-center').fill('49.84, 24.03');
+  await window.locator('#osm-goto').click();
+  ok((await canvas.locator('svg').getAttribute('viewBox'))!==storedMapView);
+  await window.locator('#osm-restore-view').click();
+  const restoredMapView=(await canvas.locator('svg').getAttribute('viewBox')).split(' ').map(Number);
+  const originalMapView=storedMapView.split(' ').map(Number);
+  ok(restoredMapView.every((value,i)=>Math.abs(value-originalMapView[i])<.001));
+  await window.clock.fastForward(1000);
+  equal(await canvas.locator('[data-osm-tiles]').count(),0);
+  check('offline map preference and saved geographic view survive navigation');
+
 
   await window.locator('#addSheet').click();
   await window.locator('[data-pick-module="INFO"]').click();

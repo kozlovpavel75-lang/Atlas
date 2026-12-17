@@ -2,18 +2,35 @@ import {validateGeoMeta} from './geo-meta.mjs';
 import {parseUTM} from './utm.mjs';
 import {uuid} from './ids.mjs';
 const R=6371008.8,D=Math.PI/180,L=85.05112878,S=10000;
+export const GEO_WORLD=1800000;
+export const GEO_MAX_ZOOM=256*2**19/(GEO_WORLD*2);
 const fail=m=>{throw Error(m);};
 export function coordinate(lon,lat){if(!Number.isFinite(lon)||!Number.isFinite(lat)||Math.abs(lon)>180||Math.abs(lat)>90)fail('Invalid WGS84 coordinate');return [lon,lat];}
 function angle(raw,axis){const s=raw.trim().toUpperCase().replace(/[′’]/g,"'").replace(/[″”]/g,'"');const limit=axis==='lat'?90:180;let v;
   const compact=s.match(axis==='lat'?/^(\d{2})(\d{2})(\d{2})([NS])$/:/^(\d{3})(\d{2})(\d{2})([EW])$/);
   const dms=s.match(/^(\d{1,3})\s*°\s*(\d{1,2})\s*'\s*(\d{1,2}(?:\.\d+)?)\s*"?\s*([NSEW])$/);
   const m=compact??dms;if(m){const [,d,min,sec,h]=m;if(!(axis==='lat'?/[NS]/:/[EW]/).test(h)||+min>=60||+sec>=60)fail('Invalid DMS');v=(+d+ +min/60+ +sec/3600)*(/[SW]/.test(h)?-1:1);}
-  else{if(!/^[+-]?\d+(?:\.\d+)?$/.test(s))fail('Expected decimal degrees or DMS');v=Number(s);}
+  else{const hemisphere=s.match(/^(\d+(?:\.\d+)?)\s*([NSEW])$/);if(hemisphere){if(!(axis==='lat'?/[NS]/:/[EW]/).test(hemisphere[2]))fail('Invalid hemisphere');v=Number(hemisphere[1])*(/[SW]/.test(hemisphere[2])?-1:1);}else{if(!/^[+-]?\d+(?:\.\d+)?$/.test(s))fail('Expected decimal degrees or DMS');v=Number(s);}}
   if(Math.abs(v)>limit)fail('Coordinate outside range');return v;}
 // Text entry explicitly lat first; stored geometry is GeoJSON lon first.
-export function parseCoordinate(input){if(typeof input!=='string'||input.length>200)fail('Invalid coordinate text');const s=input.trim();if(/^UTM\s/i.test(s))return parseUTM(s);const halves=s.split(/\s*[,;]\s*/);if(halves.length===2)return coordinate(angle(halves[1],'lon'),angle(halves[0],'lat'));const m=s.match(/^(.+?[NS])\s+(.+?[EW])$/i);if(m)return coordinate(angle(m[2],'lon'),angle(m[1],'lat'));const dd=s.split(/\s+/);if(dd.length===2)return coordinate(angle(dd[1],'lon'),angle(dd[0],'lat'));fail('Expected latitude, longitude');}
+export function parseCoordinate(input){if(typeof input!=='string'||input.length>200)fail('Invalid coordinate text');const s=input.trim().replace(/−/g,'-');if(/^UTM\s/i.test(s))return parseUTM(s);const halves=s.includes(';')?s.split(/\s*;\s*/).map(v=>v.replace(',','.')):s.split(/\s*,\s*/);if(halves.length===2)return coordinate(angle(halves[1],'lon'),angle(halves[0],'lat'));const m=s.match(/^(.+?[NS])\s+(.+?[EW])$/i);if(m)return coordinate(angle(m[2],'lon'),angle(m[1],'lat'));const dd=s.split(/\s+/);if(dd.length===2)return coordinate(angle(dd[1],'lon'),angle(dd[0],'lat'));fail('Expected latitude, longitude');}
 export function projectGeo(p){const [lon,lat]=coordinate(p[0],p[1]);if(Math.abs(lat)>L)fail('Latitude outside Web Mercator');return {x:lon*S,y:-Math.log(Math.tan(Math.PI/4+lat*D/2))/D*S};}
-export function inverseGeo({x,y}){return coordinate(x/S,(2*Math.atan(Math.exp(-y/S*D))-Math.PI/2)/D);}
+export function inverseGeo({x,y}){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>GEO_WORLD+1e-6||Math.abs(y)>GEO_WORLD+1e-5)fail('Outside Web Mercator map');return coordinate(Math.max(-180,Math.min(180,x/S)),Math.max(-L,Math.min(L,(2*Math.atan(Math.exp(-y/S*D))-Math.PI/2)/D)));}
+export function clampGeoPoint({x,y}){return {x:Math.max(-GEO_WORLD,Math.min(GEO_WORLD,x)),y:Math.max(-GEO_WORLD,Math.min(GEO_WORLD,y))};}
+export function geoCamera(view,width,height){
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)fail('Invalid viewport');
+ const {center,zoom}=validateGeoView(view),g=projectGeo(center);
+ return {zoom,x:width/2-g.x*zoom,y:height/2-g.y*zoom};
+}
+export function validateGeoView(v){
+ if(!v||Object.keys(v).some(k=>!['center','zoom'].includes(k))||!Array.isArray(v.center)||v.center.length!==2||!Number.isFinite(v.zoom)||v.zoom<.00001||v.zoom>GEO_MAX_ZOOM)fail('Invalid saved map view');
+ projectGeo(v.center);return v;
+}
+export function constrainGeoCamera(camera,w,h){
+ const zoom=Math.min(GEO_MAX_ZOOM,Math.max(.00001,camera.zoom)),limit=GEO_WORLD*zoom;
+ return {zoom,x:w>=2*limit?w/2:Math.max(w-limit,Math.min(limit,camera.x)),y:h>=2*limit?h/2:Math.max(h-limit,Math.min(limit,camera.y))};
+}
+export function geoViewFromCamera(camera,w,h){return validateGeoView({center:inverseGeo(clampGeoPoint({x:(w/2-camera.x)/camera.zoom,y:(h/2-camera.y)/camera.zoom})),zoom:camera.zoom});}
 export function distanceMeters(a,b){coordinate(...a);coordinate(...b);const dlat=(b[1]-a[1])*D,dlon=(b[0]-a[0])*D,h=Math.sin(dlat/2)**2+Math.cos(a[1]*D)*Math.cos(b[1]*D)*Math.sin(dlon/2)**2;return 2*R*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));}
 export function bearing(a,b){coordinate(...a);coordinate(...b);if(distanceMeters(a,b)<1e-8)return null;const d=(b[0]-a[0])*D,u=a[1]*D,v=b[1]*D;return (Math.atan2(Math.sin(d)*Math.cos(v),Math.cos(u)*Math.sin(v)-Math.sin(u)*Math.cos(v)*Math.cos(d))/D+360)%360;}
 function sequence(v,min,max=10000){if(!Array.isArray(v)||v.length<min||v.length>max)fail('Invalid coordinate sequence');for(let i=0;i<v.length;i++){if(!Array.isArray(v[i])||v[i].length!==2)fail('Only two-dimensional coordinates supported');projectGeo(v[i]);if(i&&Math.abs(v[i][0]-v[i-1][0])>180)fail('Antimeridian crossing not supported');}return v;}
@@ -52,15 +69,27 @@ export function geoDrawing(mode,worldPoints){
  if(mode==='circle'){if(p.length!==2)fail('Вкажіть центр і край кола');return circleZone(p[0],distanceMeters(p[0],p[1]));}
  if(mode==='rectangle'){if(p.length!==2)fail('Вкажіть два кути');const [a,b]=p;if(a[0]===b[0]||a[1]===b[1])fail('Занадто малий прямокутник');return validateGeo({type:'Polygon',coordinates:[[a,[b[0],a[1]],b,[a[0],b[1]],a]]});}
  if(mode==='polygon'){if(p.length<3)fail('Потрібно щонайменше три вершини');if(p[0][0]!==p.at(-1)[0]||p[0][1]!==p.at(-1)[1])p.push([...p[0]]);validateDrawnRing(p);return validateGeo({type:'Polygon',coordinates:[p]});}
- return validateGeo({type:'LineString',coordinates:p});
+ if(p.length<2||p.every(q=>q[0]===p[0][0]&&q[1]===p[0][1]))fail('Точки збігаються');return validateGeo({type:'LineString',coordinates:p});
 }
-export function translateGeo(g,dx,dy){
+export function geoCircleSpec(g){
+ if(g.type!=='Polygon'||g.coordinates[0].length!==73)return null;
+ const ring=g.coordinates[0].slice(0,-1);let x=0,y=0,z=0;
+ for(const [lon,lat] of ring){x+=Math.cos(lat*D)*Math.cos(lon*D);y+=Math.cos(lat*D)*Math.sin(lon*D);z+=Math.sin(lat*D);}
+ const center=[Math.atan2(y,x)/D,Math.atan2(z,Math.hypot(x,y))/D],radius=distanceMeters(center,ring[0]);
+ return {center,radius};
+}
+export function translateGeo(g,dx,dy,mode){
  validateGeo(g);const move=p=>{const a=projectGeo(p);return inverseGeo({x:a.x+dx,y:a.y+dy});};
+ const circle=mode==='circle'?geoCircleSpec(g):null;if(circle)return circleZone(move(circle.center),circle.radius);
  return validateGeo({type:g.type,coordinates:g.type==='Point'?move(g.coordinates):g.type==='Polygon'?[g.coordinates[0].map(move)]:g.coordinates.map(move)});
 }
-export function geoVertex(g,index,p){
+export function geoVertex(g,index,p,mode){
  validateGeo(g);const c=inverseGeo(p);if(g.type==='Point'){if(index!==0)fail('Invalid vertex');return validateGeo({type:'Point',coordinates:c});}
  const points=structuredClone(g.type==='Polygon'?g.coordinates[0]:g.coordinates),closed=g.type==='Polygon';if(!Number.isInteger(index)||index<0||index>=points.length-Number(closed))fail('Invalid vertex');
+ if(closed&&mode==='rectangle'&&points.length===5){
+  const opposite=points[(index+2)%4],ring=geoDrawing('rectangle',[projectGeo(c),projectGeo(opposite)]).coordinates[0].slice(0,4);const rotated=Array.from({length:4},(_,i)=>ring[(i-index+4)%4]);return validateGeo({type:'Polygon',coordinates:[[...rotated,rotated[0]]]});
+ }
+ if(closed&&mode==='circle'){const spec=geoCircleSpec(g);if(spec)return circleZone(spec.center,distanceMeters(spec.center,c));}
  points[index]=c;if(closed&&index===0)points[points.length-1]=[...c];if(closed&&points.length<=1001)validateDrawnRing(points);if(!closed&&points.some((q,i)=>i&&q[0]===points[i-1][0]&&q[1]===points[i-1][1]))fail('Точки збігаються');
  return validateGeo({type:g.type,coordinates:closed?[points]:points});
 }

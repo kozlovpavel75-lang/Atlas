@@ -52,3 +52,29 @@ test('thematic pins receive non-overlapping captions without a manual offset',()
  for(const e of s.elements)assert.ok(svg.includes(`data-geo-caption="feature" data-element="${e.id}"`),e.label);
  assert.doesNotMatch(renderGeo(h.project,s,{target:'export'}).svg,/data-element/);
 });
+
+
+import {geoCircleSpec,GEO_WORLD,clampGeoPoint} from '../src/core/geo.mjs';
+test('decimal comma pairs and decimal hemisphere coordinates do not swap axes',()=>{
+ assert.deepEqual(parseCoordinate('50,25; 26,5'),[26.5,50.25]);
+ assert.deepEqual(parseCoordinate('50.25N 26.5E'),[26.5,50.25]);
+ assert.deepEqual(parseCoordinate('−50.25, 26.5'),[26.5,-50.25]);
+ assert.throws(()=>parseCoordinate('50E 26N'));
+});
+test('rectangle resize and circle resize/move preserve drawing semantics',()=>{
+ const a=projectGeo([30,50]),b=projectGeo([30.02,50.01]),r=geoDrawing('rectangle',[a,b]),q=geoVertex(r,1,projectGeo([30.03,49.99]),'rectangle'),ring=q.coordinates[0];
+ assert.equal(new Set(ring.map(p=>p[0])).size,2);assert.equal(new Set(ring.map(p=>p[1])).size,2);assert.deepEqual(ring[0],ring[4]);
+ const c=circleZone([30,50],1000),resized=geoVertex(c,0,projectGeo([30,50.02]),'circle'),spec=geoCircleSpec(resized);
+ assert.ok(Math.abs(spec.center[0]-30)<1e-8&&Math.abs(spec.center[1]-50)<1e-8);
+ const moved=translateGeo(c,200,80000,'circle');assert.ok(Math.abs(geoCircleSpec(moved).radius-1000)<.001);
+});
+test('map edge rendering, viewport center and extreme zoom never yield invalid coordinates',()=>{
+ const {h,add}=setup();add([point(180,85.05112878,'Edge')]);
+ const s=h.project.sheets[0],r=renderGeo(h.project,s,{viewport:{x:GEO_WORLD-100,y:-GEO_WORLD-1000,w:1000,h:1000},pixelsPerUnit:.5});
+ assert.doesNotMatch(r.svg,/NaN|Infinity/);assert.doesNotThrow(()=>inverseGeo(clampGeoPoint({x:1e8,y:-1e8})));
+ assert.throws(()=>inverseGeo({x:0,y:GEO_WORLD+10}),/Mercator/);
+});
+test('explicit circle uses only four resize handles',()=>{
+ const {h,add}=setup(),[id]=add([{label:'Circle',geometry:circleZone([30,50],1000),geoDraw:{mode:'circle',width:2,fillOpacity:.3,dash:'solid'}}]);
+ const r=renderGeo(h.project,h.project.sheets[0],{selection:[id]});assert.equal((r.svg.match(/data-geo-vertex=/g)||[]).length,4);
+});
