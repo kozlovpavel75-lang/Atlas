@@ -1,3 +1,4 @@
+import {boundedText} from './text-fit.mjs';
 import {planMeasure,PLAN_ZONES} from './flow-plan.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export function extraBox(e){if(e.kind==='flowLane')return e.geometry;if(e.kind!=='planMark')return null;const x=e.points.map(p=>p[0]),y=e.points.map(p=>p[1]);if(e.mark==='furniture'&&e.rotation){const a=e.points[0],b=e.points[1],cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,t=e.rotation*Math.PI/180,hw=Math.abs(b[0]-a[0])/2,hh=Math.abs(b[1]-a[1])/2,dx=Math.abs(Math.cos(t))*hw+Math.abs(Math.sin(t))*hh,dy=Math.abs(Math.sin(t))*hw+Math.abs(Math.cos(t))*hh;return {x:cx-dx-8,y:cy-dy-8,w:2*dx+16,h:2*dy+16};}const pad=e.mark==='door'?Math.hypot(x[1]-x[0],y[1]-y[0])+18:Math.max(18,(e.thickness??6)/2+8);return {x:Math.min(...x)-pad,y:Math.min(...y)-pad-20,w:Math.max(...x)-Math.min(...x)+2*pad,h:Math.max(...y)-Math.min(...y)+2*pad+20};}
@@ -22,7 +23,23 @@ function furnitureSymbol(symbol,x,y,w,h){
  default:body=rect(2,2,96,96,5,'#e4e7e4');
  }return `<g transform="translate(${x} ${y}) scale(${w/100} ${h/100})">${body}</g>`;
 }
-export function renderPlanCaption(e,s,editor){if(e.kind!=='planMark'||e.mark!=='room')return '';const p=e.points,cx=p.reduce((n,q)=>n+q[0],0)/p.length,cy=p.reduce((n,q)=>n+q[1],0)/p.length,name=String(e.label??'').slice(0,60),area=s.planScale?planMeasure(p,s.planScale,true).squareMeters.toFixed(2)+' м²':'',w=Math.max(54,name.length*7.5+18,area.length*7+18),h=area?39:24;if(!name&&!area)return '';return `<g pointer-events="none"><rect x="${cx-w/2}" y="${cy-h/2}" width="${w}" height="${h}" rx="5" fill="#fffefa" fill-opacity=".9"/><text x="${cx}" y="${cy-h/2+15}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="650" fill="#233b51">${esc(name)}</text>${area?`<text x="${cx}" y="${cy+13}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#526879">${esc(area)}</text>`:''}</g>`;}
+// Find an interior anchor with clearance from every wall, including concave rooms.
+export function roomCaptionAnchor(points){
+ const xs=points.map(q=>q[0]),ys=points.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ let best={x:(x0+x1)/2,y:(y0+y1)/2,clearance:0};
+ const tryPoint=(x,y)=>{let inside=false,dist=Infinity;for(let i=0;i<points.length;i++){const [ax,ay]=points[i],[bx,by]=points[(i+1)%points.length],dx=bx-ax,dy=by-ay,n=dx*dx+dy*dy;if((ay>y)!==(by>y)&&x<ax+(y-ay)*dx/dy)inside=!inside;const t=n?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/n)):0;dist=Math.min(dist,Math.hypot(x-ax-dx*t,y-ay-dy*t));}if(inside&&dist>best.clearance)best={x,y,clearance:dist};};
+ // Midpoints of scanline intervals seed even very thin or irregular polygons.
+ const scanYs=[(y0+y1)/2,...Array.from({length:15},(_,i)=>y0+(y1-y0)*(i+.5)/15)];
+ for(const y of scanYs){const cuts=[];for(let i=0;i<points.length;i++){const [ax,ay]=points[i],[bx,by]=points[(i+1)%points.length];if((ay>y)!==(by>y))cuts.push(ax+(y-ay)*(bx-ax)/(by-ay));}cuts.sort((a,b)=>a-b);for(let i=0;i+1<cuts.length;i+=2)tryPoint((cuts[i]+cuts[i+1])/2,y);}
+ for(let level=0;level<3;level++){const {x,y}=best,step=Math.max(x1-x0,y1-y0)/15/2**level;for(const dx of [-1,0,1])for(const dy of [-1,0,1])tryPoint(x+dx*step,y+dy*step);}
+ return best;
+}
+export function renderPlanCaption(e,s,editor){
+ if(e.kind!=='planMark'||e.mark!=='room')return '';const p=e.points,{x:cx,y:cy,clearance}=roomCaptionAnchor(p),name=String(e.label??''),area=s.planScale?planMeasure(p,s.planScale,true).squareMeters.toFixed(2)+' м²':'',full=[name,area].filter(Boolean).join(' · ');if(!full)return '';
+ const h=area&&name?39:24,available=Math.max(0,2*Math.sqrt(Math.max(0,(clearance-2)**2-(h/2)**2)));if(clearance<h/2+2||available<24)return '<g><title>'+esc(full)+'</title></g>';
+ const fit=(value,size)=>boundedText(value,Math.max(1,available-12),v=>Array.from(v).length*size*.61,1).lines[0],n=fit(name,13),a=fit(area,12),w=Math.min(available,Math.max(24,Array.from(n).length*8+12,Array.from(a).length*7.4+12));
+ return `<g pointer-events="none"><title>${esc(full)}</title><rect x="${cx-w/2}" y="${cy-h/2}" width="${w}" height="${h}" rx="5" fill="#fffefa" fill-opacity=".9"/>${name?`<text x="${cx}" y="${cy-h/2+15}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="650" fill="#233b51">${esc(n)}</text>`:''}${area?`<text x="${cx}" y="${cy+(name?13:4)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#526879">${esc(a)}</text>`:''}</g>`;
+}
 export function renderExtra(e,s,editor,selected){const attr=editor?' data-element="'+esc(e.id)+'" data-kind="'+e.kind+'"':'',b=extraBox(e);if(!b)return '';const text=(x,y,t,size=14,anchor='start')=>'<text x="'+x+'" y="'+y+'" font-family="Segoe UI, Arial, sans-serif" font-size="'+size+'" font-weight="500" text-anchor="'+anchor+'" fill="#233b51" paint-order="stroke" stroke="#ffffff" stroke-width="2" stroke-linejoin="round">'+esc(t)+'</text>';let body='';
  const line=(a,b,color='#315b71',width=2,extra='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="${width}" ${extra}/>`;
  if(e.kind==='flowLane'){body=`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4" fill="#eef3f7" fill-opacity=".75" stroke="#a1b4c2"/>`+text(b.x+10,b.y+20,e.label);}
@@ -43,3 +60,4 @@ export function renderExtra(e,s,editor,selected){const attr=editor?' data-elemen
  }
  if(selected&&editor)body+='<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" stroke="#0d9b9f" stroke-dasharray="4 3" fill="none" pointer-events="none"/>';return '<g'+attr+'>'+body+'</g>';
 }
+

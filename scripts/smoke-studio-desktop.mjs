@@ -519,6 +519,17 @@ try {
   equal(await canvas.locator('[data-kind="planMark"]').count(),2);
   await window.locator('#undo').click();equal(await canvas.locator('[data-kind="planMark"]').count(),1);
   check('one-click opening placement and preview in packaged Studio');
+  await window.mouse.click(room.x+room.width*.2,room.y+room.height*.2);
+  const roomVertex=canvas.locator('[data-plan-vertex="2"]').first();
+  await roomVertex.waitFor({state:'visible'});
+  const initialVertex=await roomVertex.getAttribute('cx'),vertexBox=await roomVertex.boundingBox();
+  await window.mouse.move(vertexBox.x+vertexBox.width/2,vertexBox.y+vertexBox.height/2);
+  await window.mouse.down();await window.mouse.move(vertexBox.x+vertexBox.width/2+32,vertexBox.y+vertexBox.height/2+15);await window.mouse.up();
+  ok(Number(await roomVertex.getAttribute('cx'))>Number(initialVertex));
+  await window.locator('#undo').click();
+  equal(await canvas.locator('[data-kind="planMark"] polygon').count(),1);
+  check('plan vertex moves and is undoable');
+
 
   await window.locator('#addSheet').click();await window.locator('[data-pick-module="FREE"]').click();
   await window.locator('[data-free-tool="pencil"]').click();

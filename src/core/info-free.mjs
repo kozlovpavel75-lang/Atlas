@@ -15,5 +15,13 @@ export function validateInfoFree(s){
 }
 function sheetOf(h,r,id){if(h.project.revision!==r)fail('Stale revision');const s=h.project.sheets.find(s=>s.id===id);if(!s||!['INFO','FREE','PLAN','FLOW','LINK','STRUCTURE'].includes(s.module))fail('Visual sheet required');return s;}
 export function setPage(h,{revision,sheetId,page}){const s=sheetOf(h,revision,sheetId),{page:old,...rest}=s;return h.commit('Page size',[{action:'replace',collection:'sheets',id:s.id,record:page===null?rest:{...rest,page}}]);}
-export function putVisual(h,{revision,sheetId,layerId,id,label,geometry,visual}){const s=sheetOf(h,revision,sheetId),old=id===undefined?null:s.elements.find(e=>e.id===id);if(id!==undefined&&old?.kind!=='visual')fail('Unknown visual');const l=s.layers.find(l=>l.id===(old?.layerId??layerId));if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');const e={...old,id:old?.id??uuid(),kind:'visual',layerId:l.id,label,geometry,visual,resourceIds:[]};h.commit('Visual edit',[{action:old?'replace':'insert',collection:'elements',sheetId,...(old?{id:old.id}:{}),record:e}]);return e.id;}
+export function putVisual(h,{revision,sheetId,layerId,id,label,geometry,visual}){const s=sheetOf(h,revision,sheetId),old=id===undefined?null:s.elements.find(e=>e.id===id);if(id!==undefined&&old?.kind!=='visual')fail('Unknown visual');const l=s.layers.find(l=>l.id===(old?.layerId??layerId));if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');const e={...old,id:old?.id??uuid(),kind:'visual',layerId:l.id,label,geometry,visual,resourceIds:old?.resourceIds??[]};h.commit('Visual edit',[{action:old?'replace':'insert',collection:'elements',sheetId,...(old?{id:old.id}:{}),record:e}]);return e.id;}
 export function kpiValue(v){const sum=v.rows.reduce((n,r)=>n+r.value,0);return v.aggregate==='mean'?sum/v.rows.length:v.aggregate==='percent'?sum/v.denominator*100:sum;}
+
+
+// Keep an exact final sample even when the last pointermove was coalesced.
+export function appendFreePoint(points,p,zoom,{final=false}={}){
+ if(!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n))||!Number.isFinite(zoom)||zoom<=0)fail('Invalid drawing point');
+ const last=points.at(-1);if(last){const distance=Math.hypot(p[0]-last[0],p[1]-last[1])*zoom;if(distance===0||distance<2&&(!final||points.length<2))return points;}
+ const next=points.length>=498?points.filter((_,i)=>i%2===0||i===points.length-1):points;return [...next,p];
+}

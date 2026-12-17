@@ -120,3 +120,9 @@ test('dense lane cards have distinct tracks and warnings are independent of view
  const ys=cards.map(c=>Number(c[2]));assert.ok(ys.slice(1).every((y,i)=>y-ys[i]>=136));
  assert.ok(full.warnings.length===14);
 });
+
+test('STRUCTURE centers parent rank and orders siblings without overlaps in both orientations',()=>{
+ const p=createProject('Hierarchy','STRUCTURE'),s=p.sheets[0];p.entities=['Root','Left','Right','Left child','Right child'].map(makeEntity);s.elements=p.entities.map((e,i)=>entityView(e.id,s.layers[0].id,{x:[0,50,300,400,0][i],y:[0,50,300,400,0][i],w:[150,260,100,90,120][i],h:[80,90,120,70,100][i]}));
+ const h=new ProjectHistory(p),[a,b,c,d,e]=s.elements,req=()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id});for(const [from,to] of [[a,b],[a,c],[b,d],[c,e]])structureRelation(h,{...req(),from:from.id,to:to.id,type:'direct'});
+ for(const horizontal of [false,true]){layoutStructure(h,{...req(),horizontal});const by=id=>h.project.sheets[0].elements.find(e=>e.id===id).geometry,root=by(a.id),left=by(b.id),right=by(c.id),lc=by(d.id),rc=by(e.id);if(horizontal){assert.ok(left.y+left.h<right.y);assert.ok(lc.y<rc.y);assert.ok(root.x+root.w<left.x);}else{assert.ok(left.x+left.w<right.x);assert.ok(lc.x<rc.x);assert.equal(root.x+root.w/2,(left.x+right.x+right.w)/2);assert.ok(root.y+root.h<left.y);}h.undo();}
+});

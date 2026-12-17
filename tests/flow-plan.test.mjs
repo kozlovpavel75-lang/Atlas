@@ -33,3 +33,24 @@ test('standard opening snaps along oblique wall and avoids existing openings',()
  assert.equal(openingOnWall([wall],[100,150],{width:40,tolerance:8}),null);
  assert.equal(openingOnWall([wall],[100,100],{width:400}),null);
 });
+
+
+test('FLOW diagnoses unreachable and nonterminating branches with explicit endpoints',()=>{
+ const {h,req}=setup('FLOW');const [start,end,loop,detached]=importFlow(h,{...req(),text:'flowchart TD\nA[Start]\nB[End]\nC[Loop]\nD[Detached]\nA --> B\nA --> C\nC --> D\nD --> C'});
+ setProcess(h,{...req(),id:start,process:{role:'start',assignee:'',description:''}});setProcess(h,{...req(),id:end,process:{role:'end',assignee:'',description:''}});
+ const warnings=checkFlow(h.project.sheets[0]);assert.ok(warnings.includes('No path to end: '+loop));assert.ok(warnings.includes('No path to end: '+detached));assert.ok(!warnings.some(x=>x.startsWith('Unreachable')));
+ h.undo();h.undo();const [other]=importFlow(h,{...req(),text:'flowchart TD\nE[Other]'});setProcess(h,{...req(),id:start,process:{role:'start',assignee:'',description:''}});assert.ok(checkFlow(h.project.sheets[0]).includes('Unreachable from start: '+other));
+});
+test('FLOW import deduplicates repeated statements and preserves acyclic levels alongside a cycle',()=>{
+ const {h,req}=setup('FLOW');const [a,b,c,d]=importFlow(h,{...req(),text:'flowchart LR\nA[Root]\nB[Child]\nC[Loop]\nD[Loop 2]\nA --> B\nA --> B\nC --> D\nD --> C'});
+ const es=h.project.sheets[0].elements,by=id=>es.find(e=>e.id===id);assert.equal(es.filter(e=>e.kind==='connector').length,3);assert.ok(by(a).geometry.x<by(b).geometry.x);assert.ok(by(c).geometry.x>by(b).geometry.x);assert.ok(by(d).geometry.x>by(b).geometry.x);h.undo();assert.equal(h.project.sheets[0].elements.length,0);
+});
+import {roomCaptionAnchor,renderPlanCaption} from '../src/core/flow-plan-render.mjs';
+test('PLAN caption stays inside a concave room and retains the full label',()=>{
+ const points=[[0,0],[300,0],[300,80],[80,80],[80,300],[0,300]],anchor=roomCaptionAnchor(points);
+ assert.ok(anchor.clearance>30);assert.ok(anchor.x<80||anchor.y<80);
+ const svg=renderPlanCaption({kind:'planMark',mark:'room',points,label:'Long room name <&>'},{planScale:.1},false);assert.match(svg,/<title>Long room name &lt;&amp;&gt;/);assert.match(svg,/<rect/);
+});
+test('PLAN calibrated area is invariant under translation and vertex order',()=>{
+ const points=[[0,0],[.125,0],[.125,.125],[0,.125]];const moved=points.map(([x,y])=>[x+999900,y+999900]).reverse();assert.deepEqual(planMeasure(moved,1,true),planMeasure(points,1,true));
+});

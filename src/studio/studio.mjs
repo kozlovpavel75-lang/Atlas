@@ -3,7 +3,7 @@ import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout,g
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
-import {putVisual} from '../core/info-free.mjs';
+import {appendFreePoint,putVisual} from '../core/info-free.mjs';
 import {addLane,checkFlow,addPlanMark,calibratePlan,planMeasure,planDrawPoints,planSnap,updatePlanMark,PLAN_NAMES,splitPlanRoom,mergePlanRooms,dimensionPlanRoom,openingOnWall} from '../core/flow-plan.mjs';
 import {liveMap} from './geo-live.mjs';
 import {anchorAngle,anchorPoint,nearestSegment,editableRoute,moveRouteHandle} from '../core/routing.mjs';
@@ -680,8 +680,9 @@ function applyGeoStyle(){
 const planTool=()=>tool.startsWith('plan-')?tool.slice(5):null;
 const planMulti=m=>['room','route'].includes(m);
 function choosePlanTool(mode){setTool(mode==='select'?'select':'plan-'+mode);status(mode==='select'?'Виберіть або перемістіть об’єкт':mode==='text'||mode==='marker'?'Клацніть потрібне місце':planMulti(mode)?'Клацайте вершини · Enter або Готово':mode==='scale'?'Клацніть кінці відомого відрізка':['door','window'].includes(mode)?'Клацніть стіну для встановлення · Alt — довільний розмір':'Клацніть початок і кінець · Shift для прямого кута');}
-function planPoint(event,exclude){const p=point(event),mode=planTool(),a=planDraft[0];let q=[p.x,p.y];const axis=event.shiftKey&&a&&['wall','dimension','door','window'].includes(mode)?(Math.abs(q[0]-a[0])>Math.abs(q[1]-a[1])?1:0):null;if(axis!==null)q[axis]=a[axis];if($('planSnap').checked&&!event.altKey)q=planSnap(q,sheet().elements.filter(e=>e.id!==exclude&&e.style?.opacity!==0&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),9/camera.zoom);if(axis!==null)q[axis]=a[axis];return q;}
-function planOpening(mode,p){return openingOnWall(sheet().elements.filter(e=>sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),p,{width:sheet().planScale?(mode==='door'?.9:1.2)/sheet().planScale:mode==='door'?45:60,tolerance:16/camera.zoom});}
+function planPoint(event,exclude,position=point(event)){const p=position,mode=planTool(),a=planDraft[0];let q=[p.x,p.y];const axis=event.shiftKey&&a&&['wall','dimension','door','window'].includes(mode)?(Math.abs(q[0]-a[0])>Math.abs(q[1]-a[1])?1:0):null;if(axis!==null)q[axis]=a[axis];if($('planSnap').checked&&!event.altKey)q=planSnap(q,sheet().elements.filter(e=>e.id!==exclude&&e.style?.opacity!==0&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),9/camera.zoom);if(axis!==null)q[axis]=a[axis];return q;}
+function planVertexPoint(g,event){const p=point(event),q=g.element.points[g.index];return planPoint(event,g.element.id,{x:q[0]+p.x-g.start.x,y:q[1]+p.y-g.start.y});}
+function planOpening(mode,p){return openingOnWall(sheet().elements.filter(e=>e.style?.opacity!==0&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0)),p,{width:sheet().planScale?(mode==='door'?.9:1.2)/sheet().planScale:mode==='door'?45:60,tolerance:16/camera.zoom});}
 function previewOpening(event){
  const svg=ui.firstElementChild;if(!svg)return;svg.querySelector('[data-opening-preview]')?.remove();
  if(!['door','window'].includes(planTool())||planDraft.length)return;
@@ -806,7 +807,7 @@ ui.addEventListener('pointermove',event=>{
   act(()=>{
     const g=gesture;if(g.owner!==history||g.sheetId!==sheetId){cancelGesture();draw();return;}
     if(['drag','resize','edge-handle','plan-vertex'].includes(g.mode)&&!g.moved){if(!crossedDragThreshold(g,event))return;g.moved=true;lastCanvasClick=null;}
-    if(g.mode==='free-pencil'){const p=point(event),last=planDraft.at(-1);if(Math.hypot(p.x-last[0],p.y-last[1])*camera.zoom>=2){if(planDraft.length>=498)planDraft=planDraft.filter((_,i)=>i%2===0);planDraft.push([p.x,p.y]);planCursor=[p.x,p.y];drawFree();}return;}
+    if(g.mode==='free-pencil'){const p=point(event),next=appendFreePoint(planDraft,[p.x,p.y],camera.zoom);if(next!==planDraft){planDraft=next;planCursor=[p.x,p.y];drawFree();}return;}
     if(g.mode==='plan-draw'){planCursor=planPoint(event);drawPlanDraft();return;}
     if(g.mode==='link-drag'){
       if(!g.moved&&Math.hypot(event.clientX-g.clientX,event.clientY-g.clientY)>5){
@@ -824,7 +825,7 @@ ui.addEventListener('pointermove',event=>{
       scheduleCameraPaint();return;
     }
     if(g.mode==='click')return;
-    if(g.mode==='plan-vertex'){const p=planPoint(event,g.element.id),points=g.element.points.map((q,i)=>i===g.index?p:q);g.preview=points;previewElements(e=>e.id===g.element.id?{...e,points}:e);return;}
+    if(g.mode==='plan-vertex'){const p=planVertexPoint(g,event),points=g.element.points.map((q,i)=>i===g.index?p:q);g.preview=points;previewElements(e=>e.id===g.element.id?{...e,points}:e);return;}
     if(['geo-freehand','geo-caption','geo-vertex','geo-move'].includes(g.mode)){moveGeoGesture(g,point(event));return;}
     if(g.mode==='edge-handle'){moveEdgeHandle(g,point(event));return;}
     const end=point(event),shift={x:end.x-g.start.x,y:end.y-g.start.y};
@@ -910,11 +911,11 @@ ui.addEventListener('pointerup',event=>{
       if(!drawingSheet()||!handleCanvasClick(event,g))pick(null);
       return;
     }
-    if(g.mode==='free-pencil'){if(planDraft.length>=2&&g.revision===history.project.revision)finishFree();else{setTool('select');draw();}return;}
+    if(g.mode==='free-pencil'){if(g.revision===history.project.revision){const p=point(event);planDraft=appendFreePoint(planDraft,[p.x,p.y],camera.zoom,{final:true});}if(planDraft.length>=2&&g.revision===history.project.revision)finishFree();else{setTool('select');draw();}return;}
     if(g.mode==='geo-freehand'){if(g.revision!==history.project.revision){setTool('select');draw();return;}moveGeoGesture(g,point(event),{paint:false});if(geoDraft.length>=2)finishGeoDrawing();else{setTool('select');draw();}return;}
     if(g.mode==='geo-caption'){try{if(g.revision===history.project.revision)moveGeoGesture(g,point(event),{paint:false});if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geoDraw:g.preview})||dirty;}finally{draw();}return;}
     if(g.mode==='geo-move'||g.mode==='geo-vertex'){try{if(g.revision===history.project.revision)moveGeoGesture(g,point(event),{paint:false});if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;}finally{draw();}return;}
-    if(g.mode==='plan-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.preview})||dirty;}finally{draw();}return;}
+    if(g.mode==='plan-vertex'){try{if(g.revision===history.project.revision&&crossedDragThreshold(g,event)){const p=planVertexPoint(g,event);dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.element.points.map((q,i)=>i===g.index?p:q)})||dirty;}}finally{draw();}return;}
     const current=g.revision===history.project.revision;
     // Pointer-up may be the first event at the final location (fast mouse,
     // coalesced events). Commit from it, never from a stale preview.
