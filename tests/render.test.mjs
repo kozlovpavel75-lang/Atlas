@@ -31,3 +31,8 @@ test('detailed portrait card keeps source count visible, reports clipped visible
  v.geometry={x:0,y:0,w:290,h:176};v.shape='round';v.cardDisplay={mode:'detailed',summary:'',fields:['公開']};
  const out=renderSheet(p,s.id,{target:'export'});assert.match(out.svg,/Підтверджено/);assert.match(out.svg,/Джерел: 1/);assert.doesNotMatch(out.svg,/SECRET/);assert.ok(out.warnings.includes('Card details overflow: '+v.id));
 });
+
+test('export includes full halo and displaced shadow extents, even on distant cards',()=>{
+ const p=createProject('P','FLOW'),s=p.sheets[0],layerId=s.layers[0].id;s.elements=[{id:'a',kind:'shape',shape:'rect',label:'A',layerId,geometry:{x:-900000,y:0,w:100,h:80},appearance:{shadow:{color:'#202020',opacity:1,radius:80,dx:-100,dy:0}},resourceIds:[]},{id:'b',kind:'shape',shape:'rect',label:'B',layerId,geometry:{x:900000,y:0,w:100,h:80},resourceIds:[]}];
+ const r=renderSheet(p,s.id,{target:'export'});assert.ok(r.bounds.w>1800000);assert.ok(r.bounds.x<=-900000-276);assert.match(r.svg,/filterUnits="userSpaceOnUse"/);assert.deepEqual(renderSheet(p,s.id,{target:'export',boundsOnly:true}).bounds,r.bounds);
+});

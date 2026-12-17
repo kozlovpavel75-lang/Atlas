@@ -14,6 +14,7 @@ import {DETAILED_CARD_SHAPES,compactCardLayout} from './object-card.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
 const validBox=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e6&&g.h<=1e6&&Math.abs(g.x)<=1e7&&Math.abs(g.y)<=1e7;
+const validViewport=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e8&&g.h<=1e8&&Math.abs(g.x)<=1e8&&Math.abs(g.y)<=1e8;
 const safeColor=(v,fallback)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:fallback;
 const opacity=v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):1;
 const kind=e=>e.shape??e.legacy?.kind??'rect';
@@ -210,12 +211,13 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
   for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
   const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal','auto'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
-  const bounds=boundsOf([...shapeMap.values(),...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
+  const effects=target==='export'?shapes.flatMap(e=>{const a=e.appearance;if(!a?.shadow&&!a?.halo)return [];const b=e.geometry,pad=Math.max((a.strokeWidth??2)/2,...[a.shadow,a.halo].filter(Boolean).map(v=>v.radius*2+Math.max(Math.abs(v.dx??0),Math.abs(v.dy??0))+16));return [{x:b.x-pad,y:b.y-pad,w:b.w+2*pad,h:b.h+2*pad}];}):[];
+  const bounds=boundsOf([...shapeMap.values(),...effects,...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
   const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
   const legendCols=Math.min(sheet.legendConfig?.columns??(legend.length>10?2:1),Math.max(1,legend.length)),legendRowsPerCol=Math.ceil(Math.min(legend.length,200)/legendCols),legendW=248*legendCols,legendH=40+legendRowsPerCol*22;
   const area=boundsOf([bounds,...(legend.length?[{...lp,w:legendW,h:legendH}]:[])]);
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
-  const g=viewport??(sheet.page&&target==='export'?{x:0,y:0,...sheet.page}:{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)});if(!validBox(g))throw Error('Invalid viewport');
+  const g=viewport??(sheet.page&&target==='export'?{x:0,y:0,...sheet.page}:{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)});if(!validViewport(g))throw Error('Invalid viewport');
   if(boundsOnly)return {bounds:g,warnings};
   const bg=backgroundPaint('aatlas',sheet.backgrounds,target);defs.push(bg.defs);
   let seq=0;const next=()=>`aatlas-${++seq}`;const editor=target==='screen';
@@ -342,7 +344,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
 
 function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot}){
  const f=sheet.slideFrame,t=SLIDE_THEMES[f.theme],frame={x:0,y:0,w:f.w,h:f.h},area=slideLayout(f),v=viewport??frame;
- if(!validBox(v))throw Error('Invalid slide viewport');
+ if(!validViewport(v))throw Error('Invalid slide viewport');
  const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true,geoSnapshot});
  const scale=Math.min(area.w/raw.bounds.w,area.h/raw.bounds.h),warnings=[...raw.warnings];
  if(!['GEO','TIME'].includes(sheet.module)&&scale*12<10)warnings.push('Slide: small text after fitting; split or simplify the composition');

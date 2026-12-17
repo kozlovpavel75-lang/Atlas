@@ -1,4 +1,4 @@
-import {parseCoordinate,validateGeo} from './geo.mjs';
+import {parseCoordinate,validateGeo,validateGeoDrawing,validateGeoStyle} from './geo.mjs';
 import {validateGeoMeta} from './geo-meta.mjs';
 const OSM='© OpenStreetMap contributors · openstreetmap.org/copyright';
 const bounded=t=>{if(typeof t!=='string'||t.length>8000000)throw Error('Import exceeds size limit');return t.replace(/^\uFEFF/,'');};
@@ -9,19 +9,20 @@ function feature(provider,name,geometry,reference='',properties={}){
   return {label:label(name),geometry:validateGeo(geometry),geoMeta:validateGeoMeta({provider,attribution:['Nominatim','Overpass','OSRM','OHsome'].includes(provider)?OSM:'',reference:String(reference),fields})};
 }
 // RFC4180-style quoted fields, explicit delimiter, no guessed axes.
-export function parseTable(text,delimiter=','){
-  if(![',',';','\t'].includes(delimiter))throw Error('Invalid delimiter');const s=bounded(text),rows=[];let row=[],cell='',quoted=false,closed=false;
+export function parseTable(text,delimiter=',',{withLines=false}={}){
+  if(![',',';','\t'].includes(delimiter))throw Error('Invalid delimiter');const s=bounded(text),rows=[];let row=[],cell='',quoted=false,closed=false,line=1,firstLine=1;
   const push=()=>{row.push(cell);if(row.length>100)throw Error('Too many columns');cell='';closed=false;};
-  const end=()=>{push();if(row.some(v=>v!=='')){rows.push(row);if(rows.length>1001)throw Error('Too many rows');}row=[];};
-  for(let i=0;i<s.length;i++){const c=s[i];if(quoted){if(c==='"'){if(s[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;}
-    else if(c===delimiter)push();else if(c==='\r'||c==='\n'){if(c==='\r'&&s[i+1]==='\n')i++;end();}else if(c==='"'&&!cell&&!closed)quoted=true;else if(c==='"'||closed)throw Error('Invalid quoted field');else cell+=c;
+  const end=()=>{push();if(row.some(v=>v!=='')){rows.push(withLines?{fields:row,line:firstLine}:row);if(rows.length>1001)throw Error('Too many rows');}row=[];};
+  for(let i=0;i<s.length;i++){const c=s[i];if(quoted){if(c==='"'){if(s[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else{cell+=c;if(c==='\n'||c==='\r'&&s[i+1]!=='\n')line++;}}
+    else if(c===delimiter)push();else if(c==='\r'||c==='\n'){if(c==='\r'&&s[i+1]==='\n')i++;end();firstLine=++line;}else if(c==='"'&&!cell&&!closed)quoted=true;else if(c==='"'||closed)throw Error('Invalid quoted field at line '+line);else cell+=c;
     if(cell.length>10000)throw Error('Field exceeds size limit');}
   if(quoted)throw Error('Unclosed quoted field');if(row.length||cell||closed)end();return rows;
 }
 export function importCoordinateTable(text,delimiter=','){
-  const [head,...rows]=parseTable(text,delimiter);if(!head)throw Error('Missing header');const keys=head.map(v=>v.trim().toLowerCase());if(keys.some(k=>!k)||new Set(keys).size!==keys.length)throw Error('Duplicate or empty header');
+  const [head,...rows]=parseTable(text,delimiter,{withLines:true});if(!head)throw Error('Missing header');const keys=head.fields.map(v=>v.trim().toLowerCase());if(keys.some(k=>!k)||new Set(keys).size!==keys.length)throw Error('Duplicate or empty header');
   const lat=keys.indexOf('lat'),lon=keys.indexOf('lon'),coord=keys.indexOf('coordinate'),name=keys.indexOf('name');if(coord<0&&(lat<0||lon<0)||coord>=0&&(lat>=0||lon>=0))throw Error('Use lat,lon or coordinate columns, not both');
-  return rows.map((r,i)=>{if(r.length!==keys.length)throw Error('Column count mismatch on row '+(i+2));const c=coord>=0?parseCoordinate(r[coord]):[decimal(r[lon]),decimal(r[lat])];const props=Object.fromEntries(keys.flatMap((k,j)=>[lat,lon,coord,name].includes(j)?[]:[[k,r[j]]]));return feature('CSV',r[name]||'Точка '+(i+1),{type:'Point',coordinates:c},'row '+(i+2),props);});
+  const tableDecimal=value=>decimal(value.trim().replace(',','.'));
+  return rows.map(({fields:r,line},i)=>{try{if(r.length!==keys.length)throw Error('Column count mismatch');const c=coord>=0?parseCoordinate(r[coord]):[tableDecimal(r[lon]),tableDecimal(r[lat])];const props=Object.fromEntries(keys.flatMap((k,j)=>[lat,lon,coord,name].includes(j)?[]:[[k,r[j]]]));return feature('CSV',r[name]||'Точка '+(i+1),{type:'Point',coordinates:c},'row '+line,props);}catch(e){throw Error('Row '+line+': '+e.message);}});
 }
 export function importGeoResponse(text,format,{delimiter=','}={}){
   const s=bounded(text),warnings=[];let features=[];
@@ -43,9 +44,10 @@ export function importGeoResponse(text,format,{delimiter=','}={}){
       o.routes.forEach((v,i)=>add(()=>{if(v.geometry?.type!=='LineString'||!Number.isFinite(v.distance)||v.distance<0||!Number.isFinite(v.duration)||v.duration<0)throw Error('Expected GeoJSON route geometry, distance and duration');return feature(format,'Маршрут OSRM '+(i+1),v.geometry,'route '+(i+1),{estimatedDistanceMeters:v.distance,estimatedDurationSeconds:v.duration});},i));warnings.push('Calculated routes are estimates, not evidence of actual movement.');
     }else if(format==='OHsome'||format==='GeoJSON'){
       if(o?.type!=='FeatureCollection'||o.crs!==undefined||!Array.isArray(o.features)||o.features.length>1000)throw Error('Expected WGS84 GeoJSON FeatureCollection');
-      o.features.forEach((v,i)=>add(()=>{if(v?.type!=='Feature'||v.crs!==undefined)throw Error('Invalid feature');const p=v.properties??{};if(format==='GeoJSON'&&p.atlasGeoMeta!==undefined)return {label:label(p.name??p.label),geometry:validateGeo(v.geometry),geoMeta:validateGeoMeta(p.atlasGeoMeta)};const scalar=Object.fromEntries(Object.entries(p).filter(([,x])=>x===null||['string','number','boolean'].includes(typeof x)));if(Object.keys(scalar).length!==Object.keys(p).length)warnings.push('Record '+(i+1)+': non-scalar properties omitted');return feature(format,p.name??p.label,v.geometry,p['@osmId']??v.id??'',scalar);},i));
+      o.features.forEach((v,i)=>add(()=>{if(v?.type!=='Feature'||v.crs!==undefined)throw Error('Invalid feature');const p=v.properties??{};if(format==='GeoJSON'&&(p.atlasGeoMeta!==undefined||p.atlasStyle!==undefined||p.atlasDraw!==undefined)){const geometry=validateGeo(v.geometry);return {label:label(p.name??p.label),geometry,...(p.atlasGeoMeta===undefined?{}:{geoMeta:validateGeoMeta(p.atlasGeoMeta)}),...(p.atlasStyle===undefined?{}:{style:validateGeoStyle(p.atlasStyle)}),...(p.atlasDraw===undefined?{}:{geoDraw:validateGeoDrawing(p.atlasDraw,geometry)})};}const scalar=Object.fromEntries(Object.entries(p).filter(([,x])=>x===null||['string','number','boolean'].includes(typeof x)));if(Object.keys(scalar).length!==Object.keys(p).length)warnings.push('Record '+(i+1)+': non-scalar properties omitted');return feature(format,p.name??p.label,v.geometry,p['@osmId']??v.id??'',scalar);},i));
       if(format==='OHsome')warnings.push('OSM edit timestamps and tag history do not establish ownership or real-world changes. Only GeoJSON extracts are supported.');
     }else throw Error('Unsupported import format');
   }
   if(features.length>1000)throw Error('Too many features');return {features,warnings};
 }
+

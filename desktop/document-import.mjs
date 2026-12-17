@@ -22,9 +22,28 @@ export function docxText(bytes){
     const part=b.subarray(data,data+compressed),raw=method===0?part:inflateRawSync(part,{maxOutputLength:XML});if(raw.length!==length||crc32(raw)!==crc)fail('DOCX integrity check failed');xml=utf8(raw);
   }
   if(i!==end||xml===undefined)fail('Missing DOCX document');if(/<!DOCTYPE|<!ENTITY/i.test(xml))fail('Unsupported XML declarations');
-  const entity=s=>s.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,m=>{const known={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};if(known[m]!==undefined)return known[m];if(!m.startsWith('&#'))fail('Invalid XML entity');const x=m[2]==='x'?parseInt(m.slice(3,-1),16):Number(m.slice(2,-1));if(!Number.isInteger(x)||x<=0||x>0x10ffff||x>=0xd800&&x<=0xdfff)fail('Invalid XML character');return String.fromCodePoint(x);});
+  const entity=s=>s.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);|&/g,m=>{const known={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};if(known[m]!==undefined)return known[m];if(!m.startsWith('&#'))fail('Invalid XML entity');const x=m[2]==='x'?parseInt(m.slice(3,-1),16):Number(m.slice(2,-1));if(!Number.isInteger(x)||x<=0||x>0x10ffff||x>=0xd800&&x<=0xdfff||x<32&&![9,10,13].includes(x)||x===0xfffe||x===0xffff)fail('Invalid XML character');return String.fromCodePoint(x);});
   const parts=[];let paragraph=false,inText=false,deleted=0,total=0;const push=v=>{total+=v.length;if(total>TEXT)fail('Extracted text exceeds 200000 characters');parts.push(v);};
-  for(const match of xml.matchAll(/<!--[^]*?-->|<[^>]*>|[^<]+/g)){const v=match[0];if(v.startsWith('<')){if(/^<w:del(?:\s|>)/.test(v))deleted++;else if(v==='</w:del>')deleted=Math.max(0,deleted-1);if(deleted)continue;if(/^<w:p(?:\s|>)/.test(v)){paragraph=true;}else if(v==='</w:p>'){if(paragraph)push('\n');paragraph=false;inText=false;}else if(/^<w:t(?:\s|>)/.test(v)&&!v.endsWith('/>'))inText=paragraph;else if(v==='</w:t>')inText=false;else if(paragraph&&/^<w:(tab|br)(?:\s|\/)/.test(v))push(v.startsWith('<w:tab')?'\t':'\n');}else if(paragraph&&inText&&!deleted)push(entity(v));}
+  // Word normally uses w:, but the OOXML namespace is authoritative. Keep
+  // accepting old fixtures/documents with the conventional undeclared prefix.
+  const namespace=/xmlns:([A-Za-z_][\w.-]*)\s*=\s*["'](?:http:\/\/schemas\.openxmlformats\.org\/wordprocessingml\/2006\/main|http:\/\/purl\.oclc\.org\/ooxml\/wordprocessingml\/main)["']/g;
+  const prefixes=new Set(['w']);for(const match of xml.matchAll(namespace))prefixes.add(match[1]);
+  // Tokenize quoted attributes, comments and CDATA without expanding entities.
+  const tokens=/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/g;
+  let offset=0;
+  for(const match of xml.matchAll(tokens)){
+    if(match.index!==offset)fail('Malformed document XML');const v=match[0];offset+=v.length;
+    if(v.startsWith('<!--')||v.startsWith('<?'))continue;
+    if(v.startsWith('<![CDATA[')){if(paragraph&&inText&&!deleted)push(v.slice(9,-3));continue;}
+    if(!v.startsWith('<')){if(paragraph&&inText&&!deleted)push(entity(v));continue;}
+    const tag=/^<(\/)?([A-Za-z_][\w.-]*):([A-Za-z_][\w.-]*)(?:\s|\/|>)/.exec(v);if(!tag||!prefixes.has(tag[2]))continue;
+    const closing=!!tag[1],single=v.endsWith('/>'),name=tag[3];
+    if(name==='del'||name==='moveFrom'){if(closing)deleted=Math.max(0,deleted-1);else if(!single)deleted++;continue;}if(deleted)continue;
+    if(name==='p'){if(closing||single){if(paragraph||single)push('\n');paragraph=false;inText=false;}else paragraph=true;}
+    else if(name==='t')inText=!closing&&!single&&paragraph;
+    else if(paragraph&&!closing&&['tab','br','cr'].includes(name))push(name==='tab'?'\t':'\n');
+  }
+  if(offset!==xml.length)fail('Malformed document XML');
   return parts.join('').trim();
 }
 export function toolPaths(platform,root){return platform==='win32'?{pdf:path.join(root,'tools','poppler','pdftotext.exe'),raster:path.join(root,'tools','poppler','pdftoppm.exe'),ocr:path.join(root,'tools','tesseract','tesseract.exe'),tessdata:path.join(root,'tools','tesseract','tessdata')}:{pdf:'/usr/bin/pdftotext',raster:'/usr/bin/pdftoppm',ocr:'/usr/bin/tesseract'};}
@@ -62,13 +81,14 @@ async function pdfText(bytes,{tools,language,run,warnings}){
       if(png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw Error('No raster');
       if(end<=Date.now())throw Error('Time limit');
       const text=utf8(await run(tools.ocr,args,png,{timeout:Math.max(1,end-Date.now())}));
-      pages[i]=text;recognized++;
+      if(text.trim()){pages[i]=text;recognized++;}else warnings.push('OCR returned no text for page '+(i+1)+'.');
     }catch{
       warnings.push('OCR incomplete at page '+(i+1)+'. Check the local tools, language packs and document.');
       break;
     }
   }
   if(scans.length>5)warnings.push('OCR limited to the first five pages without a text layer.');
+  const remaining=scans.filter(i=>!pages[i].trim()).length;if(remaining)warnings.push(remaining+' page(s) still have no extracted text.');
   if(recognized)warnings.push('OCR text can contain errors. Compare scanned pages with the original.');
   return {text:pages.join('\n'),method:recognized?'PDF text + Tesseract OCR':'PDF text layer'};
 }
@@ -80,3 +100,4 @@ export async function extractDocument(bytes,extension,{tools=toolPaths(process.p
   else fail('Unsupported document format');text=text.replace(/\r\n?/g,'\n').replace(/\f/g,'\n').trim();if(text.length>TEXT)fail('Extracted text exceeds 200000 characters');if(!text)warnings.push('No text extracted');return {text,method,warnings};
 }
 export async function readDocument(filename,options){const f=await open(filename,'r');try{const stat=await f.stat();if(!stat.isFile()||stat.size>MAX)fail('Document limit: 16 MiB');const chunks=[];let n=0;for await(const chunk of f.createReadStream({autoClose:false})){n+=chunk.length;if(n>MAX)fail('Document limit: 16 MiB');chunks.push(chunk);}return {...await extractDocument(Buffer.concat(chunks),path.extname(filename).toLowerCase(),options),name:path.basename(filename)};}finally{await f.close();}}
+

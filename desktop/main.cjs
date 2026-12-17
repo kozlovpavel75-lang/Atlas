@@ -190,7 +190,8 @@ ipcMain.handle('atlas:export', (event, data, label) => {
   if (!(data instanceof Uint8Array) || data.byteLength > exportLimit) throw new Error('Результат перевищує 100 МБ')
   const name = safeName(label,'',formats)
   if (!name) throw new Error('Формат експорту не підтримується')
-  return offerSave(data,name,new Set([path.extname(name).toLowerCase()]))
+  const save=()=>offerSave(data,name,new Set([path.extname(name).toLowerCase()]))
+  return nextStudio?nativeFileAction(event,save):save()
 })
 
 ipcMain.handle('atlas:next:vector-pdf',(event,pages)=>nativeFileAction(event,async ()=>{

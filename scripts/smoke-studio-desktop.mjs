@@ -15,6 +15,8 @@ const paths = {
   relocated: path.join(scratch, 'relocated.atlas'),
   export: path.join(scratch, 'sheet.svg'),
   pdf: path.join(scratch, 'sheet.pdf'),
+  png: path.join(scratch, 'sheet.png'),
+  jpg: path.join(scratch, 'sheet.jpg'),
   legacy: path.resolve('examples/atlas-demo.atlas'),
   migrated: path.join(scratch, 'migrated.atlas'),
 };
@@ -58,7 +60,7 @@ try {
     dialog.showSaveDialog = async (_win, options) => {
       const f = globalThis.atlasTestFiles;
       f.saves++;
-      return { canceled: false, filePath: options.defaultPath.endsWith('.atlas') ? f.write : options.defaultPath.endsWith('.pdf') ? f.pdf : f.export };
+      return { canceled: false, filePath: options.defaultPath.endsWith('.atlas') ? f.write : options.defaultPath.endsWith('.pdf') ? f.pdf : options.defaultPath.endsWith('.png') ? f.png : options.defaultPath.endsWith('.jpg') ? f.jpg : f.export };
     };
     dialog.showOpenDialog = async (_win, options) => ({ canceled: false, filePaths: [
       options.title?.includes('копії') ? options.defaultPath : globalThis.atlasTestFiles.read,
@@ -203,6 +205,33 @@ try {
   match(pdf, /\/Type \/Font/);
   doesNotMatch(pdf, /\/Subtype \/Image|\/EmbeddedFiles/);
   check('vector PDF contains font objects and no page raster or embedded documents');
+  // Export tiled vector PDF and verify the actual number of printed pages.
+  const printDetails=window.locator('#ex-mode').locator('xpath=ancestor::details[1]');
+  if(!await printDetails.evaluate(e=>e.open))await printDetails.locator('summary').click();
+  await window.locator('#ex-mode').selectOption('tile');
+  await window.locator('#ex-scale').fill('2');
+  await window.locator('#ex-overlap').fill('5');
+  await window.locator('#ex-preview').click();
+  const preview=await window.locator('#ex-result').textContent();
+  const pages=Number(preview.match(/Сторінок: (\d+)/)?.[1]);ok(pages>1);
+  await window.locator('#ex-save').click();
+  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:20000});
+  const tiled=(await readFile(paths.pdf)).toString('latin1');
+  const counts=[...tiled.matchAll(/\/Count\s+(\d+)/g)].map(m=>Number(m[1]));
+  ok(counts.includes(pages));
+  await window.locator('#ex-mode').selectOption('fit');
+  await window.locator('#ex-overlap').fill('0');
+  await window.locator('#ex-format').selectOption('PNG');
+  await window.locator('#ex-width').fill('1200');
+  await window.locator('#ex-save').click();
+  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  const png=await readFile(paths.png);equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');equal(png.readUInt32BE(16),1200);
+  await window.locator('#ex-format').selectOption('JPG');
+  await window.locator('#ex-save').click();
+  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  const jpg=await readFile(paths.jpg);equal(jpg.subarray(0,3).toString('hex'),'ffd8ff');
+  check('tiled PDF page count and requested PNG/JPG dimensions and format');
+
 
   await app.evaluate(() => {
     globalThis.atlasTestFiles.read = globalThis.atlasTestFiles.legacy;

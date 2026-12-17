@@ -28,3 +28,16 @@ test('PDF OCR processes only blank pages in source order',async()=>{
   assert.equal(result.text,'First page\nSecond page OCR\nThird page');
   assert.deepEqual(calls[1].args,['-f','2','-l','2','-scale-to','1800','-singlefile','-png','-']);
 });
+
+
+test('DOCX accepts alternate OOXML prefix, quoted angle brackets, CDATA and skips moved-out text',()=>{
+ const xml='<x:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:body><x:p><x:r a="1 > 0"><x:t>One</x:t></x:r><x:del/><x:moveFrom><x:r><x:t>deleted</x:t></x:r></x:moveFrom><x:r><x:br/><x:t><![CDATA[Two & <three>]]></x:t></x:r></x:p></x:body></x:document>';
+ assert.equal(docxText(zip(xml)),'One\nTwo & <three>');
+ assert.throws(()=>docxText(zip('<w:p><w:t>&#1;</w:t></w:p>')),/Invalid XML character/);
+ assert.throws(()=>docxText(zip('<w:p><w:t>&unknown;</w:t></w:p>')),/Invalid XML entity/);
+});
+test('blank scanned PDF pages are reported instead of falsely counted as OCR successes',async()=>{
+ const run=async exe=>exe==='pdf'?Buffer.from('First\f\f'):exe==='raster'?Buffer.from('89504e470d0a1a0a','hex'):Buffer.from('  ');
+ const result=await extractDocument(Buffer.from('%PDF-1.7'),'.pdf',{tools:{pdf:'pdf',raster:'raster',ocr:'ocr'},run,language:'eng'});
+ assert.equal(result.method,'PDF text layer');assert.ok(result.warnings.some(w=>w.includes('still have no extracted text')));
+});
