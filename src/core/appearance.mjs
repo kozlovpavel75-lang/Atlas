@@ -26,13 +26,13 @@ export function validateBackground(b){
 }
 export function validateBackgrounds(b){fields(b,['screen','export']);if(b.screen!==undefined)validateBackground(b.screen);if(b.export!==undefined)validateBackground(b.export);return b;}
 export function executeAppearanceCommand(session,cmd){
-  const allowed={appearance:['ids','appearance'],background:['target','background']};
+  const allowed={appearance:['ids','appearance','preserveTypography'],background:['target','background']};
   if(!cmd||!Object.hasOwn(allowed,cmd.type)||Object.keys(cmd).some(k=>!['type','sheetId','revision',...allowed[cmd.type]].includes(k)))fail('Unknown appearance command');
   const p=session.project;if(p.revision!==cmd.revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===cmd.sheetId);if(!s)fail('Unknown sheet');let ops;
   if(cmd.type==='appearance'){
     if(!Array.isArray(cmd.ids)||!cmd.ids.length||new Set(cmd.ids).size!==cmd.ids.length)fail('Invalid selection');
-    const a=validateAppearance(cmd.appearance);
-    ops=cmd.ids.map(id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone(a)}};});
+    const a=validateAppearance(cmd.appearance);if(cmd.preserveTypography!==undefined&&typeof cmd.preserveTypography!=='boolean')fail('Invalid typography option');
+    ops=cmd.ids.map(id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone({...((cmd.preserveTypography===true)?Object.fromEntries(Object.entries(e.appearance??{}).filter(([key])=>['fontSize','fontWeight'].includes(key))):{}),...a})}};});
   }else{
     if(!['screen','export'].includes(cmd.target))fail('Invalid background target');
     const backgrounds={...s.backgrounds,[cmd.target]:structuredClone(validateBackground(cmd.background))};ops=[{action:'replace',collection:'sheets',id:s.id,record:{...s,backgrounds}}];
@@ -63,3 +63,4 @@ export function backgroundPaint(id,backgrounds={},target='screen'){
   if(b.grid){const g=b.grid;const mark=b.kind==='dots'?`<circle cx="1" cy="1" r="1" fill="${g.color}" opacity="${g.opacity}"/>`:`<path d="M ${g.step} 0 H 0 V ${g.step}" fill="none" stroke="${g.color}" stroke-opacity="${g.opacity}"/>`;defs=`<pattern id="${id}-bg" width="${g.step}" height="${g.step}" patternUnits="userSpaceOnUse"><rect width="${g.step}" height="${g.step}" fill="${b.color}"/>${mark}</pattern>`;fill=`url(#${id}-bg)`;}
   return {defs,fill};
 }
+

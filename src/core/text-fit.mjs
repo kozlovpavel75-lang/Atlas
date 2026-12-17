@@ -30,3 +30,25 @@ export function fitTextBox(text,geometry,kind,measure,{lineHeight=18,padding=10,
   const h=Math.min(maxHeight,Math.max(geometry.h,Math.ceil(lines.length*lineHeight/fraction+2*padding)));
   return {w,h,lines,overflow:lines.some(l=>measure(l)>innerWidth)||lines.length*lineHeight>(h-2*padding)*fraction};
 }
+
+
+
+// Measure is calibrated at 14px / semibold. Use the same metrics for text sizing,
+// wrapping, truncation and preflight. Preserve grapheme clusters in the ellipsis.
+export function fontMeasure(measure,size=14,weight=600){
+  return text=>measure(text)*(size/14)*(weight>=700?1.06:1);
+}
+export function boundedText(text,width,measure,maxLines){
+  const lines=wrapText(text,width,measure),cap=Math.max(0,Math.floor(maxLines));
+  const overflow=lines.length>cap||lines.some(line=>measure(line)>width);
+  if(!cap)return {lines:[],overflow};
+  const visible=lines.slice(0,cap);
+  for(let i=0;i<visible.length;i++){
+    const omitted=i===cap-1&&lines.length>cap;
+    if(!omitted&&measure(visible[i])<=width)continue;
+    const chunks=Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(visible[i]),v=>v.segment);
+    while(chunks.length&&measure(chunks.join('').trimEnd()+'…')>width)chunks.pop();
+    visible[i]=measure('…')<=width?chunks.join('').trimEnd()+'…':'';
+  }
+  return {lines:visible,overflow};
+}

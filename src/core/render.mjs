@@ -9,7 +9,7 @@ import {groupBounds,groupDescendants} from './groups.mjs';
 import {containerBounds,legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {connectionRoute,connectionPath} from './routing.mjs';
-import {wrapText} from './text-fit.mjs';
+import {wrapText,fontMeasure,boundedText} from './text-fit.mjs';
 import {DETAILED_CARD_SHAPES} from './object-card.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
@@ -46,27 +46,22 @@ const certaintyBadge={
  unverified:{name:'Неперевірено',fill:'#e7ebf1',ink:'#405570'},
 };
 function cardExcerpt(text,width,measure,count){
- const lines=wrapText(text,width,measure);
- if(lines.length<=count)return lines;
- const clipped=lines.slice(0,count);
- const tail=Array.from(clipped[count-1]);
- while(tail.length&&measure(tail.join('')+'…')>width)tail.pop();
- clipped[count-1]=tail.join('').trimEnd()+'…';
- return clipped;
+ return boundedText(text,Math.max(1,width),measure,count).lines;
 }
-function detailedCard(e,b,id,title,fact,measure,editor,defs){
+function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200);
  const symbol=!photo&&layout==='standard'&&b.w>=290&&['Особа','Організація','Транспорт','Місце','Документ','Об’єкт'].includes(category);
  const avatar=(photo&&!backdrop&&!banner)||symbol;
- const padding=15,size=avatar?Math.min(112,b.w*.28,b.h-39):0;
- const x=b.x+padding+(avatar?size+13:0),y=b.y+padding+(banner?Math.min(90,b.h*.27)+8:0);
+ const padding=Math.min(18,Math.max(10,b.w*.045)),size=avatar?Math.min(112,b.w*.28,b.h-58):0;
+ const bannerHeight=Math.min(90,b.h*.24);
+ const x=b.x+padding+(avatar?size+13:0),y=b.y+padding+(banner?bannerHeight+8:0);
  const width=b.x+b.w-padding-x;
  const ink=backdrop?'#ffffff':safeColor(e.style?.ink,'#142b40');
  const accent=backdrop?'#f4cf9a':safeColor(e.style?.stroke,'#547492');
  let out='';
  if(photo){
-  const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:Math.min(90,b.h*.27)}:{x:b.x+padding,y,w:size,h:size};
+  const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:bannerHeight}:{x:b.x+padding,y,w:size,h:size};
   const clip=id+'-portrait';
   if(avatar||banner)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:9})+'</clipPath>');
   out+=`<image${attrs({x:p.x,y:p.y,width:p.w,height:p.h,href:editor?photo.data:pngForExport(photo.data),
@@ -84,24 +79,41 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs){
    out+='<g transform="translate('+(b.x+padding)+' '+y+') scale('+(size/64)+')" fill="none" stroke="'+accent+'" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">'+glyph+'</g>';
  }
  const badge=certaintyBadge[fact?.confidence??e.card?.confidence];
- const titleTop=y+16;
- const titleRows=cardExcerpt(title,width,s=>measure(s)*1.24,2);
- out+=titleRows.map((line,i)=>label(x,titleTop+i*20,line,{'font-size':17,'font-weight':750,fill:ink})).join('');
- const footerY=b.y+b.h-28;
- let start=titleTop+titleRows.length*20;
- if(category&&start+17<footerY){const row=cardExcerpt(category,Math.max(1,width-14),s=>measure(s)*.84,1)[0]??'',cw=Math.min(width,Math.max(32,measure(row)*.84+14));out+=box({x,y:start-3,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});out+=label(x+7,start+10,row,{'font-size':11,'font-weight':650,fill:ink});start+=23;}
- const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);const lines=[];for(const f of fields)lines.push(...wrapText(f.name+': '+f.value,width,s=>measure(s)*.86).slice(0,2));const summary=e.cardDisplay.summary.trim();if(summary)lines.push(...wrapText(summary,width,s=>measure(s)*.86));const cap=Math.max(0,Math.floor((footerY-start-14)/15)+1);out+=lines.slice(0,cap).map((line,i)=>label(x,start+10+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
- const sourceCount=fact?.sourceIds?.length??0;
- const footerLabel=sourceCount?('Джерел: '+sourceCount):'';
+ const sourceCount=fact?.sourceIds?.length??0,footerLabel=sourceCount?('Джерел: '+sourceCount):'';
+ const footerY=b.y+b.h-padding-17,bodyEnd=badge||footerLabel?footerY-8:b.y+b.h-padding;
+ // Title sizes are respected up to the amount of space the card can actually offer.
+ const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,Math.min(32,(bodyEnd-y)/1.35)));
+ const titleWeight=e.appearance?.fontWeight??700,titleMetric=fontMeasure(measure,titleSize,titleWeight),titleStep=titleSize*1.18;
+ const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(1,Math.floor((bodyEnd-y)/titleStep))));
+ out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
+ if(titleFit.overflow)warnings.push('Card title overflow: '+e.id);
+ let start=y+titleFit.lines.length*titleStep+5;
+ const bodyMetric=fontMeasure(measure,12,400),smallMetric=fontMeasure(measure,11,600);
+ if(category&&start+20<=bodyEnd){
+  const row=cardExcerpt(category,width-14,smallMetric,1)[0]??'',cw=Math.min(width,Math.max(32,smallMetric(row)+14));
+  out+=box({x,y:start,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});
+  out+=label(x+7,start+12,row,{'font-size':11,'font-weight':600,fill:ink});start+=23;
+ }else if(category)warnings.push('Card category overflow: '+e.id);
+ const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);
+ const summary=e.cardDisplay.summary.trim(),body=[...fields.map(f=>f.name+': '+f.value),...(summary?[summary]:[])].join('\n').slice(0,10000);
+ if(body){
+  const fit=boundedText(body,width,bodyMetric,Math.max(0,Math.floor((bodyEnd-start)/15)));
+  out+=fit.lines.map((line,i)=>label(x,start+12+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
+  if(fit.overflow||body.length===10000)warnings.push('Card details overflow: '+e.id);
+ }
+ // Use the full card width in the footer, so a portrait cannot hide confidence or source count.
+ const footerX=b.x+padding,footerWidth=b.w-padding*2;
  if(badge){
-  const score=fact?.confidenceScore??e.card?.confidenceScore,badgeText=badge.name+(Number.isFinite(score)?' · '+score.toFixed(2):''),badgeWidth=Math.max(62,measure(badgeText)*.84+18);
-  if(badgeWidth<=width){
-   out+=box({x,y:footerY,w:badgeWidth,h:17},{rx:7,fill:badge.fill});
-   out+=label(x+8,footerY+12,badgeText,{'font-size':10,'font-weight':650,fill:badge.ink});
+  const score=fact?.confidenceScore??e.card?.confidenceScore,badgeText=badge.name+(Number.isFinite(score)?' · '+score.toFixed(2):'');
+  const sourceWidth=footerLabel?smallMetric(footerLabel)+12:0;
+  const badgeWidth=Math.min(footerWidth-sourceWidth,Math.max(62,fontMeasure(measure,10,600)(badgeText)+16));
+  if(badgeWidth>20){
+   out+=box({x:footerX,y:footerY,w:badgeWidth,h:17},{rx:7,fill:badge.fill});
+   out+=label(footerX+8,footerY+12,cardExcerpt(badgeText,badgeWidth-16,fontMeasure(measure,10,600),1)[0]??'',{'font-size':10,'font-weight':600,fill:badge.ink});
   }
-  if(footerLabel&&badgeWidth+12+measure(footerLabel)*.82<=width)out+=label(b.x+b.w-padding,footerY+12,footerLabel,{'font-size':11,'text-anchor':'end',fill:ink});
- }else if(footerLabel)out+=label(x,footerY+12,footerLabel,{'font-size':11,fill:ink});
- if(avatar)out+=box({x:b.x+padding,y:y+size+7,w:Math.min(size,26),h:2},{rx:1,fill:accent,'pointer-events':'none'});
+  if(footerLabel)out+=label(b.x+b.w-padding,footerY+12,footerLabel,{'font-size':11,'text-anchor':'end',fill:ink});
+ }else if(footerLabel)out+=label(footerX,footerY+12,footerLabel,{'font-size':11,fill:ink});
+ if(avatar&&y+size+9<bodyEnd)out+=box({x:b.x+padding,y:y+size+7,w:Math.min(size,26),h:2},{rx:1,fill:accent,'pointer-events':'none'});
  return out;
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
@@ -222,18 +234,20 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         const clip=pid+'-detail';
         const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
         defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
-        const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs);
+        const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs,warnings);
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
         continue;
       }
       const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(1,Math.min(Math.max(1,b.h-16),Math.max(1,b.w*.36),112)):0;
       const shift=avatar?size+12:0,fraction=shapeTextFraction(k),width=Math.max(1,(b.w-24-shift)*fraction);
-      const lines=wrapText(String(getLabel(e)).slice(0,10000),width,measure),cap=Math.max(1,Math.floor((b.h-12)*fraction/18));
-      if(lines.length>cap||lines.some(s=>measure(s)>width))warnings.push('Text overflow: '+e.id);
-      const visibleLines=lines.slice(0,cap),clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
+      const fontSize=e.appearance?.fontSize??14,fontWeight=e.appearance?.fontWeight??600,lineHeight=fontSize*1.28;
+      const cap=Math.max(0,Math.floor((b.h-12)*fraction/lineHeight));
+      const fit=boundedText(String(getLabel(e)).slice(0,10000),width,fontMeasure(measure,fontSize,fontWeight),cap);
+      if(fit.overflow)warnings.push('Text overflow: '+e.id);
+      const visibleLines=fit.lines,clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
       let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:b.x+8,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
       const title=k==='image'?'[Зображення]':null;
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?b.x+shift+10:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*(e.appearance?.fontSize??14)*1.28+5,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':e.appearance?.fontWeight??600,'font-size':e.appearance?.fontSize??14})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?b.x+shift+10:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':fontWeight,'font-size':fontSize})).join('')}</g></g>`);
     }
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
@@ -253,4 +267,29 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }
 
-function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot}){const f=sheet.slideFrame,t=SLIDE_THEMES[f.theme],frame={x:0,y:0,w:f.w,h:f.h},area=slideLayout(f),v=viewport??frame;if(!validBox(v))throw Error('Invalid slide viewport');const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true,geoSnapshot}),scale=Math.min(area.w/raw.bounds.w,area.h/raw.bounds.h),warnings=[...raw.warnings];if(!['GEO','TIME'].includes(sheet.module)&&scale*12<10)warnings.push('Slide: small text after fitting; split or simplify the composition');if(boundsOnly)return {bounds:frame,warnings};const m=f.margin,limit=(str,n)=>str.length>n?str.slice(0,n-1)+'…':str,title=limit(f.title,Math.max(10,Math.floor((f.w-2*m)/25))),subtitle=limit(f.subtitle,Math.max(10,Math.floor((f.w-2*m)/13))),footer=limit(f.footer,Math.max(10,Math.floor((f.w-2*m)/10)));const nested=raw.svg.replace(/^<svg\b[^>]*>/,`<svg x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" viewBox="${raw.bounds.x} ${raw.bounds.y} ${raw.bounds.w} ${raw.bounds.h}" preserveAspectRatio="xMidYMid meet">`);const chrome=box(frame,{fill:t.paper})+(f.title?label(m,m+35,title,{'font-size':34,'font-weight':750,fill:t.ink}):'')+(f.subtitle?label(m,m+66,subtitle,{'font-size':18,fill:t.muted}):'')+(f.title||f.subtitle?box({x:m,y:m+85,w:f.w-2*m,h:2},{fill:t.accent}):'')+(f.footer?label(m,f.h-m,footer,{'font-size':15,fill:t.muted}):'');return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}">${chrome}${nested}</svg>`,bounds:frame,warnings};}
+function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot}){
+ const f=sheet.slideFrame,t=SLIDE_THEMES[f.theme],frame={x:0,y:0,w:f.w,h:f.h},area=slideLayout(f),v=viewport??frame;
+ if(!validBox(v))throw Error('Invalid slide viewport');
+ const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true,geoSnapshot});
+ const scale=Math.min(area.w/raw.bounds.w,area.h/raw.bounds.h),warnings=[...raw.warnings];
+ if(!['GEO','TIME'].includes(sheet.module)&&scale*12<10)warnings.push('Slide: small text after fitting; split or simplify the composition');
+ const m=f.margin,head=area.y-m,foot=f.h-m-area.y-area.h;
+ function block(text,y,height,preferred,min,weight,color,name){
+  if(!text)return '';
+  let size=Math.min(preferred,Math.max(min,Math.floor(height/1.18))),fit,step;
+  while(size>=min){
+   step=size*1.18;fit=boundedText(text,area.w,fontMeasure(measure,size,weight),Math.floor(height/step));
+   if(!fit.overflow||size===min)break;size--;
+  }
+  if(fit.overflow)warnings.push('Slide: '+name+' overflow; shorten the text');
+  return fit.lines.map((line,i)=>label(m,y+size+i*step,line,{'font-size':size,'font-weight':weight,fill:color})).join('');
+ }
+ const headerHeight=Math.max(0,head-15),titleHeight=f.title?(f.subtitle?Math.round(headerHeight*.64):headerHeight):0;
+ const title=block(f.title,m,titleHeight,34,12,700,t.ink,'title');
+ const subtitle=block(f.subtitle,m+titleHeight,headerHeight-titleHeight,18,10,400,t.muted,'subtitle');
+ const footer=block(f.footer,area.y+area.h+4,Math.max(0,foot-4),15,9,400,t.muted,'footer');
+ if(boundsOnly)return {bounds:frame,warnings};
+ const nested=raw.svg.replace(/^<svg\b[^>]*>/,`<svg x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" viewBox="${raw.bounds.x} ${raw.bounds.y} ${raw.bounds.w} ${raw.bounds.h}" preserveAspectRatio="xMidYMid meet">`);
+ const chrome=box(frame,{fill:t.paper})+title+subtitle+(head?box({x:m,y:area.y-9,w:area.w,h:2},{fill:t.accent}):'')+footer;
+ return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" width="${v.w}" height="${v.h}">${chrome}${nested}</svg>`,bounds:frame,warnings};
+}

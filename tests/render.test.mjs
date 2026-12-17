@@ -12,3 +12,22 @@ test('SVG uses separate backgrounds and safe appearance IDs',()=>{const {p,s,v}=
 test('collapsed groups hide internal labels, retain outside edge and hide hidden layers',()=>{const {p,s,v,w}=setup();const h=new ProjectHistory(p);const run=(type,fields)=>executeCommand(h,{type,revision:h.project.revision,sheetId:s.id,...fields});const c=run('shape',{layerId:s.layers[0].id,shape:'rect',label:'Outside',geometry:{x:700,y:0,w:150,h:80}}).createdId;run('connect',{layerId:s.layers[0].id,from:v.id,to:c});run('connect',{layerId:s.layers[0].id,from:v.id,to:w.id});const g=(type,fields)=>executeGroupCommand(h,{type,revision:h.project.revision,sheetId:s.id,...fields});const id=g('group',{ids:[v.id,w.id],label:'Group'}).createdId;g('collapseGroup',{groupId:id,collapsed:true});const r=renderSheet(h.project,s.id);assert.doesNotMatch(r.svg,new RegExp('data-element="'+v.id+'"'));assert.equal((r.svg.match(/data-kind="connector"/g)||[]).length,1);assert.match(r.svg,/Group/);const hidden=structuredClone(h.project);hidden.sheets[0].layers[0].visible=false;assert.doesNotMatch(renderSheet(hidden,s.id).svg,/data-element/);});
 test('legend renders counts and text without unsafe markup',()=>{const {p,s}=setup();const h=new ProjectHistory(p);executePresentationCommand(h,{type:'legend',revision:0,sheetId:s.id,legend:{mode:'manual',scope:'sheet',ids:[],dimensions:['symbol'],rows:[{label:'<unsafe>',color:'#123456',symbol:'rect'}],position:{x:50,y:200},visible:true,pinned:false}});const svg=renderSheet(h.project,s.id).svg;assert.match(svg,/&lt;unsafe&gt;/);assert.doesNotMatch(svg,/<unsafe>/);});
 test('unsupported visual data and text overflow are explicitly reported',()=>{const {p,s,v}=setup();v.geometry.w=20;v.geometry.h=20;s.elements.push({id:'geo',kind:'geo',layerId:s.layers[0].id,resourceIds:[],geometry:{type:'Point',coordinates:[1,1]}});const r=renderSheet(p,s.id);assert.ok(r.warnings.some(w=>w.startsWith('Text overflow')));assert.ok(r.warnings.some(w=>w.startsWith('Unsupported element')));});
+
+
+test('large typography wraps against actual font size and warns rather than drawing beyond bounds',()=>{
+ const {p,s,v}=setup();p.entities[0].label='Long text that will not fit the large font';v.geometry={x:0,y:0,w:150,h:75};v.appearance={fontSize:32,fontWeight:700};
+ const r=renderSheet(p,s.id,{target:'export'});
+ assert.match(r.svg,/font-size="32"/);assert.match(r.svg,/…/);assert.ok(r.warnings.includes('Text overflow: '+v.id));
+});
+test('slide header wraps using measured widths and tiny valid frames retain a positive art area',()=>{
+ const {p,s}=setup();s.slideFrame={w:600,h:360,margin:90,theme:'ink',title:'A wide title that needs several lines',subtitle:'Subtitle',footer:'Footer'};
+ const full=renderSheet(p,s.id,{target:'export'}),boundsOnly=renderSheet(p,s.id,{target:'export',boundsOnly:true});
+ assert.deepEqual(full.bounds,{x:0,y:0,w:600,h:360});assert.deepEqual(full.warnings,boundsOnly.warnings);
+ assert.match(full.svg,/<svg x="90" y="\d+" width="420" height="[1-9]\d*"/);
+ assert.match(full.svg,/Subtitle|Slide/);assert.match(full.svg,/Footer/);
+});
+test('detailed portrait card keeps source count visible, reports clipped visible fields and omits private ones',()=>{
+ const {p,s,v}=setup();const fact=p.entities[0];fact.label='Visible title';fact.category='Особа';fact.confidence='confirmed';fact.cardFields=[{name:'公開',value:'Visible '.repeat(80)},{name:'Private',value:'SECRET'}];p.sources.push({id:'src',title:'Source'});fact.sourceIds=['src'];
+ v.geometry={x:0,y:0,w:290,h:176};v.shape='round';v.cardDisplay={mode:'detailed',summary:'',fields:['公開']};
+ const out=renderSheet(p,s.id,{target:'export'});assert.match(out.svg,/Підтверджено/);assert.match(out.svg,/Джерел: 1/);assert.doesNotMatch(out.svg,/SECRET/);assert.ok(out.warnings.includes('Card details overflow: '+v.id));
+});

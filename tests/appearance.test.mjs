@@ -16,3 +16,12 @@ test('locked layers and stale commands cannot alter appearance',()=>{const {sess
 test('project validation rejects malformed appearance and background on load',()=>{const {session}=setup(),p=structuredClone(session.project);p.sheets[0].elements[0].appearance={strokeWidth:-1};assert.throws(()=>validateProject(p),/number/);delete p.sheets[0].elements[0].appearance;p.sheets[0].backgrounds={screen:{kind:'dots',color:'#ffffff'}};assert.throws(()=>validateProject(p),/fields/);});
 
 test('connector appearance and typography survive save, undo and redo',async()=>{const {session,s}=setup();const edge={id:crypto.randomUUID(),kind:'connector',layerId:s.layers[0].id,from:s.elements[0].id,to:s.elements[1].id,label:'Test',resourceIds:[],style:{stroke:'#123456',opacity:.8},appearance:{strokeWidth:6,dash:'dot'}};session.commit('Edge',[{action:'insert',collection:'elements',sheetId:s.id,record:edge}]);const node=session.project.sheets[0].elements[0];session.commit('Typography',[{action:'replace',collection:'elements',sheetId:s.id,id:node.id,record:{...node,appearance:{fontSize:24,fontWeight:700}}}]);const {project}=await decodeProject(await encodeProject(session.project));assert.deepEqual(project,session.project);session.undo();assert.equal(session.project.sheets[0].elements[0].appearance,undefined);session.redo();assert.equal(session.project.sheets[0].elements[0].appearance.fontSize,24);assert.throws(()=>validateAppearance({fontSize:1000}),/number/);assert.throws(()=>validateAppearance({fontWeight:999}),/weight/);});
+
+
+test('bulk effects preserve each selected shape typography',()=>{
+ const {session,s,run}=setup(),[first,second]=s.elements.map(e=>e.id);
+ run('appearance',{ids:[first],appearance:{fontSize:32,fontWeight:700}});
+ run('appearance',{ids:[second],appearance:{fontSize:12,fontWeight:400}});
+ run('appearance',{ids:[first,second],appearance:effects,preserveTypography:true});
+ const [a,b]=session.project.sheets[0].elements;assert.equal(a.appearance.fontSize,32);assert.equal(b.appearance.fontSize,12);assert.equal(b.appearance.fontWeight,400);assert.deepEqual(a.appearance.gradient,effects.gradient);
+});
