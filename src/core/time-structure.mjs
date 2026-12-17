@@ -14,6 +14,24 @@ export function dateBounds(d){
   }
   const a=value(d.start);if(d.kind==='exact'){if(d.end!==undefined)fail('Exact date has no end');return a;}const b=value(d.end);if(b[1]<a[0])fail('Reversed interval');return [a[0],b[1]];
 }
+// Split an existing fact without changing its precision or original offset.
+export function splitEventInstant(value=''){
+  const m=value.match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}))?$/);
+  return m?{date:m[1],time:m[2]??'',zone:m[3]??'',raw:''}:{date:'',time:'',zone:'',raw:value};
+}
+export function localEventOffset(date,time){
+  const d=new Date(date+'T'+time);
+  if(!Number.isFinite(d.getTime()))return '';
+  const offset=-d.getTimezoneOffset(),abs=Math.abs(offset);
+  return (offset<0?'-':'+')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0');
+}
+export function composeEventInstant({date='',time='',zone='',raw=''}){
+  const clock=time.trim(),offset=zone.trim(),partial=raw.trim();
+  if(clock&&!partial&&(!date||!offset))fail('Вкажіть дату та часовий пояс для часу');
+  const value=partial||(clock?date+'T'+clock+(offset.toUpperCase()==='UTC'?'Z':offset):date);
+  dateBounds({kind:'exact',start:value});
+  return value;
+}
 function sheetOf(h,revision,id,module){if(h.project.revision!==revision)fail('Stale revision');const s=h.project.sheets.find(s=>s.id===id);if(s?.module!==module)fail(module+' sheet required');return s;}
 function editable(s,id){const l=s.layers.find(l=>l.id===id);if(!l?.visible||l.locked||l.opacity===0)fail('Layer not editable');}
 const insert=(collection,record,sheetId)=>({action:'insert',collection,record,...(sheetId?{sheetId}:{})});

@@ -110,7 +110,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
-      item('Дата',[fact?.date?.start,fact?.date?.end].filter(Boolean).join(' – '));
+      item('Дата',[fact?.date?.start,fact?.date?.end].filter(Boolean).map(value=>value.replace('T',' ')).join(' – '));
       item('Виміри',measurement(e,s));
       item('На схемі',e.cardDisplay?.summary);
       item('Достовірність',fact?.confidence&&confidence[fact.confidence]+(Number.isFinite(fact.confidenceScore)?' · '+fact.confidenceScore.toFixed(2):''));

@@ -22,3 +22,29 @@ test('event presentation fields and explicit links survive history and export',(
 
 import {timelineDensity,compareTimelinePeriods,setTimelineSettings} from '../src/core/time-structure.mjs';
 test('timeline filters and density preserve events and count date starts',()=>{const h=new ProjectHistory(createProject('T','TIME')),s=h.project.sheets[0],req=()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id});for(const [label,day,category] of [['A','2026-01-01','X'],['B','2026-02-01','Y']])addEvent(h,{...req(),label,date:{kind:'exact',start:day},category});setTimelineSettings(h,{revision:h.project.revision,sheetId:s.id,settings:{from:'2026-01-01',to:'2026-01-31',compareFrom:'2026-02-01',compareTo:'2026-02-28'}});const p=h.project,sh=p.sheets[0];assert.equal(timeline(p,sh,sh.timelineSettings).length,1);assert.equal(timelineDensity(timeline(p,sh)).bins.reduce((n,b)=>n+b.count,0),2);assert.equal(compareTimelinePeriods(p,sh).b,1);assert.equal(p.events.length,2);});
+
+
+import {splitEventInstant,composeEventInstant,localEventOffset} from '../src/core/time-structure.mjs';
+test('event editor preserves date-only, partial dates, offsets, seconds and milliseconds',()=>{
+  for(const value of ['2026','2026-12','2026-12-17','2026-12-17T00:00Z','2026-12-17T12:34:00+02:00','2026-12-17T23:59:32.123-05:30']){
+    assert.equal(composeEventInstant(splitEventInstant(value)),value);
+  }
+  assert.deepEqual(splitEventInstant('2026-12-17T00:00Z'),{date:'2026-12-17',time:'00:00',zone:'Z',raw:''});
+  assert.equal(composeEventInstant({date:'2026-12-17',time:'',zone:'+02:00'}),'2026-12-17');
+  assert.equal(composeEventInstant({date:'2026-12-17',time:'09:15',zone:'UTC'}),'2026-12-17T09:15Z');
+  assert.match(localEventOffset('2026-12-17','09:15'),/^[+-]\d{2}:\d{2}$/);
+  assert.throws(()=>composeEventInstant({date:'2026-12-17',time:'09:15'}));
+  assert.throws(()=>composeEventInstant({date:'2026-12-17',time:'25:00',zone:'Z'}));
+  assert.throws(()=>composeEventInstant({date:'2026-12-17',time:'09:15',zone:'nonsense'}));
+});
+test('time interval displays both original clocks and offsets on timeline cards, scale and compact lanes',()=>{
+  const h=new ProjectHistory(createProject('T','TIME')),s=h.project.sheets[0],req=()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id});
+  addEvent(h,{...req(),label:'Time window',date:{kind:'interval',start:'2026-12-17T09:15:30.123+02:00',end:'2026-12-17T10:45:59.999+02:00'}});
+  setTimelineSettings(h,{...req(),settings:{compact:true}});
+  for(const mode of ['cards','scale','lanes']){
+    setTimelineView(h,{...req(),mode});
+    const svg=renderSheet(h.project,s.id,{target:'export'}).svg.replace(/<title>.*?<\/title>/g,'');
+    assert.match(svg,/2026-12-17 09:15:30\.123\+02:00/);
+    assert.match(svg,/2026-12-17 10:45:59\.999\+02:00/);
+  }
+});

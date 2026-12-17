@@ -198,6 +198,10 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 .object-card-grid{display:grid;grid-template-columns:180px minmax(0,1fr);gap:20px}
 .object-card-dialog label{display:block;flex:1;font-size:12px;color:var(--muted);margin:5px 0}
 .object-card-dialog input,.object-card-dialog select,.object-card-dialog textarea{display:block;width:100%;padding:8px;margin-top:5px;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;font:inherit}
+.time-event-dialog .event-date-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+.time-event-dialog .event-date-grid label{min-width:0;overflow-wrap:normal}
+.time-event-dialog .event-date-grid input{min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:500px){.time-event-dialog .event-date-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.time-event-dialog .event-date-grid label:first-child{grid-column:1/-1}}
 .object-card-dialog textarea{resize:vertical;min-height:86px}
 .object-card-dialog img,.object-card-dialog [data-card=placeholder]{width:100%;height:156px;object-fit:contain;border:1px solid var(--line);background:var(--surface);border-radius:8px}
 .object-card-dialog [data-card=placeholder]:not([hidden]){display:grid;place-content:center;color:var(--muted)}
@@ -431,6 +435,14 @@ header.topbar{min-height:48px;padding-block:5px}
 .detail-row small{font-size:12px}
 .detail-body button,.detail-body input{width:100%;white-space:normal;padding:7px}
 .detail-body form{display:grid;gap:6px}
+.panel.right .detail-body{min-width:0}
+.panel.right .detail-body .detail-body:not(:empty){padding:8px}
+.panel.right label.field{min-width:0;flex-wrap:wrap;align-items:center;gap:6px}
+.panel.right label.field>span{flex:1 0 104px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal}
+.panel.right label.field>input,.panel.right label.field>select,.panel.right label.field>textarea{flex:1 1 105px;width:0;min-width:0;max-width:100%;box-sizing:border-box}
+.panel.right label.field>input[type=color]{flex:0 0 60px;width:60px}
+.panel.right label.field>input[type=checkbox]{flex:0 0 auto;width:auto}
+
 #geoOsm{color:var(--accent)}
 .link-list input{width:100%;margin-block:9px}
 .link-list>div{max-height:42vh;overflow:auto}
