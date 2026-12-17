@@ -9,8 +9,10 @@ export function dragGeometry(moving, stationary, delta, {zoom=1,grid=0,guides=tr
   if(!moving.length||![delta.x,delta.y,zoom,grid,tolerance,limit].every(Number.isFinite)||zoom<=0||grid<0||tolerance<0||limit<=0)throw new Error('Invalid drag');
   const box=boundsOf(moving), result={x:delta.x,y:delta.y}, lines=[];
   for(const a of axes){
-    const suffix=a==='x'?'X':'Y',low=deltaLimits.length?Math.max(-limit,...deltaLimits.map(g=>g['min'+suffix])):-limit-Math.min(...moving.map(g=>g[a])),high=deltaLimits.length?Math.min(limit,...deltaLimits.map(g=>g['max'+suffix])):limit-Math.max(...moving.map(g=>g[a]));
-    if(low>high)throw new Error('Selection exceeds drag bounds');
+    const suffix=a==='x'?'X':'Y';let low=deltaLimits.length?-limit:-Infinity,high=deltaLimits.length?limit:Infinity;
+    if(deltaLimits.length){for(const g of deltaLimits){low=Math.max(low,g['min'+suffix]);high=Math.min(high,g['max'+suffix]);}}
+    else for(const g of moving){low=Math.max(low,-limit-g[a]);high=Math.min(high,limit-g[a]);}
+    if(!Number.isFinite(low)||!Number.isFinite(high)||low>high)throw new Error('Selection exceeds drag bounds');
     const raw=clamp(delta[a],low,high);let best=null;
     if(guides)for(const other of stationary){for(const source of anchors(box,a)){for(const target of anchors(other,a)){
       const correction=target-source-raw, value=raw+correction;

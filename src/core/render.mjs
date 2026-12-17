@@ -5,7 +5,7 @@ import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
-import {groupBoundsIndex,groupDescendants} from './groups.mjs';
+import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {connectionRoute,connectionPath} from './routing.mjs';
@@ -146,7 +146,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const visible=e=>!!layers.get(e.layerId)?.visible&&opacity(layers.get(e.layerId).opacity)>0&&opacity(e.style?.opacity)>0;
   const hiddenBy=new Map();for(const e of sheet.elements){let parent=items.get(e.parentGroupId),last;while(parent){if(parent.collapsed)last=parent.id;parent=items.get(parent.parentGroupId);}if(last)hiddenBy.set(e.id,last);}
   const shown=e=>visible(e)&&!hiddenBy.has(e.id);
-  const groups=new Map(),groupGeometry=groupBoundsIndex(sheet);for(const e of sheet.elements.filter(e=>e.kind==='group'&&shown(e))){const b=groupGeometry.get(e.id);if(!b)continue;const padding=e.container?.padding??12,header=e.container?.headerHeight??0,g={x:b.x-padding,y:b.y-padding-header,w:b.w+padding*2,h:b.h+padding*2+header};groups.set(e.id,e.collapsed?{x:g.x,y:g.y,w:Math.max(160,Math.min(g.w,280)),h:48}:g);}
+  const groups=new Map(),groupGeometry=groupBoundsIndex(sheet);for(const e of sheet.elements.filter(e=>e.kind==='group'&&shown(e))){const g=groupDisplayBox(e,groupGeometry.get(e.id));if(g)groups.set(e.id,g);}
   const shapes=sheet.elements.filter(e=>e.kind==='shape'&&shown(e)&&validBox(e.geometry));const shapeMap=new Map(shapes.map(e=>[e.id,e.geometry]));
   // Keep all geometry for routing and full bounds, even when screen paint is culled.
   const byLayer=new Map(),shapesByLayer=new Map();

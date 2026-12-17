@@ -1,4 +1,6 @@
 import { boundsOf } from './canvas.mjs';
+import {moveView,resizeLimits} from './commands.mjs';
+import {translatedRoutes} from './routing.mjs';
 const fail = message => { throw new Error(message); };
 const check = g => { if (!g || ![g.x,g.y,g.w,g.h].every(Number.isFinite) || g.w<1 || g.h<1 || g.w>1e6 || g.h>1e6 || Math.abs(g.x)>1e7 || Math.abs(g.y)>1e7) fail('Invalid shape geometry'); return g; };
 export function resizeGeometry(g,handle,dx,dy,{min=20,aspect=false}={}) {
@@ -34,14 +36,20 @@ export function executeArrangeCommand(session,cmd){
   const p=session.project;if(p.revision!==cmd.revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===cmd.sheetId);if(!s)fail('Unknown sheet');
   const ids=cmd.type==='resize'?[cmd.elementId]:cmd.ids;if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');
   const elementsById=new Map(s.elements.map(e=>[e.id,e])),layersById=new Map(s.layers.map(l=>[l.id,l]));
-  const items=ids.map(id=>{const e=elementsById.get(id),l=layersById.get(e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');if(e.kind!=='shape')fail('Only shapes supported');return e;});
+  const items=ids.map(id=>{const e=elementsById.get(id),l=layersById.get(e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');if(cmd.type==='align'?(!resizeLimits(e)||!e.geometry):e.kind!=='shape')fail('Selection contains objects that do not support this operation');return e;});
   let ops;
   if(cmd.type==='order'){
     const elements=reorderLayer(s.elements,ids,cmd.direction);ops=[{action:'replace',collection:'sheets',id:s.id,record:{...s,elements}}];
   }else{
     if(cmd.aspect!==undefined&&typeof cmd.aspect!=='boolean')fail('Invalid aspect setting');
     const geometries=cmd.type==='resize'?new Map([[items[0].id,resizeGeometry(items[0].geometry,cmd.handle,cmd.dx,cmd.dy,{aspect:cmd.aspect})]]):arrangeGeometry(items,cmd.mode);
-    ops=items.map(e=>({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,geometry:geometries.get(e.id)}}));
+    const replace=record=>({action:'replace',collection:'elements',sheetId:s.id,id:record.id,record});
+    const deltas=new Map();
+    ops=items.map(e=>{const g=geometries.get(e.id),dx=g.x-e.geometry.x,dy=g.y-e.geometry.y;
+      if(cmd.type==='align'&&(dx||dy)){const key=dx+','+dy,entry=deltas.get(key)??{dx,dy,items:[]};entry.items.push(e);deltas.set(key,entry);}
+      return replace(cmd.type==='align'?moveView(e,dx,dy):{...e,geometry:g});
+    });
+    if(cmd.type==='align')for(const {items,dx,dy} of deltas.values())if(items.length>1)ops.push(...translatedRoutes(s,items,dx,dy).map(replace));
   }
   return {changed:session.commit(cmd.type,ops),revision:session.project.revision};
 }

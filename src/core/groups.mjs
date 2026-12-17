@@ -1,4 +1,5 @@
 import { uuid } from './ids.mjs';
+import {translatedRoutes} from './routing.mjs';
 const fail=message=>{throw new Error(message);};
 // Group members share their parent's layer; coordinates remain in sheet space.
 export function validateGroups(elements){
@@ -38,6 +39,13 @@ export function groupBoundsIndex(sheet){
   }
   return result;
 }
+// Exactly the box rendered for a group, including its collapsed header.
+export function groupDisplayBox(e,b){
+ if(e?.kind!=='group'||!b)return null;
+ const padding=e.container?.padding??12,header=e.container?.headerHeight??0;
+ const g={x:b.x-padding,y:b.y-padding-header,w:b.w+padding*2,h:b.h+padding*2+header};
+ return e.collapsed?{x:g.x,y:g.y,w:Math.max(160,Math.min(g.w,280)),h:48}:g;
+}
 export function groupBounds(sheet,id,padding=16){
   if(!Number.isFinite(padding)||padding<0||padding>10000||!sheet.elements.some(e=>e.id===id&&e.kind==='group'))fail('Invalid group bounds');
   const b=groupBoundsIndex(sheet).get(id);
@@ -64,7 +72,7 @@ export function executeGroupCommand(session,cmd){
       if(typeof cmd.collapsed!=='boolean')fail('Invalid collapse state');ops=[replace({...group,collapsed:cmd.collapsed})];
     }else{
       if(![cmd.dx,cmd.dy].every(Number.isFinite))fail('Invalid group movement');const ids=groupDescendants(s,[group.id]);
-      ops=s.elements.filter(e=>ids.has(e.id)&&e.kind==='shape').map(e=>{const g=e.geometry,x=g.x+cmd.dx,y=g.y+cmd.dy;if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e7))fail('Group movement outside limits');return replace({...e,geometry:{...g,x,y}});});
+      const members=s.elements.filter(e=>ids.has(e.id)&&e.kind==='shape');ops=members.map(e=>{const g=e.geometry,x=g.x+cmd.dx,y=g.y+cmd.dy,limit=e.photo?1e6:1e7;if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=limit))fail('Group movement outside limits');return replace({...e,geometry:{...g,x,y}});});if(cmd.dx||cmd.dy)ops.push(...translatedRoutes(s,members,cmd.dx,cmd.dy).map(replace));
     }
   }
   return {changed:session.commit(cmd.type,ops),revision:session.project.revision,...(createdId?{createdId}:{})};

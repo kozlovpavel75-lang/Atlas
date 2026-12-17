@@ -436,6 +436,28 @@ try {
   equal(await canvas.locator('[data-kind="visual"]').count(),1);
   await window.locator('#undo').click();equal(await canvas.locator('[data-kind="visual"]').count(),0);
   check('mouse pencil creates an editable local vector stroke');
+  await window.locator('[data-tool="rect"]').click();
+  await canvas.click({position:{x:180,y:140}});
+  await window.locator('#canvasLabel').fill('Resize verification');
+  await window.locator('#canvasLabel').press('Enter');
+  const frame=canvas.locator('[data-kind="shape"] rect').first();
+  const dimensions=()=>frame.evaluate(e=>[Number(e.getAttribute('width')),Number(e.getAttribute('height'))]);
+  const original=await dimensions(),handle=window.locator('#resizeShape');
+  await handle.waitFor({state:'visible'});
+  const hb=await handle.boundingBox();
+  await window.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2);
+  await window.keyboard.down('Shift');
+  await window.mouse.down();
+  await window.mouse.move(hb.x+hb.width/2+45,hb.y+hb.height/2+30,{steps:6});
+  await window.mouse.up();
+  await window.keyboard.up('Shift');
+  const resized=await dimensions();
+  ok(resized[0]>original[0]);
+  ok(Math.abs(resized[0]/resized[1]-original[0]/original[1])<0.02);
+  await window.locator('#undo').click();deepEqual(await dimensions(),original);
+  await window.locator('#redo').click();deepEqual(await dimensions(),resized);
+  check('proportional mouse resize is an atomic undoable transaction');
+
 
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));
   deepEqual(errors, []);

@@ -65,3 +65,14 @@ export function connectionPath(points,curved=false){
  return d+' L '+fmt(points.at(-1));
 }
 export function nearestSegment(points,p){let best=Infinity,index=0;for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy,t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0,d=(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2;if(d<best){best=d;index=i-1;}}return index;}
+
+
+// Explicit routes are part of the same atomic translation when both endpoints
+// move together. Locked and hidden connector layers are never modified.
+export function movingRoutes(sheet,items){
+ const ids=new Set(items.map(e=>e.id)),layers=new Map(sheet.layers.map(l=>[l.id,l]));
+ return sheet.elements.filter(e=>{const l=layers.get(e.layerId);return e.kind==='connector'&&ids.has(e.from)&&ids.has(e.to)&&e.connection?.waypoints?.length&&l?.visible&&!l.locked&&l.opacity;});
+}
+export function translatedRoutes(sheet,items,dx,dy){
+ return movingRoutes(sheet,items).map(e=>({...e,connection:validateConnection({...e.connection,waypoints:e.connection.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))})}));
+}

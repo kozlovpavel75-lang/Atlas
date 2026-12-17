@@ -31,16 +31,16 @@ import {mountLinkPanel} from './link-panel.mjs';
 import { uuid } from '../core/ids.mjs';
 import {createProject, MODULES, resolvedLabel} from '../core/project.mjs';
 import {ProjectHistory} from '../core/history.mjs';
-import {executeCommand,movedViews,resizeLimits} from '../core/commands.mjs';
+import {executeCommand,movedViews,resizeLimits,frameResize} from '../core/commands.mjs';
 import {executeArrangeCommand} from '../core/arrange.mjs';
-import {executeGroupCommand,groupDescendants,groupBoundsIndex} from '../core/groups.mjs';
+import {executeGroupCommand,groupDescendants,groupBoundsIndex,groupDisplayBox} from '../core/groups.mjs';
 import {executeAppearanceCommand} from '../core/appearance.mjs';
 import {builtinStyles,capturePaint,executePresentationCommand,SLIDE_FORMATS,setSlideFrame,arrangePresentationGrid,validateSlideFrame} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 import {fitTextBox,fontMeasure} from '../core/text-fit.mjs';
 import {zoomAt,screenToWorld,overviewSample} from '../core/canvas.mjs';
 import {dragGeometry,selectRectangle} from '../core/drag.mjs';
-import {visibleElementIds,pickLayer,clickSelection,crossedDragThreshold,dragLimits} from './interaction.mjs';
+import {visibleElementIds,pickLayer,clickSelection,crossedDragThreshold,dragSelectionLimits,selectionBoxes} from './interaction.mjs';
 const defaultSheetNames={LINK:'Граф зв’язків',GEO:'Карта',TIME:'Хронологія',STRUCTURE:'Ієрархія',FLOW:'Блок-схема',PLAN:'План',INFO:'Інфографіка',FREE:'Вільне полотно'};
 const $=id=>document.getElementById(id), ui=$('canvas'), ctx=document.createElement('canvas').getContext('2d');ctx.font='600 14px Arial';const measure=t=>ctx.measureText(t).width;
 let history, sheetId, layerId, selected=[], tool='select', pending=null, camera={x:0,y:0,zoom:1},gesture=null, dirty=false;
@@ -144,7 +144,7 @@ function miniUpdate(project,view){
  const groupGeometry=groupBoundsIndex(active);
  const all=active.elements.filter(e=>visible.has(e.layerId)&&!hidden.has(e.parentGroupId)&&e.style?.opacity!==0&&e.kind!=='connector').map(e=>{
   let g=e.kind==='planMark'?extraBox(e):e.geometry;
-  if(e.kind==='group'&&e.collapsed){const b=groupGeometry.get(e.id),padding=e.container?.padding??12;if(b)g={x:b.x-padding,y:b.y-padding-(e.container?.headerHeight??0),w:Math.max(160,Math.min(b.w+2*padding,280)),h:48};}
+  if(e.kind==='group'&&e.collapsed)g=groupDisplayBox(e,groupGeometry.get(e.id));
   return {e,g};
  }).filter(o=>o.g&&[o.g.x,o.g.y,o.g.w,o.g.h].every(Number.isFinite)&&o.g.w>0&&o.g.h>0);
  const {bounds,sample:nodes}=overviewSample(all);
@@ -350,7 +350,7 @@ function syncCanvasOverlays(project){
   const active=project.sheets.find(s=>s.id===sheetId);
   const e=selected.length!==1?null:project===history.project?get(selected[0]):active?.elements.find(item=>item.id===selected[0]);
   const g=e?.geometry??(e?.kind==='planMark'?extraBox(e):null);
-  resizeHandle.hidden=!(g&&resizeLimits(e.kind)&&editable(e)&&tool==='select'&&!inlineId&&!gesture&&e.style?.opacity!==0);
+  resizeHandle.hidden=!(g&&resizeLimits(e)&&editable(e)&&tool==='select'&&!inlineId&&!gesture&&e.style?.opacity!==0);
   if(!resizeHandle.hidden){
     const end=toScreen({x:g.x+g.w,y:g.y+g.h});
     resizeHandle.hidden=end.x<6||end.y<6||end.x>ui.clientWidth-6||end.y>ui.clientHeight-6;
@@ -676,7 +676,7 @@ function drawFree(){const svg=ui.firstElementChild;if(!svg)return;svg.querySelec
 function finishFree(){const mode=tool==='free-pencil'?'polyline':tool.slice(5);if(!['polyline','polygon'].includes(mode)||planDraft.length<(mode==='polygon'?3:2))throw Error('Додайте більше точок');const x=Math.min(...planDraft.map(p=>p[0]))-4,y=Math.min(...planDraft.map(p=>p[1]))-4,w=Math.max(80,Math.max(...planDraft.map(p=>p[0]))-x+4),h=Math.max(60,Math.max(...planDraft.map(p=>p[1]))-y+4),id=putVisual(history,{revision:history.project.revision,sheetId,layerId,label:'',geometry:{x,y,w,h},visual:{type:mode,points:planDraft.map(p=>[(p[0]-x)/w,(p[1]-y)/h]),color:'#28758a',fill:'#cee7e7',unit:''}});dirty=true;setTool('select');pick(id);}
 function capture(event,state){
   if(gesture)cancelGesture();gesture={...state,owner:history,sheetId,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY};
-  ui.setPointerCapture(event.pointerId);
+  try{ui.setPointerCapture(event.pointerId);}catch(e){gesture=null;throw e;}
 }
 function selectElement(element,multiple){
   selected=clickSelection(selected,element.id,{multiple,preserveGroup:drawingSheet()});
@@ -716,8 +716,10 @@ ui.addEventListener('pointerdown',event=>{
       capture(event,{mode:'click',targetId:element.id});
       return;
     }
-    const visible=visibleElementIds(sheet()),stationary=sheet().elements.filter(e=>movable(e)&&!ids.has(e.id)&&visible.has(e.id));
-    capture(event,{mode:'drag',start,moving,stationary:stationary.map(boxOf),movingBoxes:moving.map(boxOf),limits:moving.map(dragLimits),targetId:element.id,revision:history.project.revision});
+    const frame=e=>movable(e)?boxOf(e):null;
+    const visible=visibleElementIds(sheet()),stationary=selectionBoxes(sheet(),[...visible].filter(id=>!ids.has(id)),frame,{collapsedOnly:true});
+    const boxes=selectionBoxes(sheet(),ids,frame);
+    capture(event,{mode:'drag',start,moving,stationary,movingBoxes:boxes.length?boxes:moving.map(boxOf),limits:dragSelectionLimits(sheet(),moving),targetId:element.id,revision:history.project.revision});
   });
 });
 function previewElements(update){
@@ -725,13 +727,16 @@ function previewElements(update){
   const preview={...active,elements:active.elements.map(update)};
   drawCanvas({...project,sheets:project.sheets.map(s=>s.id===sheetId?preview:s)});
 }
-function resizedGeometry(g,delta,kind='shape'){
-  const {minW,minH,max}=resizeLimits(kind);return {...g,w:Math.min(max,Math.max(minW,g.w+delta.x)),h:Math.min(max,Math.max(minH,g.h+delta.y))};
-}
+function gestureDelta(g,event){const end=point(event);return {x:end.x-g.start.x,y:end.y-g.start.y};}
+function resizeAt(g,event){return frameResize(g.element,gestureDelta(g,event),{aspect:event.shiftKey,grid:$('grid').checked&&!event.altKey?20:0});}
+function dragAt(g,event){return dragGeometry(g.movingBoxes,g.stationary,gestureDelta(g,event),{
+  limit:1e7,deltaLimits:g.limits,zoom:camera.zoom,grid:$('grid').checked&&!event.altKey?20:0,guides:$('guides').checked&&!event.altKey,
+});}
+resizeHandle.title='Змінити розмір · Shift — пропорції · Alt — без сітки';
 resizeHandle.addEventListener('pointerdown',event=>{
   if(event.button!==0)return;
   const [e]=chosen();
-  if(resizeLimits(e?.kind)&&editable(e)){
+  if(resizeLimits(e)&&editable(e)){
     event.preventDefault();
     capture(event,{mode:'resize',start:point(event),element:e,revision:history.project.revision});
   }
@@ -740,9 +745,9 @@ resizeHandle.addEventListener('keydown',event=>{
   const offsets={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]};
   const offset=offsets[event.key];
   const [e]=chosen();
-  if(!offset||!resizeLimits(e?.kind)||!editable(e))return;
+  if(!offset||!resizeLimits(e)||!editable(e))return;
   event.preventDefault();
-  const {w,h}=resizedGeometry(e.geometry,{x:offset[0],y:offset[1]},e.kind);
+  const {w,h}=frameResize(e,{x:offset[0],y:offset[1]},{aspect:event.shiftKey});
   act(()=>edit('resize',{elementId:e.id,w,h}));
 });
 ui.addEventListener('pointermove',event=>{
@@ -788,7 +793,7 @@ ui.addEventListener('pointermove',event=>{
     const end=point(event),shift={x:end.x-g.start.x,y:end.y-g.start.y};
     if(['drag','resize'].includes(g.mode)&&!crossedDragThreshold(g,event)){g.delta=null;g.preview=null;drawCanvas();return;}
     if(g.mode==='resize'){
-      g.preview=resizedGeometry(g.element.geometry,shift,g.element.kind);
+      g.preview=resizeAt(g,event);
       previewElements(e=>e.id===g.element.id?{...e,geometry:g.preview}:e);
       return;
     }
@@ -803,9 +808,7 @@ ui.addEventListener('pointermove',event=>{
         stroke:'#0d9b9f','stroke-width':1/camera.zoom,'pointer-events':'none'}))rect.setAttribute(key,value);
       return;
     }
-    const {delta,guides}=dragGeometry(g.movingBoxes,g.stationary,shift,{
-      limit:1e7,deltaLimits:g.limits,zoom:camera.zoom,grid:$('grid').checked&&!event.altKey?20:0,guides:$('guides').checked&&!event.altKey,
-    });
+    const {delta,guides}=dragAt(g,event);
     let records;try{records=new Map(movedViews(sheet(),g.moving,delta.x,delta.y).map(e=>[e.id,e]));}catch(e){g.delta=null;drawCanvas();status(e.message);return;}g.delta=delta;
     previewElements(e=>records.get(e.id)??e);
     const v=ui.firstElementChild.viewBox.baseVal;
@@ -874,8 +877,16 @@ ui.addEventListener('pointerup',event=>{
     if(g.mode==='geo-caption'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geoDraw:g.preview})||dirty;}finally{draw();}return;}
     if(g.mode==='geo-move'||g.mode==='geo-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:g.element.id,geometry:g.preview})||dirty;}finally{draw();}return;}
     if(g.mode==='plan-vertex'){try{if(g.preview&&g.revision===history.project.revision)dirty=updatePlanMark(history,{revision:history.project.revision,sheetId,id:g.element.id,points:g.preview})||dirty;}finally{draw();}return;}
-    if(handleCanvasClick(event,g))return;
     const current=g.revision===history.project.revision;
+    // Pointer-up may be the first event at the final location (fast mouse,
+    // coalesced events). Commit from it, never from a stale preview.
+    if(current&&['drag','resize'].includes(g.mode)){
+      if(crossedDragThreshold(g,event)){g.moved=true;lastCanvasClick=null;
+        try{if(g.mode==='drag')g.delta=dragAt(g,event).delta;else g.preview=resizeAt(g,event);}
+        catch(e){draw();throw e;}
+      }else{g.delta=null;g.preview=null;}
+    }
+    if(handleCanvasClick(event,g))return;
     if(['drag','click'].includes(g.mode)&&!g.moved&&!crossedDragThreshold(g,event)&&g.targetId&&selected.length>1)selected=[g.targetId];
     try{if(g.mode==='edge-handle'&&g.preview&&current)edit('connection',{elementId:g.element.id,connection:g.preview},false);
     if(g.mode==='resize'&&g.preview&&current)edit('resize',{elementId:g.element.id,w:g.preview.w,h:g.preview.h},false);}catch(e){draw();throw e;}
@@ -883,8 +894,8 @@ ui.addEventListener('pointerup',event=>{
     if(g.mode==='marquee'){
       const end=point(event);
       const visible=visibleElementIds(sheet());
-      const candidates=sheet().elements.filter(e=>movable(e)&&visible.has(e.id));
-      selected=[...new Set([...g.initial,...selectRectangle(candidates.map(boxOf),g.start,end)])];
+      const candidates=selectionBoxes(sheet(),visible,e=>movable(e)?boxOf(e):null,{collapsedOnly:true});
+      selected=[...new Set([...g.initial,...selectRectangle(candidates,g.start,end)])];
     }
     draw();
   });
@@ -1127,7 +1138,7 @@ function applyGraphLayout(mode,root){
 }
 function rename(){const e=chosen()[0],label=$('label').value.trim();if(chosen().length===1&&e?.kind==='time'&&label){const fact=history.project.events.find(f=>f.id===e.fact.id);dirty=updateEvent(history,{revision:history.project.revision,sheetId,id:e.id,label,date:fact.date,description:fact.description,category:fact.category,color:fact.color})||dirty;draw();return;}if(chosen().length===1&&e?.kind==='geo'&&label){dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:e.id,label})||dirty;draw();return;}if(chosen().length!==1||!e||!label)return;if(!sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0))throw Error('Шар заблоковано');if(e.fact?.kind==='entity'){cmd(executeCommand,'renameEntity',{entityId:e.fact.id,label});return;}history.commit('rename',[{action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,label}}]);dirty=true;draw();}
 function fitText(){const ops=chosen().filter(e=>e.kind==='shape'&&sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0)).map(e=>{const f=fitTextBox(resolvedLabel(history.project,e),e.geometry,e.shape??'rect',fontMeasure(measure,e.appearance?.fontSize??14,e.appearance?.fontWeight??600),{lineHeight:(e.appearance?.fontSize??14)*1.28,maxWidth:Math.max(600,e.geometry.w)});return {action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,geometry:{...e.geometry,w:f.w,h:f.h}}};});const changed=history.commit('fit text',ops);dirty||=changed;draw();}
-const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();cancelGesture();setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();cancelGesture();setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(!selected.length)return;edit('deleteViews',{ids:selected},false);selected=[];draw();},group:styleGroup,ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),preserveTypography:true,appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:shapeIds(),mode:$('alignMode').value}),order:()=>arrange('order',{ids:shapeIds(),direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
+const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();cancelGesture();setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();cancelGesture();setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(!selected.length)return;edit('deleteViews',{ids:selected},false);selected=[];draw();},group:styleGroup,ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),preserveTypography:true,appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:selected,mode:$('alignMode').value}),order:()=>arrange('order',{ids:selected,direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
 async function nativeAction(fn){
   if(nativeBusy)return;finishInline();if(cancelGesture({resetDraft:true}))draw();nativeBusy=true;document.body.inert=true;
   try{await checkpoint;await fn();}catch(e){status(e.message);}finally{nativeBusy=false;document.body.inert=false;}
@@ -1334,7 +1345,7 @@ const refreshWorkspace=mountWorkspace({
   neighbour:()=>act(()=>openRelationDialog(chosen()[0])),
   editRelation,
   shapeTypes:drawingNames,
-  editShapeStyle:(e,patch)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits('shape');const record={...current,shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight}};dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
+  editShapeStyle:(e,patch)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight}};dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
   editEdgeStyle:(e,patch)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...(['manual','curve'].includes(patch.mode)&&patch.mode!==connectionOf(current).mode?customRoute(current):connectionOf(current)),arrow:patch.arrow,mode:patch.mode}};dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
   navigate:e=>{pick(e.id);if(e.kind==='shape'){
     if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}

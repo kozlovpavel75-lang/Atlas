@@ -1,5 +1,5 @@
 import {SHAPE_NAMES} from './canvas.mjs';
-import {validateConnection} from './routing.mjs';
+import {validateConnection,translatedRoutes} from './routing.mjs';
 import { uuid } from './ids.mjs';
 import { MODULES, makeEntity, entityView } from './project.mjs';
 import { groupDescendants } from './groups.mjs';
@@ -24,7 +24,27 @@ function stylePatch(s={}){
 }
 function editable(sheet,layerId){const layer=record(sheet.layers,layerId);if(layer.locked||!layer.visible||layer.opacity===0)fail('Layer is not editable');return layer;}
 function selected(sheet,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');const elements=new Map(sheet.elements.map(e=>[e.id,e])),layers=new Map(sheet.layers.map(l=>[l.id,l]));return ids.map(key=>{const e=elements.get(key);if(!e)fail('Unknown record');const l=layers.get(e.layerId);if(!l||l.locked||!l.visible||l.opacity===0)fail('Layer is not editable');return e;});}
-export const resizeLimits=kind=>kind==='visual'?{minW:80,minH:60,max:10000}:kind==='rasterImage'?{minW:20,minH:15,max:10000}:['shape','flowLane'].includes(kind)?{minW:20,minH:15,max:1e6}:null;
+export function resizeLimits(element){
+ const kind=typeof element==='string'?element:element?.kind,g=element?.geometry;
+ const limits=kind==='visual'?{minW:80,minH:60,max:10000}:kind==='component'?{minW:100,minH:100,max:10000}:kind==='rasterImage'?{minW:20,minH:15,max:10000}:['shape','flowLane'].includes(kind)?{minW:20,minH:15,max:element?.photo?10000:1e6}:null;
+ // Imported objects may be smaller than the usual editor minimum. Preserve
+ // that dimension rather than unexpectedly enlarging it on the other axis.
+ return limits&&g?{...limits,minW:Math.min(limits.minW,g.w),minH:Math.min(limits.minH,g.h)}:limits;
+}
+export const positionLimit=e=>e.kind==='shape'&&!e.photo?1e7:1e6;
+export function frameResize(e,delta,{aspect=false,grid=0}={}){
+ const limits=resizeLimits(e),g=e.geometry;
+ if(!limits||!g||![delta.x,delta.y,grid].every(Number.isFinite)||grid<0)fail('Invalid resize');
+ const {minW,minH,max}=limits,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+ let w=g.w+delta.x,h=g.h+delta.y;
+ if(grid){if(delta.x)w=Math.round((g.x+w)/grid)*grid-g.x;if(delta.y)h=Math.round((g.y+h)/grid)*grid-g.y;}
+ if(aspect){
+  const sx=w/g.w,sy=h/g.h,scale=Math.abs(sx-1)>=Math.abs(sy-1)?sx:sy;
+  const k=clamp(scale,Math.max(minW/g.w,minH/g.h),Math.min(max/g.w,max/g.h));
+  w=g.w*k;h=g.h*k;
+ }
+ return {...g,w:clamp(w,minW,max),h:clamp(h,minH,max)};
+}
 const movableFrames=new Set(['shape','visual','rasterImage','component','flowLane']);
 export function moveView(element,dx,dy){
   num(dx);num(dy);
@@ -32,16 +52,11 @@ export function moveView(element,dx,dy){
     return {...element,points:element.points.map(([x,y])=>[num(x+dx,-1e6,1e6),num(y+dy,-1e6,1e6)])};
   }
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
-  return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
+  const limit=positionLimit(element);return {...element,geometry:shapeGeometry({...element.geometry,x:num(element.geometry.x+dx,-limit,limit),y:num(element.geometry.y+dy,-limit,limit)})};
 }
 export function movedViews(sheet,items,dx,dy){
- const ids=new Set(items.map(e=>e.id)),layers=new Map(sheet.layers.map(l=>[l.id,l]));
  const records=items.map(e=>moveView(e,dx,dy));
- if(!dx&&!dy)return records;
- for(const e of sheet.elements){const l=layers.get(e.layerId);if(e.kind!=='connector'||!ids.has(e.from)||!ids.has(e.to)||!e.connection?.waypoints?.length||!l?.visible||l.locked||!l.opacity)continue;
-  const connection=validateConnection({...e.connection,waypoints:e.connection.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))});records.push({...e,connection});
- }
- return records;
+ return !dx&&!dy?records:[...records,...translatedRoutes(sheet,items,dx,dy)];
 }
 const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId','category','processRole','detailed'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
@@ -85,7 +100,7 @@ export function executeCommand(session,cmd){
       }
     }else if(cmd.type==='resize'){
       const [e]=selected(s,[cmd.elementId]);
-      const limits=resizeLimits(e.kind);if(!limits)fail('Select a resizable object');
+      const limits=resizeLimits(e);if(!limits)fail('Select a resizable object');
       const geometry=shapeGeometry({...e.geometry,w:num(cmd.w,limits.minW,limits.max),h:num(cmd.h,limits.minH,limits.max)});
       ops=[replace('elements',{...e,geometry},s.id)];
     }else if(cmd.type==='duplicate'){
