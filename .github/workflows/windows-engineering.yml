@@ -1,9 +1,6 @@
 name: ATLAS Windows Engineering
 
 on:
-  push:
-    branches: [atlas-1.0-foundation]
-    paths: ['scripts/stage-engineering.mjs']
   workflow_dispatch:
     inputs:
       include_standard:
