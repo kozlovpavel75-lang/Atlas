@@ -1,3 +1,4 @@
+import {pruneRevealViews} from './show-settings.mjs';
 import {SHAPE_NAMES} from './canvas.mjs';
 import {validateConnection,translatedRoutes} from './routing.mjs';
 import { uuid } from './ids.mjs';
@@ -122,7 +123,7 @@ export function executeCommand(session,cmd){
       const items=selected(s,cmd.ids),ids=groupDescendants(s,items.map(e=>e.id)),incident=new Map();
       for(const e of s.elements)if(e.kind==='connector')for(const endpoint of [e.from,e.to]){const list=incident.get(endpoint)??[];list.push(e);incident.set(endpoint,list);}
       const queue=[...ids];for(let i=0;i<queue.length;i++)for(const e of incident.get(queue[i])??[])if(!ids.has(e.id)){editable(s,e.layerId);ids.add(e.id);queue.push(e.id);}
-      ops=[...ids].map(key=>remove('elements',key,s.id));
+      ops=[...ids].map(key=>remove('elements',key,s.id));ops.push(...pruneRevealViews(p,s.id,ids));
     }
   }
   const changed=session.commit(cmd.type,ops);return {changed,revision:session.project.revision,...(createdId?{createdId}:{})};

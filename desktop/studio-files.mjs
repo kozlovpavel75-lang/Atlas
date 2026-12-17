@@ -1,4 +1,4 @@
-import { open, realpath, readdir } from 'node:fs/promises';
+import { open, realpath, readdir, rm, lstat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { decodeProject, encodeProject, writeAtomic, saveRecovery } from '../src/core/container.mjs';
@@ -41,14 +41,14 @@ export class StudioFiles {
     return {existing,project,history,key:existing?existing.password:password};
   }
   get filename(){return this.#active?.filename??null;}
-  async checkpoint(root,request){return this.#run(async()=>{
+  async checkpoint(root,request,{allowDraft=false}={}){return this.#run(async()=>{
     const {existing,project,history,key}=this.#capture(request);
-    if(!existing)throw Error('Save the project before creating recovery snapshots');
-    const blobs=selectBlobs(project,history,existing.blobs);
+    if(!existing&&(!allowDraft||this.#active||key!==undefined))throw Error('Save the project before creating recovery snapshots');
+    const blobs=selectBlobs(project,history,existing?.blobs??new Map());
     await saveRecovery(root,project,{blobs,history,password:key,limit:LIMIT,keep:3});
     return true;
   });}
-  async save(filename,request){return this.#run(async()=>{
+  async save(filename,request,{draftRoot}={}){return this.#run(async()=>{
     const {existing,project,history,key}=this.#capture(request);
     if(path.extname(filename).toLowerCase()!=='.atlas')throw Error('Expected .atlas extension');
     const target=path.resolve(filename);
@@ -57,7 +57,7 @@ export class StudioFiles {
     let disk;try{disk=await readBytes(target);}catch(e){if(e.code!=='ENOENT')throw e;}
     if(disk&&(!existing||target!==existing.filename||digest(disk)!==existing.hash))throw Error('Choose a new filename; existing or modified project will not be overwritten');
     await writeAtomic(target,bytes);
-    const next=existing?.token??randomUUID();this.#active={token:next,filename:target,hash:digest(bytes),projectId:project.id,password:key,blobs};return {token:next,protected:key!==undefined};
+    const next=existing?.token??randomUUID();this.#active={token:next,filename:target,hash:digest(bytes),projectId:project.id,password:key,blobs};let draftCleanupFailed=false;if(draftRoot){try{await clearDraftRecovery(draftRoot,project.id);}catch{draftCleanupFailed=true;}}return {token:next,protected:key!==undefined,...(draftCleanupFailed?{draftCleanupFailed:true}:{})};
   });}
 }
 
@@ -82,4 +82,18 @@ export async function checkedRecoveryPath(root,filename){
   const [folder,name,...more]=path.relative(base,candidate).split(path.sep);
   if(more.length||!projectId.test(folder)||!recoveryName.test(name??''))throw Error('Invalid recovery file');
   return candidate;
+}
+
+
+
+// Draft snapshots are kept separately; remove only recognized files after a successful manual save.
+export async function clearDraftRecovery(root,id){
+ if(!projectId.test(id))throw Error('Invalid project ID');
+ const dir=path.join(root,id);let stat;try{stat=await lstat(dir);}catch(e){if(e.code==='ENOENT')return;throw e;}
+ if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Invalid draft folder');
+ for(const entry of await readdir(dir,{withFileTypes:true}))if(entry.isFile()&&recoveryName.test(entry.name))await rm(path.join(dir,entry.name));
+}
+export async function latestRecovery(roots){
+ const paths=(await Promise.all(roots.map(findRecovery))).filter(Boolean);
+ return paths.sort((a,b)=>path.basename(b).localeCompare(path.basename(a)))[0]??null;
 }

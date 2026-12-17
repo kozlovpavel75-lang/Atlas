@@ -153,9 +153,12 @@ export async function saveRecovery(root,project,{keep=3,...options}={}) {
       if (bytesRead!==10 || !h.subarray(0,8).equals(MAGIC) || h[8]!==1 || h[9]!==bytes[9]) fail('Recovery protection changed; explicitly migrate or remove old snapshots first');
     } finally { await f.close(); }
   }
-  const name=String(Date.now()).padStart(13,'0')+'-'+randomBytes(8).toString('hex')+'.atlas';
+  // A monotonic filename orders snapshots even during rapid saves or clock rollback.
+  const stamp=existing.reduce((latest,n)=>Math.max(latest,Number(n.slice(0,13))+1),Date.now());
+  const name=String(stamp).padStart(13,'0')+'-'+randomBytes(8).toString('hex')+'.atlas';
   await writeAtomic(path.join(dir,name),bytes);
   const names=(await readdir(dir)).filter(n=>RECOVERY.test(n)&&n!==name).sort().reverse();
   for (const n of names.slice(keep-1)) await rm(path.join(dir,n));
   return path.join(dir,name);
 }
+

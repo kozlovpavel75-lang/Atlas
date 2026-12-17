@@ -561,6 +561,41 @@ try {
   await window.locator('#undo').click();deepEqual(await dimensions(),original);
   await window.locator('#redo').click();deepEqual(await dimensions(),resized);
   check('proportional mouse resize is an atomic undoable transaction');
+  const tabCount=await window.locator('#tabs button').count();
+  const originalSheetId=await window.locator('#tabs button.active').getAttribute('data-sheet-id');
+  await window.locator('#sheetOptions').click();
+  await window.locator('#workspaceRecordName').fill('Workspace verification');
+  await window.locator('#workspaceRecordSave').click();
+  equal(await window.locator('#tabs button.active span').textContent(),'Workspace verification');
+  await window.locator('#tabs button.active').click({button:'right'});
+  await window.locator('#workspaceRecordCopy').click();
+  equal(await window.locator('#tabs button').count(),tabCount+1);
+  ok((await window.locator('#tabs button.active span').textContent()).includes('копія'));
+  equal(await canvas.locator('[data-kind="shape"]').count(),1);
+  await window.locator('#sheetOptions').click();
+  await window.locator('#workspaceRecordDelete').click();
+  equal(await window.locator('#tabs button').count(),tabCount);
+  await window.locator('#undo').click();
+  equal(await window.locator('#tabs button').count(),tabCount+1);
+  await window.locator('#redo').click();
+  equal(await window.locator('#tabs button').count(),tabCount);
+  await window.locator('#tabs button[data-sheet-id="'+originalSheetId+'"]').click();
+  // Access layer management through the existing canvas context menu.
+  await canvas.click({button:'right',position:{x:90,y:315}});
+  await window.locator('#canvasMenu [data-action="layers"]').click();
+  if(!await window.locator('#layerTools').evaluate(e=>e.open))await window.locator('#layerTools summary').click();
+  const initialLayers=await window.locator('#layers .layer').count();
+  await window.locator('#layerOptions').click();
+  await window.locator('#workspaceRecordCopy').click();
+  equal(await window.locator('#layers .layer').count(),initialLayers+1);
+  equal(await canvas.locator('[data-kind="shape"]').count(),2);
+  await window.locator('#layerOptions').click();
+  await window.locator('#workspaceRecordDelete').click();
+  equal(await window.locator('#layers .layer').count(),initialLayers);
+  equal(await canvas.locator('[data-kind="shape"]').count(),2);
+  await window.locator('#undo').click();equal(await window.locator('#layers .layer').count(),initialLayers+1);
+  check('sheet rename, copy, delete and layer copy/merge survive undo/redo');
+
 
 
   ok(!(await readdir(scratch)).some(name => name.endsWith('.tmp')));

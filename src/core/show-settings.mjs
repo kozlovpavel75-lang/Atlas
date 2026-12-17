@@ -24,3 +24,14 @@ export function replaceShowSteps(history, steps) {
     ...(existing ? { id: existing.id } : {}), record,
   }]);
 }
+
+
+// Remove only missing reveal IDs; never turn a partial reveal into a full slide.
+export function pruneRevealViews(project,sheetId,removed){
+ const show=project.presentations?.[0];if(!show)return [];
+ let changed=false;const steps=show.steps.flatMap(step=>{
+  if(step.sheetId!==sheetId||step.mode!=='reveal')return [step];
+  const ids=step.ids.filter(id=>!removed.has(id));if(ids.length===step.ids.length)return [step];changed=true;return ids.length?[{...step,ids}]:[];
+ });
+ return changed?[{action:'replace',collection:'presentations',id:show.id,record:{...show,steps}}]:[];
+}

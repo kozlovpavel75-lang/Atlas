@@ -50,6 +50,7 @@ const assets=new Set([
   '/core/object-card.mjs',
   '/core/osm.mjs',
   '/core/presentation.mjs',
+  '/core/project-workspace.mjs',
   '/core/project.mjs',
   '/core/quick-link.mjs',
   '/core/render.mjs',

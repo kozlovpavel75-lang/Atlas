@@ -1,5 +1,5 @@
 import {validateEventDetails,validateTimelineSettings} from './time-structure.mjs';
-import {validateGeo,validateGeoDrawing,validateGeoView} from './geo.mjs';
+import {validateGeo,validateGeoDrawing,validateGeoView,circleZone,GEO_WORLD,GEO_MAX_ZOOM} from './geo.mjs';
 import {validateConnection} from './routing.mjs';
 import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
@@ -156,9 +156,14 @@ export function migrateValidatedV1(old) {
     const element=(item,kind,extra={})=>({id:item.id,layerId:item.layerId,kind,label:item.label??'',resourceIds:item.assetId?[item.assetId]:[],legacy:clone(item),...extra});
     if (s.type==='flow') {
       sheet.elements.push(...nodes.map(n=>element(n,'shape',{geometry:{x:n.x,y:n.y,w:n.w,h:n.h},style:{fill:n.fill,stroke:n.stroke,ink:n.ink,opacity:n.opacity}})));
-      sheet.elements.push(...edges.map(e=>element(e,'connector',{from:e.from,to:e.to})));
+      sheet.elements.push(...edges.map(e=>element(e,'connector',{from:e.from,to:e.to,...(['straight','orthogonal'].includes(e.route)?{connection:{mode:e.route,waypoints:[],arrow:e.arrow===false?'none':'end'}}:{})})));
     } else if (s.type==='geo') {
-      sheet.elements.push(...features.map(f=>element(f,'geo',{geometry:clone(f.geometry)})));
+      // Restore the old slippy-map camera using the Studio's projected coordinates.
+      if(Array.isArray(s.center)&&Number.isFinite(s.zoom)){const center=[s.center[0],Math.max(-85.05112878,Math.min(85.05112878,s.center[1]))];sheet.geoView=validateGeoView({center,zoom:Math.min(GEO_MAX_ZOOM,Math.max(.00001,256*2**s.zoom/(GEO_WORLD*2)))});}
+      sheet.elements.push(...features.map(f=>{let geometry=clone(f.geometry);const extra={};
+        if(geometry.type==='Circle'){try{geometry=circleZone(geometry.coordinates,geometry.radius);extra.geoDraw={mode:'circle',width:2,fillOpacity:.2,dash:'solid'};}catch{/* Keep unsupported legacy geometry exactly, rather than dropping it. */}}
+        if(/^#[0-9a-f]{6}$/i.test(f.fill??'')&&/^#[0-9a-f]{6}$/i.test(f.stroke??'')&&Number.isFinite(f.opacity))extra.style={fill:f.fill,stroke:f.stroke,opacity:f.opacity};
+        return element(f,'geo',{geometry,...extra});}));
       sheet.elements.push(...rasters.map(r=>element(r,'raster')));
     } else fail('Unsupported legacy sheet');
     p.sheets.push(sheet);

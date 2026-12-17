@@ -23,6 +23,7 @@ if(engineering&&app.isPackaged){
   }
 }
 const recoveryRoot=()=>path.join(app.getPath('userData'),'recovery')
+const draftRecoveryRoot=()=>path.join(app.getPath('userData'),'draft-recovery')
 let studioFiles, fileDialogBusy=false
 const {isStudioAsset}=require('./studio-assets.cjs')
 
@@ -125,11 +126,11 @@ ipcMain.handle('atlas:next:open',(event,password)=>nativeFileAction(event,async 
 }))
 ipcMain.handle('atlas:next:save',(event,request,saveAs)=>nativeFileAction(event,async files=>{
   if(saveAs!==undefined&&typeof saveAs!=='boolean')throw Error('Invalid save mode')
-  if(request?.token&&files.filename&&!saveAs)return files.save(files.filename,request)
+  if(request?.token&&files.filename&&!saveAs)return files.save(files.filename,request,{draftRoot:draftRecoveryRoot()})
   const name=safeName(String(request?.project?.title??'Atlas')+'.atlas','Atlas.atlas',new Set(['.atlas']))
   const result=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'ATLAS',extensions:['atlas']}]})
   if(result.canceled||!result.filePath)return null
-  return files.save(result.filePath,request)
+  return files.save(result.filePath,request,{draftRoot:draftRecoveryRoot()})
 }))
 ipcMain.handle('atlas:next:document',(event,language)=>nativeFileAction(event,async ()=>{
   if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))throw Error('Invalid OCR language')
@@ -140,14 +141,15 @@ ipcMain.handle('atlas:next:document',(event,language)=>nativeFileAction(event,as
   const root=app.isPackaged?path.dirname(process.execPath):path.resolve(__dirname,'..')
   return readDocument(result.filePaths[0],{language,tools:toolPaths(process.platform,root)})
 }))
-ipcMain.handle('atlas:next:checkpoint',(event,request)=>nativeFileAction(event,files=>files.checkpoint(recoveryRoot(),request)))
+ipcMain.handle('atlas:next:checkpoint',(event,request)=>nativeFileAction(event,files=>request?.token===null?files.checkpoint(draftRecoveryRoot(),request,{allowDraft:true}):files.checkpoint(recoveryRoot(),request)))
 ipcMain.handle('atlas:next:recover',(event,password)=>nativeFileAction(event,async files=>{
-  const { checkedRecoveryPath,findRecovery }=await import('./studio-files.mjs')
-  const latest=await findRecovery(recoveryRoot())
+  const { checkedRecoveryPath,latestRecovery }=await import('./studio-files.mjs')
+  const latest=await latestRecovery([recoveryRoot(),draftRecoveryRoot()])
   if(!latest)throw Error('Знімків відновлення ще немає')
   const result=await dialog.showOpenDialog(window,{title:'Відновити проєкт із копії',defaultPath:latest,properties:['openFile'],filters:[{name:'ATLAS',extensions:['atlas']}]})
   if(result.canceled||!result.filePaths.length)return null
-  return files.load(await checkedRecoveryPath(recoveryRoot(),result.filePaths[0]),password,{recovery:true})
+  let filename;try{filename=await checkedRecoveryPath(recoveryRoot(),result.filePaths[0])}catch{filename=await checkedRecoveryPath(draftRecoveryRoot(),result.filePaths[0])}
+  return files.load(filename,password,{recovery:true})
 }))
 ipcMain.handle('atlas:next:clear',(event)=>nativeFileAction(event,files=>{files.clear();return true}))
 async function offerSave(data, name, allowed, verifyDestination) {
@@ -264,3 +266,4 @@ app.whenReady().then(() => {
   app.on('activate',()=>{if(!window)launch()})
 })
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()})
+

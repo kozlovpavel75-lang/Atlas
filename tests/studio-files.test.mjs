@@ -36,3 +36,21 @@ test('recovery keeps protected content and history, preserves the original and r
   assert.deepEqual(await readFile(f),original);
   await assert.rejects(s.save(f,req(h,opened.token)),/new filename/);
 });
+
+
+test('opt-in new draft snapshots recover without a prior save, then disappear after protected save',async t=>{
+ const f=await temp(t),root=path.join(path.dirname(f),'drafts'),other=path.join(path.dirname(f),'regular'),s=new StudioFiles(),h=fixture();
+ await assert.rejects(s.checkpoint(root,req(h)),/Save the project/);
+ await s.checkpoint(root,req(h),{allowDraft:true});
+ const {latestRecovery,findRecovery}=await import('../desktop/studio-files.mjs');
+ const filename=await latestRecovery([other,root]);assert.ok(filename);
+ const fresh=new StudioFiles(),recovered=await fresh.load(filename,undefined,{recovery:true});assert.equal(recovered.project.id,h.project.id);
+ const saved=await s.save(f,req(h,null,'secret'),{draftRoot:root});assert.equal(saved.protected,true);assert.equal(await findRecovery(root),null);
+ await s.checkpoint(other,req(h,saved.token));assert.ok(await latestRecovery([root,other]));assert.ok(!(await readFile(f)).includes(Buffer.from('PRIVATE FACT')));
+});
+test('checkpoint rotation chooses newest revision with repeated clock timestamps',async t=>{
+ const f=await temp(t),root=path.join(path.dirname(f),'recovery'),s=new StudioFiles(),h=fixture(),saved=await s.save(f,req(h));
+ const actual=Date.now;Date.now=()=>1800000000000;
+ try{for(let i=0;i<5;i++){h.commit('Change',[{action:'insert',collection:'entities',record:makeEntity('Item '+i)}]);await s.checkpoint(root,req(h,saved.token));}}finally{Date.now=actual;}
+ const {findRecovery}=await import('../desktop/studio-files.mjs');const result=await new StudioFiles().load(await findRecovery(root),undefined,{recovery:true});assert.equal(result.project.revision,h.project.revision);
+});

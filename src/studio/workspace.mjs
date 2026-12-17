@@ -629,7 +629,7 @@ export function mountWorkspace(api){
   const tabsBar=document.getElementById('tabs');
   const sheetButtons=new Map();
   let visibleTabId;
-  function syncTabs(sheets,activeId,activate){
+  function syncTabs(sheets,activeId,activate,manage){
     const activeIds=new Set(sheets.map(s=>s.id));
     for(const [id,tab] of sheetButtons){
       if(!activeIds.has(id)){tab.remove();sheetButtons.delete(id);}
@@ -640,8 +640,8 @@ export function mountWorkspace(api){
         tab=button('');tab.append(icon(s.module),el('span'));sheetButtons.set(s.id,tab);
       }
       if(tabsBar.children[index]!==tab)tabsBar.insertBefore(tab,tabsBar.children[index]??null);
-      tab.onclick=()=>activate(s);
-      tab.dataset.module=s.module;tab.dataset.tone=moduleColors[s.module];
+      tab.onclick=()=>activate(s);tab.oncontextmenu=e=>{e.preventDefault();manage?.(s);};tab.onkeydown=e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();manage?.(s);}};
+      tab.dataset.sheetId=s.id;tab.dataset.module=s.module;tab.dataset.tone=moduleColors[s.module];
       tab.lastElementChild.textContent=s.name;tab.title=descriptions[s.module][0]+' · '+s.name;
       tab.classList.toggle('active',s.id===activeId);
       if(s.id===activeId)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');

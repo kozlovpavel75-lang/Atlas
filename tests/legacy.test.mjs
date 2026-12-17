@@ -13,3 +13,9 @@ test('legacy adapter separates binary assets, preserves geometry and does not ch
 test('legacy adapter rejects noncanonical or unsupported embedded data',()=>{
   for(const data of ['data:image/png;base64,A','data:image/svg+xml;base64,AA==','data:image/png;base64,AB==']){const old=fixture();old.assets.img.data=data;assert.throws(()=>migrateLegacySession(old),/legacy/);}
 });
+
+
+test('supported legacy map view, circle and appearance remain editable in Studio',()=>{
+ const legacy=fixture();legacy.sheets[0].features=[{id:'circle',layerId:'l',label:'Zone',geometry:{type:'Circle',coordinates:[30,50],radius:1000},fill:'#112233',stroke:'#223344',ink:'#334455',opacity:.7,properties:{},meta:{}}];
+ const s=migrateLegacySession(legacy).project.sheets[0];assert.deepEqual(s.geoView.center,[30,50]);assert.ok(s.geoView.zoom>0);const e=s.elements[0];assert.equal(e.geometry.type,'Polygon');assert.equal(e.geoDraw.mode,'circle');assert.equal(e.style.opacity,.7);assert.deepEqual(e.legacy,legacy.sheets[0].features[0]);
+});
