@@ -1,4 +1,5 @@
 import {selectionPanel} from './selection-panel.mjs';
+import {UI_THEMES,readTheme,writeTheme} from './ui-theme.mjs';
 import {visibleElementIds} from './interaction.mjs';
 const descriptions={
   LINK:['Граф зв’язків','Покажіть, хто з ким пов’язаний.'],
@@ -164,8 +165,6 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
   background-size:20px 20px,100% 100%;background-position:0 0,center;
 }
 #canvas [data-editor-paper]{fill:none}
-#canvas [data-kind=flowLane]>rect:first-child{fill:var(--canvas-card);stroke:var(--dot)}
-#canvas [data-kind=flowLane]>text{fill:var(--canvas-muted)}
 .canvas-toolbar,.canvas-actions{
   position:absolute;z-index:3;display:flex;align-items:center;gap:3px;max-width:calc(100% - 24px);
   padding:4px;border:1px solid var(--border);border-radius:10px;background:linear-gradient(180deg,var(--surface),var(--panel));
@@ -204,11 +203,12 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 @media(max-width:500px){.time-event-dialog .event-date-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.time-event-dialog .event-date-grid label:first-child{grid-column:1/-1}}
 .object-card-dialog textarea{resize:vertical;min-height:86px}
 .object-card-dialog img,.object-card-dialog [data-card=placeholder]{width:100%;height:156px;object-fit:contain;border:1px solid var(--line);background:var(--surface);border-radius:8px}
-.object-card-dialog img:is(.minimal-circle,.minimal-square){display:block;width:min(100%,156px);height:auto;aspect-ratio:1;object-fit:cover;margin:0 auto}
-.object-card-dialog img.minimal-circle{border-radius:50%}
-.object-card-dialog img.minimal-square{border-radius:0}
+.object-card-dialog :is(img,[data-card=placeholder]):is(.minimal-circle,.minimal-square){display:block;width:min(100%,156px);height:auto;aspect-ratio:1;margin:0 auto}
+.object-card-dialog :is(img,[data-card=placeholder]).minimal-circle{border-radius:50%}
+.object-card-dialog :is(img,[data-card=placeholder]).minimal-square{border-radius:0}
 .object-card-dialog img[hidden]{display:none!important}
-.object-card-dialog [data-card=placeholder]:not([hidden]){display:grid;place-content:center;color:var(--muted)}
+.object-card-dialog [data-card=placeholder]:not([hidden]){display:grid;place-content:center;color:var(--muted);text-align:center;padding:12px;overflow:hidden}
+.object-card-dialog [data-card=placeholder][hidden]{display:none!important}
 .object-card-fields-heading{display:flex;justify-content:space-between;align-items:center;margin:16px 0 4px}
 .object-card-field button{flex:0 0 36px;margin-top:5px}
 .object-card-dialog [data-card=error]{color:#d66e63}
@@ -492,10 +492,21 @@ header.topbar{min-height:48px;padding-block:5px}
 // CSS pixels are used deliberately: browser zoom and Windows scaling reduce
 // the effective viewport without changing the user's saved panel widths.
 const responsiveCss=`
-body{--danger:#ffaaa0;--warning:#ffd19a}
-body[data-ui-theme=light]{--danger:#a62d2c;--warning:#89520d}
-body[data-ui-theme=contrast]{--danger:#ffb7ae;--warning:#ffdc58}
+body{--danger:#ffaaa0;--warning:#ffd19a;--success:#9bd6ad}
+body[data-ui-theme=light]{--danger:#a62d2c;--warning:#89520d;--success:#24663c}
+body[data-ui-theme=contrast]{--danger:#ffb7ae;--warning:#ffdc58;--success:#aaffbf}
 #warnings{color:var(--warning)}
+.graph-tools output{color:var(--muted)}
+.review-diff-row{padding:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.review-diff-row [data-status=added]{color:var(--success)}
+.review-diff-row [data-status=removed]{color:var(--danger)}
+.review-diff-row [data-status=changed]{color:var(--warning)}
+.review-diff-row [data-status=unchanged]{color:var(--muted)}
+:where(input,textarea)::placeholder{color:var(--muted);opacity:1}
+.group-palette button:is(:hover:not(:disabled),[aria-pressed=true]){background:var(--group-fill);color:#263b45;border-color:var(--group-stroke)}
+#miniMap .mini-map-head button:hover:not(:disabled){background:#e4ebee;color:#20384b}
+#miniMap .mini-map-head button:focus-visible{outline-color:#285a75}
+
 dialog [role=alert],dialog [data-event=error],dialog [data-card=error],#groupError{color:var(--danger)}
 header.topbar,.sheetbar{min-width:0;flex-wrap:wrap}
 header.topbar{position:relative;z-index:12}
@@ -787,10 +798,11 @@ export function mountWorkspace(api){
   const settings=el('details');settings.className='view-settings';settings.append(el('summary','Вигляд'));
   const options=el('div');options.className='view-options';
   const theme=el('select');theme.setAttribute('aria-label','Тема інтерфейсу');
-  for(const [id,title] of [['brass','Графіт і латунь'],['navy','Темно-синя'],['graphite','Холодний графіт'],['light','Світла'],['contrast','Контрастна']]){
+  for(const [id,title] of UI_THEMES){
     const o=el('option',title);o.value=id;theme.append(o);
   }
-  theme.onchange=()=>{document.body.dataset.uiTheme=theme.value;};
+  theme.value=readTheme();document.body.dataset.uiTheme=theme.value;
+  theme.onchange=()=>{theme.value=writeTheme(theme.value);document.body.dataset.uiTheme=theme.value;};
   options.append(focus,mode,theme);
   for(const [side,title,initial] of [['left','Ширина інструментів',248],['right','Ширина властивостей',302]]){
     const l=el('label',title),r=el('input');

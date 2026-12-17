@@ -1,6 +1,7 @@
 import {uuid} from './ids.mjs';
 import {createProject,MODULES,validateProject} from './project.mjs';
 import {builtinStyles} from './presentation.mjs';
+import {contrastColor} from './color-contrast.mjs';
 import {groupBounds} from './groups.mjs';
 import {extraBox} from './flow-plan-render.mjs';
 const fail=m=>{throw Error(m);};
@@ -12,8 +13,8 @@ export function makeStarter({module,name,styleId='analytical',blank=false}){
  const item=catalog.find(c=>c[0]===module),preset=builtinStyles().find(s=>s.id===styleId);if(!item||!preset||typeof name!=='string'||!name.trim()||name.length>200||typeof blank!=='boolean')fail('Invalid starter options');
  const p=createProject('Preview',module),s=p.sheets[0];s.name=name.trim();if(blank)return s;
  s.layers=item[2].map(name=>({id:uuid(),name,visible:true,locked:false,opacity:1}));const layerId=s.layers[0].id;
- const shape=(label,x,y,w=200,h=82,shape='round')=>{const e={id:uuid(),kind:'shape',layerId,label,shape,geometry:{x,y,w,h},style:structuredClone(preset.style),appearance:structuredClone(preset.appearance),resourceIds:[]};s.elements.push(e);return e.id;};
- const edge=(from,to)=>s.elements.push({id:uuid(),kind:'connector',layerId:s.layers[module==='LINK'?1:0].id,from,to,label:'',resourceIds:[],style:{stroke:preset.style.stroke,opacity:1}});
+ const shape=(label,x,y,w=200,h=82,shape='round')=>{const e={id:uuid(),kind:'shape',layerId,label,shape,geometry:{x,y,w,h},style:{...preset.style,...(shape==='text'?{ink:contrastColor(preset.style.ink,'#ffffff')}: {})},appearance:structuredClone(preset.appearance),resourceIds:[]};s.elements.push(e);return e.id;};
+ const edge=(from,to)=>s.elements.push({id:uuid(),kind:'connector',layerId:s.layers[module==='LINK'?1:0].id,from,to,label:'',resourceIds:[],style:{stroke:contrastColor(preset.style.stroke,'#ffffff',3,['#54788e','#315b71']),opacity:1}});
  if(module==='LINK'||module==='STRUCTURE'){const a=shape('Заповніть: '+(module==='LINK'?'центр':'керівник'),320,60),b=shape('Заповніть: об’єкт 1',100,240),c=shape('Заповніть: об’єкт 2',540,240);edge(a,b);edge(a,c);}
  if(module==='FLOW'){const a=shape('Початок',300,60,180,70,'ellipse'),b=shape('Заповніть: дія',300,190),c=shape('Рішення?',300,330,200,100,'diamond'),d=shape('Варіант A',50,510),e=shape('Варіант B',550,510);edge(a,b);edge(b,c);edge(c,d);edge(c,e);}
  if(module==='PLAN'){s.elements.push({id:uuid(),kind:'planMark',layerId,mark:'room',label:'Приклад контуру · без масштабу',points:[[100,100],[500,100],[500,400],[100,400]],resourceIds:[]});}
@@ -34,3 +35,4 @@ export function previewLayout(p,sheetId,{mode='grid',ids}={}){
  return {ops,warnings};
 }
 export function applyLayout(h,{revision,sheetId,mode,ids}){if(h.project.revision!==revision)fail('Stale revision');const r=previewLayout(h.project,sheetId,{mode,ids});if(r.ops.length)h.commit('Automatic layout',r.ops);return r;}
+

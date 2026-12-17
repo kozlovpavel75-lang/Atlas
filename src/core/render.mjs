@@ -5,6 +5,7 @@ import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {isHistorySnapshot} from './history.mjs';
+import {contrastOutline,textContour} from './color-contrast.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
@@ -49,7 +50,7 @@ function cardExcerpt(text,width,measure,count){
  return boundedText(text,Math.max(1,width),measure,count).lines;
 }
 // Minimal cards deliberately retain the element's original hit area and geometry.
-function minimalCard(e,b,id,title,measure,editor,defs,warnings){
+function minimalCard(e,b,id,title,measure,editor,defs,warnings,lowDetail=false,pixelsPerUnit=1){
  const fontSize=e.appearance?.fontSize??14,weight=e.appearance?.fontWeight??600,metric=fontMeasure(measure,fontSize,weight),step=fontSize*1.25;
  const pad=Math.min(8,b.w/12,b.h/12),gap=Math.min(7,b.h*.06),width=Math.max(1,b.w-pad*2),available=Math.max(0,b.h-pad*2);
  const maxLines=Math.min(3,Math.max(0,Math.floor((available-gap-Math.min(24,available*.35))/step)));
@@ -62,14 +63,14 @@ function minimalCard(e,b,id,title,measure,editor,defs,warnings){
  const frameShape=a=>circle?shape(frame,'circle',a):box(frame,a);
  let out='<title>'+esc(title)+'</title>';
  if(size>0){
-  defs.push('<clipPath id="'+clip+'">'+frameShape({})+'</clipPath>');
+  if(e.photo&&!lowDetail)defs.push('<clipPath id="'+clip+'">'+frameShape({})+'</clipPath>');
   out+=frameShape({fill:safeColor(style.fill,'#dbe8f0'),stroke:'none'});
-  if(e.photo)out+=`<image${attrs({x,y,width:size,height:size,href:editor?e.photo.data:pngForExport(e.photo.data),preserveAspectRatio:e.photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet','clip-path':'url(#'+clip+')','pointer-events':'none'})}/>`;
-  else out+=`<g transform="translate(${x} ${y}) scale(${size/64})" fill="none" stroke="${safeColor(style.stroke,'#315b71')}" stroke-width="2.5" stroke-linecap="round"><circle cx="32" cy="23" r="10"/><path d="M13 52v-5c0-14 38-14 38 0v5"/></g>`;
+  if(e.photo&&!lowDetail)out+=`<image${attrs({x,y,width:size,height:size,href:editor?e.photo.data:pngForExport(e.photo.data),preserveAspectRatio:e.photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet','clip-path':'url(#'+clip+')','pointer-events':'none'})}/>`;
+  else if(!lowDetail||size*pixelsPerUnit>=12)out+=`<g transform="translate(${x} ${y}) scale(${size/64})" fill="none" stroke="${safeColor(style.stroke,'#315b71')}" stroke-width="2.5" stroke-linecap="round"><circle cx="32" cy="23" r="10"/><path d="M13 52v-5c0-14 38-14 38 0v5"/></g>`;
   out+=frameShape({fill:'none',stroke:safeColor(style.stroke,'#315b71'),'stroke-width':Math.min(e.appearance?.strokeWidth??1.4,size/12),'pointer-events':'none'});
  }
- const ink=safeColor(style.ink,'#172d3f'),luma=.2126*parseInt(ink.slice(1,3),16)+.7152*parseInt(ink.slice(3,5),16)+.0722*parseInt(ink.slice(5,7),16);
- out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle','font-size':fontSize,'font-weight':weight,fill:ink,stroke:luma<128?'#ffffff':'#172d3f','stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
+ const ink=safeColor(style.ink,'#172d3f');
+ if(!lowDetail||fontSize*pixelsPerUnit>=8)out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle','font-size':fontSize,'font-weight':weight,fill:ink,stroke:contrastOutline(ink),'stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
  return out;
 }
 function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
@@ -309,6 +310,12 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       const hubMark=sheet.module==='LINK'&&hubIds.has(e.id)&&!e.appearance?.halo&&k!=='text'&&(!editor||b.w*pixelsPerUnit>35)
         ?shape({x:b.x-7,y:b.y-7,w:b.w+14,h:b.h+14},k,{fill:'none',stroke:'#b68b45','stroke-width':2.3,'stroke-opacity':.68,'pointer-events':'none'}):'';
+      if(e.cardDisplay?.mode==='minimal'&&DETAILED_CARD_SHAPES.includes(k)){
+        const lowDetail=editor&&!selectedIds.has(e.id)&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0&&Math.min(b.w,b.h)*pixelsPerUnit<56;
+        const content=minimalCard(e,b,pid,String(getLabel(e)).slice(0,500),measure,editor,defs,warnings,lowDetail,pixelsPerUnit);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'minimal',opacity:opacity(e.style?.opacity)})}>${editor?shape(b,k,{fill:'transparent',stroke:'none'}):''}${content}</g>`);
+        continue;
+      }
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
       // LINK overview: avoid decoding photos and rendering unreadable card metadata.
       // Export and selected cards retain their original presentation.
@@ -319,11 +326,6 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         const chars=Array.from(title),total=chars.length;while(chars.length&&measure(chars.join('')+(chars.length<total?'…':''))>available)chars.pop();
         const short=chars.join('')+(chars.length<total?'…':'');
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
-        continue;
-      }
-      if(e.cardDisplay?.mode==='minimal'&&DETAILED_CARD_SHAPES.includes(k)){
-        const content=minimalCard(e,b,pid,String(getLabel(e)).slice(0,500),measure,editor,defs,warnings);
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'minimal',opacity:opacity(e.style?.opacity)})}>${editor?shape(b,k,{fill:'transparent',stroke:'none'}):''}${content}</g>`);
         continue;
       }
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
@@ -344,8 +346,9 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(fit.overflow)warnings.push('Text overflow: '+e.id);
       const visibleLines=fit.lines,clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
       let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:left,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
-      const title=k==='image'?'[Зображення]':null;
-      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?left+shift:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':fontWeight,'font-size':fontSize})).join('')}</g></g>`);
+      const title=k==='image'?'[Зображення]':null,ink=photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f');
+      const contour=k==='text'&&!photo?textContour(ink,sheet.backgrounds,target,fontSize):{};
+      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?left+shift:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:ink,'font-weight':fontWeight,'font-size':fontSize,...contour})).join('')}</g></g>`);
     }
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){

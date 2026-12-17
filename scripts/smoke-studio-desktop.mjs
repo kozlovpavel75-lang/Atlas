@@ -357,14 +357,27 @@ try {
   const viewMenu=window.locator('.view-settings summary');
   const theme=window.getByRole('combobox',{name:'Тема інтерфейсу'});
   const paper=()=>window.locator('#canvas').evaluate(canvas=>getComputedStyle(canvas).backgroundColor);
-  const brassPaper=await paper();
   await viewMenu.click();
-  await theme.selectOption('contrast');
-  equal(await paper(),'rgb(255, 255, 255)');
   await theme.selectOption('brass');
+  const brassPaper=await paper();
+  for(const id of ['navy','graphite','light','contrast','brass']){
+    await theme.selectOption(id);
+    const state=await window.evaluate(()=>({
+      theme:document.body.dataset.uiTheme,
+      persisted:localStorage.getItem('atlas.uiTheme'),
+      graph:getComputedStyle(document.querySelector('#graphStats')).color,
+      muted:getComputedStyle(document.body).getPropertyValue('--muted').trim()
+    }));
+    equal(state.theme,id);
+    equal(state.persisted,id);
+    // Graph output must use the theme's muted foreground, not the old hardcoded dark blue.
+    const expected=await window.evaluate(color=>{const e=document.createElement('span');e.style.color=color;document.body.append(e);const rgb=getComputedStyle(e).color;e.remove();return rgb;},state.muted);
+    equal(state.graph,expected);
+    if(id==='contrast')equal(await paper(),'rgb(255, 255, 255)');
+  }
   equal(await paper(),brassPaper);
   await viewMenu.click();
-  check('workspace palette and high-contrast theme switch in Electron');
+  check('all five workspace themes, graph output contrast and persisted theme preference in Electron');
 
   await fileMenu();
   await window.locator('#demo').click();
