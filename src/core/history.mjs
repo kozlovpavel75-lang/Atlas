@@ -13,44 +13,98 @@ const copy = structuredClone;
 const error = message => { throw new Error(message); };
 const freeze = obj => { if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) { for (const v of Object.values(obj)) freeze(v); Object.freeze(obj); } return obj; };
 
-// Copy only affected collections; inverse records retain their exact original positions.
-function apply(project, ops) {
-  let next = {...project}; const inverse = [];
-  for (const op of ops) {
-    if (!op || !['insert','replace','remove'].includes(op.action)) error('Invalid operation');
-    let items, put;
-    if (roots.has(op.collection) && op.sheetId === undefined) {
-      items = next[op.collection] ?? []; put = value => { next[op.collection] = value; };
-    } else if (['layers','elements'].includes(op.collection) && typeof op.sheetId === 'string') {
-      const i = next.sheets.findIndex(s => s.id === op.sheetId);
-      if (i < 0) error('Unknown sheet');
-      items = next.sheets[i][op.collection];
-      put = value => { const sheets = next.sheets.slice(); sheets[i] = {...sheets[i],[op.collection]:value}; next.sheets = sheets; };
-    } else error('Invalid collection');
-    const location = {collection:op.collection, ...(op.sheetId === undefined ? {} : {sheetId:op.sheetId})};
-    if (op.action === 'insert') {
-      if (!op.record || typeof op.record.id !== 'string' || items.some(x=>x.id===op.record.id)) error('Invalid or duplicate record');
-      const at = op.at ?? items.length;
-      if (!Number.isInteger(at) || at<0 || at>items.length) error('Invalid insertion position');
-      const list=items.slice(); list.splice(at,0,freeze(copy(op.record))); put(list);
-      inverse.push({...location,action:'remove',id:op.record.id});
-    } else {
-      const at = items.findIndex(x=>x.id===op.id);
-      if (at<0) error('Unknown record');
-      const old=items[at], list=items.slice();
-      if (op.action==='replace') {
-        if (!op.record || op.record.id!==op.id) error('Record ID is immutable');
-        if (isDeepStrictEqual(old,op.record)) continue;
-        list[at]=freeze(copy(op.record)); inverse.push({...location,action:'replace',id:op.id,record:old});
-      } else {
-        list.splice(at,1); inverse.push({...location,action:'insert',at,record:old});
-      }
-      put(list);
+// Fenwick tree of available array slots. Used for large ordered insertion and
+// deletion runs so restoring history never requires thousands of array splices.
+function slots(n){
+  const tree=new Int32Array(n+1);
+  for(let i=1;i<=n;i++)tree[i]=i&-i;
+  return {
+    before(index){let sum=0;for(let i=index;i>0;i-=i&-i)sum+=tree[i];return sum;},
+    remove(index){for(let i=index+1;i<=n;i+=i&-i)tree[i]--;},
+    take(rank){
+      let index=0,step=1;while(step*2<=n)step*=2;
+      for(;step;step=Math.floor(step/2)){const next=index+step;if(next<=n&&tree[next]<=rank){rank-=tree[next];index=next;}}
+      if(index>=n)error('Invalid insertion position');
+      this.remove(index);return index;
     }
+  };
+}
+function countRecords(p){return p.entities.length+p.relations.length+p.events.length+p.sources.length+p.resources.length+(p.presentations?.length??0)+p.sheets.reduce((n,s)=>n+1+s.layers.length+s.elements.length,0);}
+
+// Apply contiguous operations to an indexed draft of the affected collection.
+// Noncontiguous sheet and element operations retain their original semantics.
+function apply(project, ops, charge=()=>{}){
+  let next={...project};const inverse=[];
+  for(let cursor=0;cursor<ops.length;){
+    const first=ops[cursor];
+    if(!first||!['insert','replace','remove'].includes(first.action))error('Invalid operation');
+    const collection=first.collection,sheetId=first.sheetId;
+    let items,put;
+    if(roots.has(collection)&&sheetId===undefined){
+      items=next[collection]??[];put=value=>{next[collection]=value;};
+    }else if(['layers','elements'].includes(collection)&&typeof sheetId==='string'){
+      const i=next.sheets.findIndex(s=>s.id===sheetId);
+      if(i<0)error('Unknown sheet');
+      items=next.sheets[i][collection];
+      put=value=>{const sheets=next.sheets.slice();sheets[i]={...sheets[i],[collection]:value};next.sheets=sheets;};
+    }else error('Invalid collection');
+    const location={collection,...(sheetId===undefined?{}:{sheetId})};
+    let end=cursor+1;while(end<ops.length&&ops[end]?.collection===collection&&ops[end]?.sheetId===sheetId)end++;
+    charge(items.length+(end-cursor));
+    let list=items.slice(),positions=new Map(list.map((e,i)=>[e.id,i])),changed=false;
+    const reindex=()=>{charge(list.length);positions=new Map(list.map((e,i)=>[e.id,i]));};
+    const find=id=>{const at=positions.get(id);if(at===undefined)error('Unknown record');return at;};
+    while(cursor<end){
+      const op=ops[cursor];
+      if(op.action==='replace'){
+        const at=find(op.id),old=list[at];
+        if(!op.record||op.record.id!==op.id)error('Record ID is immutable');
+        if(!isDeepStrictEqual(old,op.record)){
+          list[at]=freeze(copy(op.record));inverse.push({...location,action:'replace',id:op.id,record:old});changed=true;
+        }
+        cursor++;continue;
+      }
+      if(!['insert','remove'].includes(op.action))error('Invalid operation');
+      let stop=cursor+1;while(stop<end&&ops[stop].action===op.action)stop++;
+      const size=stop-cursor;
+      if(op.action==='insert'){
+        const inserts=[];let append=true;
+        // Validate in transaction order, including insertion into an empty collection.
+        for(let k=cursor;k<stop;k++){
+          const entry=ops[k],at=entry.at??(list.length+inserts.length);
+          if(!entry.record||typeof entry.record.id!=='string'||positions.has(entry.record.id))error('Invalid or duplicate record');
+          if(!Number.isInteger(at)||at<0||at>list.length+inserts.length)error('Invalid insertion position');
+          const record=freeze(copy(entry.record));if(at!==list.length+inserts.length)append=false;
+          positions.set(record.id,list.length+inserts.length);inserts.push({at,record});
+          inverse.push({...location,action:'remove',id:record.id});
+        }
+        if(append){for(const {record} of inserts)list.push(record);}
+        else{
+          charge(list.length+size*(1+Math.ceil(Math.log2(list.length+size+1))));
+          const merged=new Array(list.length+size),available=slots(merged.length);
+          for(let k=inserts.length-1;k>=0;k--){const {at,record}=inserts[k];merged[available.take(at)]=record;}
+          let old=0;for(let k=0;k<merged.length;k++)if(merged[k]===undefined)merged[k]=list[old++];
+          list=merged;reindex();
+        }
+      }else if(size===1){
+        const at=find(op.id),old=list[at];list.splice(at,1);reindex();
+        inverse.push({...location,action:'insert',at,record:old});
+      }else{
+        charge(list.length+size*(1+Math.ceil(Math.log2(list.length+1))));
+        const available=slots(list.length);
+        for(let k=cursor;k<stop;k++){
+          const id=ops[k].id,at=find(id),old=list[at];
+          inverse.push({...location,action:'insert',at:available.before(at),record:old});
+          available.remove(at);positions.delete(id);list[at]=null;
+        }
+        list=list.filter(e=>e!==null);reindex();
+      }
+      changed=true;cursor=stop;
+    }
+    if(changed)put(list);
   }
-  if (!inverse.length) return {project,inverse:[]};
-  next.revision=project.revision+1;
-  validateProject(next);
+  if(!inverse.length)return {project,inverse:[]};
+  next.revision=project.revision+1;charge(countRecords(next));validateProject(next);
   return {project:freeze(next),inverse:inverse.reverse()};
 }
 
@@ -86,9 +140,7 @@ export class ProjectHistory {
     for(const stack of [h.#undo,h.#redo]){
       let state=h.#project;
       for(let i=stack.length-1;i>=0;i--){
-        const records=state.entities.length+state.relations.length+state.events.length+state.sources.length+state.resources.length+state.sheets.reduce((n,s)=>n+1+s.layers.length+s.elements.length,0);
-        work+=(records+1)*(stack[i].ops.length+1);if(work>10_000_000)error('Saved history exceeds replay budget');
-        const result=apply(state,stack[i].ops);if(!result.inverse.length)invalid();state=result.project;
+        const result=apply(state,stack[i].ops,units=>{work+=units;if(work>30_000_000)error('Saved history exceeds replay budget');});if(!result.inverse.length)invalid();state=result.project;
       }
     }
     return h;
@@ -117,3 +169,4 @@ export class ProjectHistory {
   undo(){return this.#move(this.#undo,this.#redo,'undo');}
   redo(){return this.#move(this.#redo,this.#undo,'redo');}
 }
+

@@ -5,8 +5,8 @@ import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
-import {groupBounds,groupDescendants} from './groups.mjs';
-import {containerBounds,legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
+import {groupBoundsIndex,groupDescendants} from './groups.mjs';
+import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
 import {connectionRoute,connectionPath} from './routing.mjs';
 import {wrapText,fontMeasure,boundedText} from './text-fit.mjs';
@@ -116,6 +116,24 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  if(avatar&&y+size+9<bodyEnd)out+=box({x:b.x+padding,y:y+size+7,w:Math.min(size,26),h:2},{rx:1,fill:accent,'pointer-events':'none'});
  return out;
 }
+// The original local obstacle query scanned all nodes for every LINK edge.
+// Bucket only reasonably sized boxes; huge boxes go into a bounded fallback
+// list. Large queries fall back to a linear scan rather than visiting empty cells.
+function obstacleIndex(entries){
+ const cell=256,buckets=new Map(),large=[];
+ for(const entry of entries){
+  const [,b]=entry,x0=Math.floor(b.x/cell),x1=Math.floor((b.x+b.w)/cell),y0=Math.floor(b.y/cell),y1=Math.floor((b.y+b.h)/cell);
+  if((x1-x0+1)*(y1-y0+1)>64){large.push(entry);continue;}
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const key=x+','+y,list=buckets.get(key);if(list)list.push(entry);else buckets.set(key,[entry]);}
+ }
+ return (left,top,right,bottom)=>{
+  const x0=Math.floor(left/cell),x1=Math.floor(right/cell),y0=Math.floor(top/cell),y1=Math.floor(bottom/cell);
+  if((x1-x0+1)*(y1-y0+1)>Math.max(64,buckets.size))return entries;
+  const found=new Set(large);
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(const entry of buckets.get(x+','+y)??[])found.add(entry);
+  return found;
+ };
+}
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
@@ -128,7 +146,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const visible=e=>!!layers.get(e.layerId)?.visible&&opacity(layers.get(e.layerId).opacity)>0&&opacity(e.style?.opacity)>0;
   const hiddenBy=new Map();for(const e of sheet.elements){let parent=items.get(e.parentGroupId),last;while(parent){if(parent.collapsed)last=parent.id;parent=items.get(parent.parentGroupId);}if(last)hiddenBy.set(e.id,last);}
   const shown=e=>visible(e)&&!hiddenBy.has(e.id);
-  const groups=new Map();for(const e of sheet.elements.filter(e=>e.kind==='group'&&shown(e))){const g=e.container?containerBounds(sheet,e.id):groupBounds(sheet,e.id,12);if(g){groups.set(e.id,e.collapsed?{x:g.x,y:g.y,w:Math.max(160,Math.min(g.w,280)),h:48}:g);}}
+  const groups=new Map(),groupGeometry=groupBoundsIndex(sheet);for(const e of sheet.elements.filter(e=>e.kind==='group'&&shown(e))){const b=groupGeometry.get(e.id);if(!b)continue;const padding=e.container?.padding??12,header=e.container?.headerHeight??0,g={x:b.x-padding,y:b.y-padding-header,w:b.w+padding*2,h:b.h+padding*2+header};groups.set(e.id,e.collapsed?{x:g.x,y:g.y,w:Math.max(160,Math.min(g.w,280)),h:48}:g);}
   const shapes=sheet.elements.filter(e=>e.kind==='shape'&&shown(e)&&validBox(e.geometry));const shapeMap=new Map(shapes.map(e=>[e.id,e.geometry]));
   // Keep all geometry for routing and full bounds, even when screen paint is culled.
   const byLayer=new Map(),shapesByLayer=new Map();
@@ -146,12 +164,12 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const obstacleEntries=shapeMap.size<=202?[...shapeMap]:null;
   // Large LINK sheets previously disabled obstacle avoidance entirely.
   // Keep a bounded local candidate list for each automatic edge.
-  const largeLinkObstacles=sheet.module==='LINK'&&!obstacleEntries?[...shapeMap]:null;
+  const largeLinkObstacles=sheet.module==='LINK'&&!obstacleEntries?obstacleIndex([...shapeMap]):null;
   function localObstacles(a,b,aId,bId){
     const left=Math.min(a.x,b.x)-32,top=Math.min(a.y,b.y)-32,right=Math.max(a.x+a.w,b.x+b.w)+32,bottom=Math.max(a.y+a.h,b.y+b.h)+32;
     const ax=a.x+a.w/2,ay=a.y+a.h/2,dx=b.x+b.w/2-ax,dy=b.y+b.h/2-ay,len=dx*dx+dy*dy||1;
     const candidates=[];
-    for(const [id,g] of largeLinkObstacles){
+    for(const [id,g] of largeLinkObstacles(left,top,right,bottom)){
       if(id===aId||id===bId||g.x>right||g.y>bottom||g.x+g.w<left||g.y+g.h<top)continue;
       const x=g.x+g.w/2,y=g.y+g.h/2,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len));
       candidates.push({g,id,d:Math.hypot(x-ax-t*dx,y-ay-t*dy)});
@@ -187,7 +205,15 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const cull=editor&&viewport&&!selectedIds.has(e.id)&&!selectedIds.has(e.from)&&!selectedIds.has(e.to);
       // Straight fallback cannot leave the bounding rectangle of its endpoints.
       if(cull&&!obstacleEntries&&!largeLinkObstacles&&!e.connection&&disjoint(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x+a.w,b.x+b.w),Math.max(a.y+a.h,b.y+b.h)))continue;
-      const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v)??(largeLinkObstacles&&(!e.connection||e.connection.mode==='auto')?localObstacles(a,b,aId,bId):undefined);
+      const useLocal=largeLinkObstacles&&(!e.connection||e.connection.mode==='auto');
+      const obs=obstacleEntries?.filter(([id])=>id!==aId&&id!==bId&&!groups.has(id)).map(([,v])=>v)??(useLocal?localObstacles(a,b,aId,bId):undefined);
+      // Auto routing only visits anchor coordinates and obstacle box boundaries.
+      // Skip the solver when their entire envelope is outside the viewport;
+      // do not skip routes with explicit waypoints or selected endpoints.
+      if(cull&&useLocal&&!e.connection?.waypoints?.length){
+        const envelope=[a,b,...obs],left=Math.min(...envelope.map(o=>o.x))-12,top=Math.min(...envelope.map(o=>o.y))-12,right=Math.max(...envelope.map(o=>o.x+o.w))+12,bottom=Math.max(...envelope.map(o=>o.y+o.h))+12;
+        if(disjoint(left,top,right,bottom))continue;
+      }
       let connection=e.connection;
       if(connection&&(aId!==e.from||bId!==e.to))connection={...connection,...(aId!==e.from?{start:undefined}:{}),...(bId!==e.to?{end:undefined}:{})};
       const routed=connectionRoute(a,groups.has(aId)?'rect':kind(items.get(aId)),b,groups.has(bId)?'rect':kind(items.get(bId)),connection,obs);

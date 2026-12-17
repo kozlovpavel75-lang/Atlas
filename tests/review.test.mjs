@@ -9,3 +9,10 @@ test('different projects require explicit manual matching, same project unique f
 test('template omits names and original IDs and rehydrates safe editable placeholders',()=>{const {p,s,v}=setup(),t=makeTemplate(p,s.id);assert.doesNotMatch(JSON.stringify(t),/Secret Alice|Private/);assert.ok(!JSON.stringify(t).includes(v.id));const h=new ProjectHistory(p);t.nodes[0].label='Injected';const id=insertTemplate(h,{revision:0,template:t});assert.equal(h.project.sheets[1].id,id);assert.equal(h.project.sheets[1].elements[0].label,'Заповніть 1');assert.equal(h.project.sheets[1].elements[0].fact,undefined);h.undo();assert.equal(h.project.sheets.length,1);});
 test('template rejects unsupported components and invalid nodes atomically',()=>{const {p,s}=setup(),t=makeTemplate(p,s.id),h=new ProjectHistory(p);t.nodes[0].geometry.w=-1;assert.throws(()=>insertTemplate(h,{revision:0,template:t}));assert.equal(h.project.revision,0);s.elements[0].shape='image';assert.throws(()=>makeTemplate(p,s.id));});
 test('preflight finds privacy, hidden records and overlaps without mutating',()=>{const {p,s,v}=setup();s.elements.push({...structuredClone(v),id:'another'},{...structuredClone(v),id:'hidden',style:{opacity:0}});const before=JSON.stringify(p),r=preflight(p,s.id);for(const code of ['privacy','hidden','overlap'])assert.ok(r.some(f=>f.code===code));assert.equal(JSON.stringify(p),before);});
+
+
+test('preflight uses renderer font warnings and ignores hidden group-member overlap',()=>{
+ const {p,s,v}=setup();s.elements.push({...structuredClone(v),id:'another',parentGroupId:'group'}, {id:'group',kind:'group',layerId:v.layerId,collapsed:true,label:'Hidden group',resourceIds:[]});
+ v.geometry={x:0,y:0,w:20000,h:80};const r=preflight(p,s.id);
+ assert.ok(r.some(f=>f.code==='hidden'));assert.ok(!r.some(f=>f.code==='overlap'||f.code==='geometry'));assert.ok(!r.some(f=>f.code==='text-fit'));
+});

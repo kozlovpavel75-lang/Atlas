@@ -1,4 +1,14 @@
 // Pure graph layout; returns proposed positions without mutating the project.
+// Manual waypoint coordinates are absolute. Preserve both endpoints during
+// automatic layout, even when their connector is currently hidden.
+export function graphLayoutPins(sheet,graph){
+ const locked=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
+ const pins=new Set([...graph.nodes.values()].filter(e=>e.layoutPinned||e.parentGroupId!==undefined||locked.has(e.layerId)).map(e=>e.id));
+ for(const e of sheet.elements)if(e.kind==='connector'&&e.connection?.waypoints?.length&&['manual','curve','orthogonal'].includes(e.connection.mode)){
+   if(graph.nodes.has(e.from))pins.add(e.from);if(graph.nodes.has(e.to))pins.add(e.to);
+ }
+ return pins;
+}
 export function detectCommunities(graph,maxPasses=20){
   if(!Number.isInteger(maxPasses)||maxPasses<1||maxPasses>100)throw new Error('Invalid pass limit');
   const ids=[...graph.nodes.keys()].sort(), labels=new Map(ids.map(id=>[id,id]));
@@ -35,13 +45,11 @@ export function clusterLayout(graph,{gap=48,clusterGap=120,pinned=new Set()}={})
     const a=owner.get(id),b=owner.get(other);if(a!==b)links[a].set(b,(links[a].get(b)||0)+1);
   }
   const remaining=new Set(groups.map((_,i)=>i)),ordered=[];
-  let previous=0;
+  let previous=0,first=0;
   while(remaining.size){
-    let best=-1,score=-1;
-    for(const i of remaining){
-      const weight=ordered.length?(links[previous].get(i)||0):groups[i].length;
-      if(weight>score){best=i;score=weight;}
-    }
+    let best=-1,score=0;
+    if(ordered.length)for(const [i,weight] of links[previous])if(remaining.has(i)&&(weight>score||weight===score&&(best<0||i<best))){best=i;score=weight;}
+    if(best<0){while(!remaining.has(first))first++;best=first;}
     ordered.push(groups[best]);remaining.delete(best);previous=best;
   }
   for(const group of ordered){
@@ -68,7 +76,9 @@ export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
   if(root!==undefined&&!graph.nodes.has(root))throw new Error('Unknown root');
   if(root!==undefined){const index=ids.indexOf(root);ids.splice(index,1);ids.unshift(root);}
   const positions=new Map(),seen=new Set(),bounds=[];
-  let offset=Math.max(0,...[...pinned].filter(id=>graph.nodes.has(id)).map(id=>{const g=graph.nodes.get(id).geometry;return g.x+g.w+gap;}));
+  const origin=Math.max(0,...[...pinned].filter(id=>graph.nodes.has(id)).map(id=>{const g=graph.nodes.get(id).geometry;return g.x+g.w+gap;}));
+  const target=Math.max(800,Math.sqrt([...graph.nodes.values()].reduce((total,e)=>total+(e.geometry.w+gap*2)*(e.geometry.h+gap*2),0))*1.8);
+  let offset=origin,rowY=0,rowHeight=0;
   for(const hub of ids){
     if(seen.has(hub))continue;
     const rings=[[hub]],queue=[hub],depth=new Map([[hub,0]]);seen.add(hub);
@@ -83,8 +93,10 @@ export function radialLayout(graph,{root,gap=48,pinned=new Set()}={}){
     }
     if(!local.length)continue;
     const minX=Math.min(...local.map(p=>p.x)),minY=Math.min(...local.map(p=>p.y)),maxX=Math.max(...local.map(p=>p.x+p.w)),maxY=Math.max(...local.map(p=>p.y+p.h));
-    for(const p of local)positions.set(p.id,{x:p.x-minX+offset,y:p.y-minY});
-    bounds.push({ids:local.map(p=>p.id),x:offset,y:0,w:maxX-minX,h:maxY-minY});offset+=maxX-minX+gap*2;
+    const width=maxX-minX,height=maxY-minY;
+    if(offset>origin&&offset+width>origin+target){offset=origin;rowY+=rowHeight+gap*2;rowHeight=0;}
+    for(const p of local)positions.set(p.id,{x:p.x-minX+offset,y:p.y-minY+rowY});
+    bounds.push({ids:local.map(p=>p.id),x:offset,y:rowY,w:width,h:height});offset+=width+gap*2;rowHeight=Math.max(rowHeight,height);
   }
   return {positions,bounds};
 }
@@ -143,15 +155,26 @@ export function forceLayout(graph,{gap=48,pinned=new Set(),iterations=100}={}){
     }
   }
   // Final rectangle collision pass. Fixed nodes are obstacles, never moved.
-  const placed=nodes.filter(p=>p.fixed);
+  const placed=new Map();let right=-Infinity;
+  function place(p){
+    const key=Math.floor(p.x/k)+','+Math.floor(p.y/k),bucket=placed.get(key)??[];
+    bucket.push(p);placed.set(key,bucket);right=Math.max(right,p.x+p.w/2);
+  }
+  function collides(p){
+    const bx=Math.floor(p.x/k),by=Math.floor(p.y/k);
+    // A center farther than one cell cannot overlap: k covers the maximum diagonal plus gap.
+    for(let x=bx-1;x<=bx+1;x++)for(let y=by-1;y<=by+1;y++)for(const q of placed.get(x+','+y)??[])
+      if(Math.abs(p.x-q.x)<(p.w+q.w)/2+gap&&Math.abs(p.y-q.y)<(p.h+q.h)/2+gap)return true;
+    return false;
+  }
+  for(const p of nodes)if(p.fixed)place(p);
   for(const p of nodes.filter(p=>!p.fixed)){
-    const overlaps=q=>Math.abs(p.x-q.x)<(p.w+q.w)/2+gap&&Math.abs(p.y-q.y)<(p.h+q.h)/2+gap;
     const x=p.x,y=p.y;let attempt=0;
-    while(placed.some(overlaps)){
+    while(collides(p)){
       attempt++;const a=attempt*2.399963229728653,r=k*Math.sqrt(attempt);p.x=x+r*Math.cos(a);p.y=y+r*Math.sin(a);
-      if(attempt>10000){p.x=Math.max(...placed.map(q=>q.x+q.w/2))+p.w/2+gap;break;}
+      if(attempt>10000){p.x=right+p.w/2+gap;break;}
     }
-    placed.push(p);positions.set(p.id,{x:p.x-p.w/2,y:p.y-p.h/2});
+    place(p);positions.set(p.id,{x:p.x-p.w/2,y:p.y-p.h/2});
   }
   return {positions};
 }
@@ -184,3 +207,4 @@ export function layeredLayout(graph,{root,gap=48,levelGap=100,pinned=new Set()}=
  }
  return {positions,bounds};
 }
+

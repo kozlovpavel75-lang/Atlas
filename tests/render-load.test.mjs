@@ -39,3 +39,17 @@ test('tiny unlabeled connections stay selectable on screen and keep their arrow 
   assert.equal((svg.match(/M 0 0 L -10 -4 L -10 4 Z/g)??[]).length,2);
   assert.doesNotMatch(svg,/data-editor-paper/);
 });
+
+
+test('large LINK spatial routing keeps obstacles and crossing edges visible',()=>{
+ const p=createProject('Spatial','LINK'),s=p.sheets[0],layerId=s.layers[0].id;
+ const node=(id,x,y,w=100,h=70)=>({kind:'shape',id,layerId,label:id,geometry:{x,y,w,h},resourceIds:[]});
+ s.elements.push(node('a',0,0),node('b',400,0),node('block',200,-10,100,100),{id:'line',kind:'connector',layerId,from:'a',to:'b',resourceIds:[]});
+ const viewport={x:0,y:-150,w:550,h:300};
+ const route=svg=>svg.match(/data-element="line"[\s\S]*?<path[^>]*d="([^"]+)"/)?.[1];
+ const small=renderSheet(p,s.id,{viewport,selection:['line'],pixelsPerUnit:1});
+ for(let i=0;i<300;i++)s.elements.push(node('far'+i,10000+i*100,12000));
+ const large=renderSheet(p,s.id,{viewport,selection:['line'],pixelsPerUnit:1});
+ assert.ok(route(small.svg));assert.equal(route(large.svg),route(small.svg));
+ assert.doesNotMatch(large.svg,/data-element="far0"/);assert.ok(!large.warnings.includes('Route fallback: line'));
+});

@@ -23,7 +23,7 @@ function stylePatch(s={}){
   }return result;
 }
 function editable(sheet,layerId){const layer=record(sheet.layers,layerId);if(layer.locked||!layer.visible||layer.opacity===0)fail('Layer is not editable');return layer;}
-function selected(sheet,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');return ids.map(key=>{const e=record(sheet.elements,key);editable(sheet,e.layerId);return e;});}
+function selected(sheet,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');const elements=new Map(sheet.elements.map(e=>[e.id,e])),layers=new Map(sheet.layers.map(l=>[l.id,l]));return ids.map(key=>{const e=elements.get(key);if(!e)fail('Unknown record');const l=layers.get(e.layerId);if(!l||l.locked||!l.visible||l.opacity===0)fail('Layer is not editable');return e;});}
 export const resizeLimits=kind=>kind==='visual'?{minW:80,minH:60,max:10000}:kind==='rasterImage'?{minW:20,minH:15,max:10000}:['shape','flowLane'].includes(kind)?{minW:20,minH:15,max:1e6}:null;
 const movableFrames=new Set(['shape','visual','rasterImage','component','flowLane']);
 export function moveView(element,dx,dy){
@@ -95,9 +95,12 @@ export function executeCommand(session,cmd){
     }else if(cmd.type==='connect'){
       editable(s,cmd.layerId);const from=record(s.elements,cmd.from),to=record(s.elements,cmd.to);if(from.id===to.id||from.kind!=='shape'||to.kind!=='shape')fail('Invalid endpoints');createdId=id();const label=cmd.label===undefined?'':str(cmd.label,500);ops=[insert('elements',{id:createdId,kind:'connector',layerId:cmd.layerId,from:from.id,to:to.id,label,...(cmd.connection===undefined?{}:{connection:cmd.connection}),resourceIds:[],style:{stroke:'#315b71',opacity:1}},s.id)];
     }else if(cmd.type==='deleteViews'){
-      const items=selected(s,cmd.ids),ids=groupDescendants(s,items.map(e=>e.id));let changed=true;while(changed){changed=false;for(const e of s.elements)if(e.kind==='connector'&&!ids.has(e.id)&&(ids.has(e.from)||ids.has(e.to))){editable(s,e.layerId);ids.add(e.id);changed=true;}}
+      const items=selected(s,cmd.ids),ids=groupDescendants(s,items.map(e=>e.id)),incident=new Map();
+      for(const e of s.elements)if(e.kind==='connector')for(const endpoint of [e.from,e.to]){const list=incident.get(endpoint)??[];list.push(e);incident.set(endpoint,list);}
+      const queue=[...ids];for(let i=0;i<queue.length;i++)for(const e of incident.get(queue[i])??[])if(!ids.has(e.id)){editable(s,e.layerId);ids.add(e.id);queue.push(e.id);}
       ops=[...ids].map(key=>remove('elements',key,s.id));
     }
   }
   const changed=session.commit(cmd.type,ops);return {changed,revision:session.project.revision,...(createdId?{createdId}:{})};
 }
+

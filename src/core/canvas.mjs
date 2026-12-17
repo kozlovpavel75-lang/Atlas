@@ -11,6 +11,14 @@ export function zoomAt(v,cursor,factor,{min=.05,max=16}={}){
 }
 export function snapPoint(p,step){point(p);if(!finite(step)||step<=0)throw new Error('Invalid grid');return {x:Math.round(p.x/step)*step,y:Math.round(p.y/step)*step};}
 export function boundsOf(items){if(!items.length)return null;let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;for(const item of items){const g=rect(item);x=Math.min(x,g.x);y=Math.min(y,g.y);r=Math.max(r,g.x+g.w);b=Math.max(b,g.y+g.h);}return {x,y,w:r-x,h:b-y};}
+// Overview uses the bounds of every visible object, even when painting a
+// bounded sample. Sampling the first N cards produced misleading navigation.
+export function overviewSample(items,limit=800){
+ if(!Number.isInteger(limit)||limit<2||!Array.isArray(items))throw Error('Invalid overview limit');
+ const bounds=boundsOf(items.map(item=>item.g));
+ const sample=items.length<=limit?items: Array.from({length:limit},(_,i)=>items[Math.floor(i*(items.length-1)/(limit-1))]);
+ return {bounds,sample};
+}
 export function fitView(bounds,width,height,padding=32){rect(bounds);if(!finite(width)||!finite(height)||!finite(padding)||padding<0||width<=2*padding||height<=2*padding)throw new Error('Invalid viewport');const zoom=Math.min((width-2*padding)/bounds.w,(height-2*padding)/bounds.h,16);return {zoom,x:(width-bounds.w*zoom)/2-bounds.x*zoom,y:(height-bounds.h*zoom)/2-bounds.y*zoom};}
 // Shared shape catalogue. Normalized outlines keep attachment geometry and SVG in agreement.
 export const SHAPE_NAMES=Object.freeze({rect:'Прямокутник',round:'Картка',ellipse:'Еліпс',circle:'Коло',diamond:'Ромб',triangle:'Трикутник',hexagon:'Шестикутник',octagon:'Восьмикутник',parallelogram:'Паралелограм',trapezoid:'Трапеція',document:'Документ',database:'База даних',cloud:'Хмара',star:'Зірка',shield:'Щит',pin:'Мітка',person:'Особа',text:'Текст'});
@@ -68,3 +76,4 @@ export function routeOrthogonal(start,end,obstacles=[],{clearance=12,maxObstacle
   for(let k=0;k<n;k++){let u=-1,best=Infinity;for(let i=0;i<n;i++)if(!seen[i]&&dist[i]<best){u=i;best=dist[i];}if(u<0||u===b)break;seen[u]=1;const x=u%w,y=Math.floor(u/w),p=pos(u);for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){if(nx<0||nx>=w||ny<0||ny>=ys.length)continue;const v=at(nx,ny),q=pos(v);if(!valid[v]||seen[v]||!clear(p,q,boxes))continue;const cost=best+Math.abs(p.x-q.x)+Math.abs(p.y-q.y);if(cost<dist[v]){dist[v]=cost;prev[v]=u;}}}
   if(!Number.isFinite(dist[b]))return {ok:false,reason:'no-route',points:[]};const points=[];for(let i=b;i!==-1;i=prev[i])points.push(pos(i));return {ok:true,points:compact(points.reverse()),length:dist[b]};
 }
+

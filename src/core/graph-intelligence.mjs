@@ -1,10 +1,13 @@
 // Read-only graph analysis for existing ATLAS sheet records.
-export function buildGraph(sheet) {
+import {groupDescendants} from './groups.mjs';
+export function buildGraph(sheet,{includeCollapsed=false}={}) {
   const layers=new Set(sheet.layers.filter(l=>l.visible&&l.opacity!==0).map(l=>l.id));
-  const nodes=new Map(sheet.elements.filter(e=>e.kind==='shape'&&layers.has(e.layerId)).map(e=>[e.id,e]));
+  const hidden=includeCollapsed?new Set():groupDescendants(sheet,sheet.elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id));
+  const shown=e=>layers.has(e.layerId)&&e.style?.opacity!==0&&!hidden.has(e.id);
+  const nodes=new Map(sheet.elements.filter(e=>e.kind==='shape'&&shown(e)).map(e=>[e.id,e]));
   const edges=new Map();
   const adjacency=new Map([...nodes.keys()].map(id=>[id,new Set()]));
-  for(const e of sheet.elements) if(e.kind==='connector'&&layers.has(e.layerId)&&nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to){
+  for(const e of sheet.elements) if(e.kind==='connector'&&shown(e)&&nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to){
     if(e.id)edges.set(e.id,e);
     adjacency.get(e.from).add(e.to);adjacency.get(e.to).add(e.from);
   }
@@ -87,3 +90,4 @@ export function filterGraph(graph,{query='',category='',relation='',minimumDegre
  }else for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to))edges.add(id);
  return {nodes:matches,edges};
 }
+

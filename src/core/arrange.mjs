@@ -33,7 +33,8 @@ export function executeArrangeCommand(session,cmd){
   if(!cmd||!Object.hasOwn(allowed,cmd.type)||Object.keys(cmd).some(k=>!['type','revision','sheetId',...allowed[cmd.type]].includes(k)))fail('Unknown arrangement command or field');
   const p=session.project;if(p.revision!==cmd.revision)fail('Stale project revision');const s=p.sheets.find(s=>s.id===cmd.sheetId);if(!s)fail('Unknown sheet');
   const ids=cmd.type==='resize'?[cmd.elementId]:cmd.ids;if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('Invalid selection');
-  const items=ids.map(id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');if(e.kind!=='shape')fail('Only shapes supported');return e;});
+  const elementsById=new Map(s.elements.map(e=>[e.id,e])),layersById=new Map(s.layers.map(l=>[l.id,l]));
+  const items=ids.map(id=>{const e=elementsById.get(id),l=layersById.get(e?.layerId);if(!e||!l||l.locked||!l.visible||l.opacity===0)fail('Element is not editable');if(e.kind!=='shape')fail('Only shapes supported');return e;});
   let ops;
   if(cmd.type==='order'){
     const elements=reorderLayer(s.elements,ids,cmd.direction);ops=[{action:'replace',collection:'sheets',id:s.id,record:{...s,elements}}];
@@ -44,3 +45,4 @@ export function executeArrangeCommand(session,cmd){
   }
   return {changed:session.commit(cmd.type,ops),revision:session.project.revision};
 }
+

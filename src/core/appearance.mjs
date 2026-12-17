@@ -32,7 +32,8 @@ export function executeAppearanceCommand(session,cmd){
   if(cmd.type==='appearance'){
     if(!Array.isArray(cmd.ids)||!cmd.ids.length||new Set(cmd.ids).size!==cmd.ids.length)fail('Invalid selection');
     const a=validateAppearance(cmd.appearance);if(cmd.preserveTypography!==undefined&&typeof cmd.preserveTypography!=='boolean')fail('Invalid typography option');
-    ops=cmd.ids.map(id=>{const e=s.elements.find(e=>e.id===id),l=s.layers.find(l=>l.id===e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone({...((cmd.preserveTypography===true)?Object.fromEntries(Object.entries(e.appearance??{}).filter(([key])=>['fontSize','fontWeight'].includes(key))):{}),...a})}};});
+    const elements=new Map(s.elements.map(e=>[e.id,e])),layers=new Map(s.layers.map(l=>[l.id,l]));
+    ops=cmd.ids.map(id=>{const e=elements.get(id),l=layers.get(e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone({...((cmd.preserveTypography===true)?Object.fromEntries(Object.entries(e.appearance??{}).filter(([key])=>['fontSize','fontWeight'].includes(key))):{}),...a})}};});
   }else{
     if(!['screen','export'].includes(cmd.target))fail('Invalid background target');
     const backgrounds={...s.backgrounds,[cmd.target]:structuredClone(validateBackground(cmd.background))};ops=[{action:'replace',collection:'sheets',id:s.id,record:{...s,backgrounds}}];

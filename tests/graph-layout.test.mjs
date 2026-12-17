@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildGraph} from '../src/core/graph-intelligence.mjs';
-import {detectCommunities,clusterLayout,radialLayout,forceLayout,layeredLayout} from '../src/core/graph-layout.mjs';
+import {graphLayoutPins,detectCommunities,clusterLayout,radialLayout,forceLayout,layeredLayout} from '../src/core/graph-layout.mjs';
 function fixture(n){
  const elements=Array.from({length:n},(_,i)=>({id:String(i),kind:'shape',layerId:'a',geometry:{x:i*10,y:0,w:80+i%3,h:40}}));
  for(let i=1;i<n;i++)if(i%10!==0)elements.push({id:'e'+i,kind:'connector',layerId:'a',from:String(i-1),to:String(i)});
@@ -54,4 +54,21 @@ test('radial root appears only once, even when it is not the highest-degree node
 test('layered layout places the selected root on the first row',()=>{
  const s=fixture(9),g=buildGraph(s),{positions}=layeredLayout(g,{root:'4'});
  assert.ok(positions.get('4').y<positions.get('3').y);assert.ok(positions.get('3').y<positions.get('2').y);
+});
+
+
+test('auto layout retains endpoints of custom routes, even on hidden edge layers',()=>{
+ const s=fixture(9);s.layers.push({id:'hidden',visible:false,opacity:1});
+ s.elements.push({kind:'connector',id:'manual',layerId:'hidden',from:'2',to:'3',connection:{mode:'manual',waypoints:[{x:12,y:20}]}});
+ const graph=buildGraph(s,{includeCollapsed:true}),pins=graphLayoutPins(s,graph);
+ assert.deepEqual([...pins].sort(),['2','3']);
+ for(const layout of [clusterLayout,radialLayout,forceLayout,layeredLayout]){
+  const result=layout(graph,{pinned:pins});assert.ok(!result.positions.has('2'));assert.ok(!result.positions.has('3'));
+ }
+});
+test('radial layout packs disconnected components in rows rather than an unusable long strip',()=>{
+ const s=fixture(2000);s.elements=s.elements.filter(e=>e.kind==='shape');const {positions}=radialLayout(buildGraph(s));
+ const boxes=[...positions.values()];assert.equal(positions.size,2000);
+ assert.ok(Math.max(...boxes.map(b=>b.x))<20000);
+ assert.ok(Math.max(...boxes.map(b=>b.y))>0);
 });

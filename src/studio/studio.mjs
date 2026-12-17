@@ -1,5 +1,5 @@
 import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
-import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout} from '../core/graph-layout.mjs';
+import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout,graphLayoutPins} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
 import {createRelation} from '../core/link.mjs';
@@ -33,12 +33,12 @@ import {createProject, MODULES, resolvedLabel} from '../core/project.mjs';
 import {ProjectHistory} from '../core/history.mjs';
 import {executeCommand,moveView,resizeLimits} from '../core/commands.mjs';
 import {executeArrangeCommand} from '../core/arrange.mjs';
-import {executeGroupCommand,groupDescendants} from '../core/groups.mjs';
+import {executeGroupCommand,groupDescendants,groupBoundsIndex} from '../core/groups.mjs';
 import {executeAppearanceCommand} from '../core/appearance.mjs';
 import {builtinStyles,capturePaint,executePresentationCommand,SLIDE_FORMATS,setSlideFrame,arrangePresentationGrid,validateSlideFrame} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 import {fitTextBox,fontMeasure} from '../core/text-fit.mjs';
-import {zoomAt,screenToWorld} from '../core/canvas.mjs';
+import {zoomAt,screenToWorld,overviewSample} from '../core/canvas.mjs';
 import {dragGeometry,selectRectangle} from '../core/drag.mjs';
 const defaultSheetNames={LINK:'Граф зв’язків',GEO:'Карта',TIME:'Хронологія',STRUCTURE:'Ієрархія',FLOW:'Блок-схема',PLAN:'План',INFO:'Інфографіка',FREE:'Вільне полотно'};
 const $=id=>document.getElementById(id), ui=$('canvas'), ctx=document.createElement('canvas').getContext('2d');ctx.font='600 14px Arial';const measure=t=>ctx.measureText(t).width;
@@ -139,10 +139,17 @@ let miniVisible=false,miniCache=null,miniProjection=null;
 function miniUpdate(project,view){
  const active=project.sheets.find(s=>s.id===sheetId),supported=['LINK','STRUCTURE','FLOW','PLAN','INFO','FREE'].includes(active?.module),panel=$('miniMap'),toggle=$('miniMapToggle');toggle.hidden=!supported;toggle.setAttribute('aria-pressed',String(supported&&miniVisible));panel.hidden=!supported||!miniVisible;if(panel.hidden)return;
  const svg=$('miniMapSvg');if(!miniCache||miniCache.project!==project||miniCache.sheetId!==sheetId){
- const hidden=groupDescendants(active,active.elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id)),visible=new Set(active.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id)),nodes=active.elements.filter(e=>visible.has(e.layerId)&&!hidden.has(e.id)&&e.style?.opacity!==0&&e.kind!=='connector').map(e=>({e,g:e.kind==='planMark'?extraBox(e):e.geometry})).filter(o=>o.g&&[o.g.x,o.g.y,o.g.w,o.g.h].every(Number.isFinite)&&o.g.w>0&&o.g.h>0).slice(0,800);
- if(!nodes.length){svg.replaceChildren();miniProjection=null;miniCache=null;return;}
- const x=Math.min(...nodes.map(o=>o.g.x)),y=Math.min(...nodes.map(o=>o.g.y)),right=Math.max(...nodes.map(o=>o.g.x+o.g.w)),bottom=Math.max(...nodes.map(o=>o.g.y+o.g.h)),z=Math.min(184/Math.max(1,right-x),100/Math.max(1,bottom-y)),ox=(200-(right-x)*z)/2-x*z,oy=(116-(bottom-y)*z)/2-y*z;
- miniProjection={z,ox,oy};const make=(tag,attrs)=>{const n=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};const byId=new Map(nodes.map(o=>[o.e.id,o.g])),edges=[];for(const e of active.elements){if(e.kind!=='connector'||!visible.has(e.layerId)||hidden.has(e.id))continue;const a=byId.get(e.from),b=byId.get(e.to);if(a&&b&&edges.length<1000)edges.push(make('line',{x1:(a.x+a.w/2)*z+ox,y1:(a.y+a.h/2)*z+oy,x2:(b.x+b.w/2)*z+ox,y2:(b.y+b.h/2)*z+oy,stroke:'#8396a4','stroke-width':.65}));}
+ const hidden=groupDescendants(active,active.elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id)),visible=new Set(active.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id));
+ const groupGeometry=groupBoundsIndex(active);
+ const all=active.elements.filter(e=>visible.has(e.layerId)&&!hidden.has(e.parentGroupId)&&e.style?.opacity!==0&&e.kind!=='connector').map(e=>{
+  let g=e.kind==='planMark'?extraBox(e):e.geometry;
+  if(e.kind==='group'&&e.collapsed){const b=groupGeometry.get(e.id),padding=e.container?.padding??12;if(b)g={x:b.x-padding,y:b.y-padding-(e.container?.headerHeight??0),w:Math.max(160,Math.min(b.w+2*padding,280)),h:48};}
+  return {e,g};
+ }).filter(o=>o.g&&[o.g.x,o.g.y,o.g.w,o.g.h].every(Number.isFinite)&&o.g.w>0&&o.g.h>0);
+ const {bounds,sample:nodes}=overviewSample(all);
+ if(!bounds){svg.replaceChildren();miniProjection=null;miniCache=null;return;}
+ const {x,y,w,h}=bounds,z=Math.min(184/Math.max(1,w),100/Math.max(1,h)),ox=(200-w*z)/2-x*z,oy=(116-h*z)/2-y*z;
+ miniProjection={z,ox,oy};const make=(tag,attrs)=>{const n=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};const byId=new Map(all.map(o=>[o.e.id,o.g])),edges=[];for(const e of active.elements){if(e.kind!=='connector'||!visible.has(e.layerId)||e.style?.opacity===0||hidden.has(e.id))continue;const a=byId.get(e.from),b=byId.get(e.to);if(a&&b&&edges.length<1000)edges.push(make('line',{x1:(a.x+a.w/2)*z+ox,y1:(a.y+a.h/2)*z+oy,x2:(b.x+b.w/2)*z+ox,y2:(b.y+b.h/2)*z+oy,stroke:'#8396a4','stroke-width':.65}));}
  svg.replaceChildren(...edges,...nodes.map(({e,g})=>make('rect',{x:g.x*z+ox,y:g.y*z+oy,width:Math.max(1,g.w*z),height:Math.max(1,g.h*z),rx:1,fill:/^#[0-9a-f]{6}$/i.test(e.style?.fill??'')?e.style.fill:'#c5d4dd',stroke:'#8194a2','stroke-width':.5})));const frame=make('rect',{id:'miniMapViewport',fill:'#b78e3820',stroke:'#ac833c','stroke-width':1.5,'pointer-events':'none'});svg.append(frame);miniCache={project,sheetId,frame};}
  if(miniProjection&&miniCache){const {z,ox,oy}=miniProjection,{frame}=miniCache;for(const [k,v] of Object.entries({x:view.x*z+ox,y:view.y*z+oy,width:view.w*z,height:view.h*z}))frame.setAttribute(k,v);}
 }
@@ -152,7 +159,7 @@ $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return
 let graphFocus=null,graphFilter=null;
 function graphMetadata(){
  const entities=new Map(history.project.entities.map(e=>[e.id,e])),relations=new Map(history.project.relations.map(e=>[e.id,e]));
- return {nodeInfo:e=>{const f=entities.get(e.fact?.id);return {label:f?.label??e.label,category:f?.category??e.shape??'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=relations.get(e.fact?.id);return {type:f?.type??f?.label??e.label??'Лінія'};}};
+ return {nodeInfo:e=>{const f=e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;return {label:e.labelOverride??(e.fact?.kind==='entity'?f?.label:undefined)??e.label,category:f?.category||e.shape||'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=e.fact?.kind==='relation'?relations.get(e.fact.id):undefined;return {type:f?.type??e.labelOverride??f?.label??e.label??'Лінія'};}};
 }
 function activeGraphFilter(){return graphFilter?.owner===history&&graphFilter.sheetId===sheetId?graphFilter:null;}
 function graphFilterResult(graph,filter){
@@ -264,10 +271,13 @@ function refreshEntitySelect(){
   select.title=entities.length>1000?'Перші 1000 сутностей. Для пошуку скористайтеся пошуком проєкту.':'';
 }
 function syncActiveSheet(){
-  sheetId=sheet().id;
+  const requested=sheetId;sheetId=sheet().id;
+  if(requested!==sheetId)selected=[];
   if(drawOwner===history&&drawSheetId===sheetId)return;
-  if(drawOwner===history&&drawSheetId&&history.project.sheets.some(s=>s.id===drawSheetId))sheetCameras.set(drawSheetId,{...camera});
-  else {sheetCameras.clear();if(drawOwner!==history){live.reset();copiedPaint=null;}}
+  if(drawOwner===history){
+    if(drawSheetId&&history.project.sheets.some(s=>s.id===drawSheetId))sheetCameras.set(drawSheetId,{...camera});
+    else if(drawSheetId)sheetCameras.delete(drawSheetId);
+  }else {sheetCameras.clear();live.reset();copiedPaint=null;}
   // The first draw runs before fit(). Never use a map camera for an ordinary sheet.
   camera={...(sheetCameras.get(sheetId)??{x:0,y:0,zoom:1})};
   graphFilter=null;graphFocus=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';$('graphToolsToggle').setAttribute('aria-expanded','false');
@@ -286,7 +296,8 @@ function activateTab(target){
 function draw(){
   syncActiveSheet();
   if(!sheet().layers.some(l=>l.id===layerId))layerId=sheet().layers[0].id;
-  selected=selected.filter(id=>{const e=get(id);return e&&sheet().layers.some(l=>l.id===e.layerId&&l.visible&&l.opacity>0);});
+  const active=sheet(),hidden=groupDescendants(active,active.elements.filter(e=>e.kind==='group'&&e.collapsed).map(e=>e.id)),visibleLayers=new Set(active.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id));
+  selected=selected.filter(id=>{const e=get(id);return e&&visibleLayers.has(e.layerId)&&!hidden.has(e.parentGroupId);});
   $('title').textContent=history.project.title;
   $('documentState').dataset.dirty=String(dirty);
   $('documentState').title=dirty?'Є незбережені зміни':'Немає незбережених змін';
@@ -1028,7 +1039,7 @@ function refreshGraphTools(){
 function refreshGraphFilters(graph){
  const meta=graphMetadata(),options=(id,values,all)=>{
   const select=$(id),old=select.value,sorted=[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'uk'));
-  const opts=[new Option(all,''),...sorted.map(v=>new Option(v,v))];select.replaceChildren(...opts);select.value=sorted.includes(old)?old:'';
+  const opts=[new Option(all,''),...sorted.map(v=>new Option(v,v))];if(old&&!sorted.includes(old))opts.push(new Option(old+' (немає)',old));select.replaceChildren(...opts);select.value=old;
  };
  options('graphCategory',[...graph.nodes.values()].map(e=>meta.nodeInfo(e).category),'Усі категорії');
  options('graphRelation',[...graph.edges.values()].map(e=>meta.edgeInfo(e).type),'Усі зв’язки');
@@ -1087,8 +1098,9 @@ function toggleLayoutPins(items){
  dirty=history.commit(pin?'Закріпити об’єкти':'Зняти закріплення',ops)||dirty;draw();
 }
 function applyGraphLayout(mode,root){
-  const s=sheet(),graph=buildGraph(s);
-  const pinned=new Set([...graph.nodes.values()].filter(e=>e.layoutPinned||e.parentGroupId!==undefined||s.layers.find(l=>l.id===e.layerId)?.locked).map(e=>e.id));
+  const s=sheet(),graph=buildGraph(s,{includeCollapsed:true});
+  const pinned=graphLayoutPins(s,graph);if(root&&!graph.nodes.has(root))root=undefined;
+  if(!graph.nodes.size||pinned.size===graph.nodes.size){status('Немає доступних об’єктів для компонування: перевірте закріплення, групи й ручні маршрути');return;}
   const result=mode==='force'?forceLayout(graph,{pinned}):mode==='radial'?radialLayout(graph,{root,pinned}):mode==='layered'?layeredLayout(graph,{root,pinned}):clusterLayout(graph,{pinned});
   const ops=[];
   for(const [id,p] of result.positions){
@@ -1100,7 +1112,7 @@ function applyGraphLayout(mode,root){
 }
 function rename(){const e=chosen()[0],label=$('label').value.trim();if(chosen().length===1&&e?.kind==='time'&&label){const fact=history.project.events.find(f=>f.id===e.fact.id);dirty=updateEvent(history,{revision:history.project.revision,sheetId,id:e.id,label,date:fact.date,description:fact.description,category:fact.category,color:fact.color})||dirty;draw();return;}if(chosen().length===1&&e?.kind==='geo'&&label){dirty=updateGeo(history,{revision:history.project.revision,sheetId,id:e.id,label})||dirty;draw();return;}if(chosen().length!==1||!e||!label)return;if(!sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0))throw Error('Шар заблоковано');if(e.fact?.kind==='entity'){cmd(executeCommand,'renameEntity',{entityId:e.fact.id,label});return;}history.commit('rename',[{action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,label}}]);dirty=true;draw();}
 function fitText(){const ops=chosen().filter(e=>e.kind==='shape'&&sheet().layers.some(l=>l.id===e.layerId&&!l.locked&&l.visible&&l.opacity>0)).map(e=>{const f=fitTextBox(resolvedLabel(history.project,e),e.geometry,e.shape??'rect',fontMeasure(measure,e.appearance?.fontSize??14,e.appearance?.fontWeight??600),{lineHeight:(e.appearance?.fontSize??14)*1.28,maxWidth:Math.max(600,e.geometry.w)});return {action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,geometry:{...e.geometry,w:f.w,h:f.h}}};});const changed=history.commit('fit text',ops);dirty||=changed;draw();}
-const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(selected.length)edit('deleteViews',{ids:selected});selected=[];draw();},group:styleGroup,ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),preserveTypography:true,appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:shapeIds(),mode:$('alignMode').value}),order:()=>arrange('order',{ids:shapeIds(),direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
+const buttons={new:newProject, demo:()=>{if(!dirty||confirm('Замінити поточний проєкт?'))fullDemo();}, fit, undo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.undo()||dirty;draw();},redo:()=>{cancelInline();gesture=null;setTool('select');dirty=history.redo()||dirty;draw();},addSheet:()=>{const r=cmd(executeCommand,'sheet',{module:$('module').value,name:defaultSheetNames[$('module').value]},false);sheetId=r.createdId;layerId=sheet().layers[0].id;selected=[];draw();fit();}, addLayer:()=>{const id=uuid();history.commit('layer',[{action:'insert',collection:'layers',sheetId,record:{id,name:'Шар '+(sheet().layers.length+1),visible:true,locked:false,opacity:1}}]);layerId=id;dirty=true;draw();},rename,fitText,delete:()=>{if(selected.length)edit('deleteViews',{ids:selected});selected=[];draw();},group:styleGroup,ungroup:()=>{const e=chosen()[0];if(e?.kind==='group'){group('ungroup',{groupId:e.id});pick(null);}},collapse:()=>{const e=chosen()[0];if(e?.kind==='group')group('collapseGroup',{groupId:e.id,collapsed:!e.collapsed});},style:()=>pres('applyStyle',{styleId:$('preset').value,ids:shapeIds()}),paint:()=>edit('style',{ids:shapeIds(),style:{fill:$('fill').value,opacity:Number($('opacity').value)}}),effects:()=>{const c=$('effectColor').value;decor('appearance',{ids:shapeIds(),preserveTypography:true,appearance:{...($('gradient').checked?{gradient:{from:$('fill').value,to:c,angle:45}}:{}),...($('halo').checked?{halo:{color:c,opacity:.65,radius:20}}:{}),...($('shadow').checked?{shadow:{color:'#000000',opacity:.35,radius:10,dx:4,dy:6}}:{}),strokeWidth:Number($('strokeWidth').value),dash:$('dash').value}});},background:()=>{const k=$('backgroundKind').value,c=$('backgroundColor').value;decor('background',{target:$('backgroundTarget').value,background:{kind:k,color:c,...(['dots','lines'].includes(k)?{grid:{color:'#6d879c',step:20,opacity:.35}}:k==='gradient'?{gradient:{from:c,to:'#b8d4e8',angle:45}}:{})}});},legend:()=>pres('legend',{legend:{mode:'auto',scope:'sheet',ids:[],dimensions:['category','confidence','symbol','color'],rows:[],position:{x:80,y:440},visible:!sheet().legendConfig?.visible,pinned:false}}),align:()=>arrange('align',{ids:shapeIds(),mode:$('alignMode').value}),order:()=>arrange('order',{ids:shapeIds(),direction:$('orderMode').value}),entity:()=>{const r=cmd(executeCommand,'entity',{label:$('newLabel').value.trim()||'Сутність',category:'Об’єкт'});$('entities').value=r.createdId;},entityView:()=>{if(!$('entities').value)throw Error('Створіть сутність');const r=edit('shape',{layerId,shape:'round',entityId:$('entities').value,geometry:{x:80,y:240,w:200,h:80}},false);pick(r.createdId);},detach:()=>{if(chosen().length===1)edit('detach',{elementId:chosen()[0].id});},export:()=>{const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));a.href=url;a.download='atlas-sheet.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}};
 async function nativeAction(fn){
   if(nativeBusy)return;finishInline();if(gesture){gesture=null;draw();}nativeBusy=true;document.body.inert=true;
   try{await checkpoint;await fn();}catch(e){status(e.message);}finally{nativeBusy=false;document.body.inert=false;}
@@ -1153,7 +1165,7 @@ if(native){
 for(const [id,fn] of Object.entries(buttons))$(id).onclick=()=>act(fn);
 if(native){
   $('demo').onclick=()=>{ $('nativeOptions').open=false;void replaceProject(buttons.demo); };
-  $('export').onclick=()=>void nativeAction(async()=>{if(currentOsm()&&!confirm('Онлайн-підкладка OSM не включається до експорту. Продовжити?'))return;const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id);if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
+  $('export').onclick=()=>void nativeAction(async()=>{if(currentOsm()&&!confirm('Онлайн-підкладка OSM не включається до експорту. Продовжити?'))return;const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
 }
 function setTool(next){
   tool=next;factConnection=false;for(const b of document.querySelectorAll('[data-preset]'))b.setAttribute('aria-pressed',String(next==='preset:'+b.dataset.preset));for(const b of document.querySelectorAll('[data-free-tool]'))b.setAttribute('aria-pressed',String(next==='free-'+b.dataset.freeTool));$('freeFinish').hidden=!next.startsWith('free-')||next==='free-pencil';$('freeFinish').disabled=true;ui.querySelector('[data-free-draft]')?.remove();planDraft=[];planCursor=null;planLastClick=null;ui.querySelector('[data-plan-draft]')?.remove();ui.querySelector('[data-opening-preview]')?.remove();$('planFinish').hidden=!['plan-room','plan-route'].includes(next);$('planFinish').disabled=true;for(const b of document.querySelectorAll('[data-plan-tool]'))b.setAttribute('aria-pressed',String(b.dataset.planTool==='select'?next==='select':next==='plan-'+b.dataset.planTool));pending=null;pendingAnchor=undefined;pendingWaypoints=[];lastCanvasClick=null;geoDraft=[];geoCursor=null;geoLastClick=null;ui.querySelector('[data-geo-draft]')?.remove();$('geoFinish').hidden=!['geo-line','geo-arrow','geo-polygon'].includes(next);$('geoFinish').disabled=true;

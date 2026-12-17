@@ -1,8 +1,8 @@
 import {shapeTextFraction} from './canvas.mjs';
+const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 // Unicode-aware wrapping with injected measurement (Canvas in the renderer).
 export function wrapText(text,width,measure){
   if(typeof text!=='string'||text.length>10000||!Number.isFinite(width)||width<=0||typeof measure!=='function')throw new Error('Invalid text layout');
-  const segmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
   const lines=[];
   for(const paragraph of text.split(/\r?\n/)){
     let line='';
@@ -10,7 +10,7 @@ export function wrapText(text,width,measure){
       const joined=line?line+' '+word:word;
       if(measure(joined)<=width){line=joined;continue;}
       if(line){lines.push(line);line='';}
-      for(const {segment} of segmenter.segment(word)){
+      for(const {segment} of graphemes.segment(word)){
         if(line&&measure(line+segment)>width){lines.push(line);line='';}
         line+=segment;
       }
@@ -46,7 +46,7 @@ export function boundedText(text,width,measure,maxLines){
   for(let i=0;i<visible.length;i++){
     const omitted=i===cap-1&&lines.length>cap;
     if(!omitted&&measure(visible[i])<=width)continue;
-    const chunks=Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(visible[i]),v=>v.segment);
+    const chunks=Array.from(graphemes.segment(visible[i]),v=>v.segment);
     while(chunks.length&&measure(chunks.join('').trimEnd()+'…')>width)chunks.pop();
     visible[i]=measure('…')<=width?chunks.join('').trimEnd()+'…':'';
   }

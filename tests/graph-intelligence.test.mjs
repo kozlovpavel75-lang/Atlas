@@ -34,3 +34,13 @@ test('Filters combine normalized labels, categories, tags and relation types wit
  assert.deepEqual([...filterGraph(g,{mode:'brokers'}).nodes],['1','2','3']);
  assert.deepEqual(s,before);
 });
+
+
+test('graph analysis and filters exclude transparent shapes, transparent edges and collapsed members',()=>{
+ const s=fixture(7);s.elements[1].style={opacity:0};s.elements[3].parentGroupId='group';s.elements[4].parentGroupId='group';
+ s.elements.push({id:'group',kind:'group',layerId:'a',collapsed:true});
+ s.elements.find(e=>e.id==='e4').style={opacity:0};
+ const g=buildGraph(s);assert.deepEqual([...g.nodes.keys()],['0','2','5','6']);assert.equal(g.edges.size,0);
+ assert.ok(!filterGraph(g,{query:'1'}).nodes.has('1'));
+ const layout=buildGraph(s,{includeCollapsed:true});assert.ok(layout.nodes.has('3'));assert.ok(!layout.nodes.has('1'));assert.ok(!layout.edges.has('e4'));
+});
