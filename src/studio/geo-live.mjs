@@ -5,7 +5,9 @@ export function liveMap(native,changed){
  const cache=new Map(),failed=new Map(),off=new Set();let timer=null,busy=false,blocked=false,scope='',wanted=[],signature='',generation=0,state='offline',eligible=false,viewport=null;
  const notify=s=>{if(state!==s){state=s;changed();}};
  const stopTimer=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
- const schedule=(delay=300)=>{stopTimer();if(eligible&&!blocked&&!busy&&wanted.some(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t))))timer=setTimeout(()=>{timer=null;void pump();},delay);};
+ const retryMs=30000;
+ const expire=()=>{const now=Date.now();for(const [key,at] of failed)if(now-at>=retryMs)failed.delete(key);};
+ const schedule=(delay=300)=>{stopTimer();if(!eligible||blocked||busy)return;expire();const missing=wanted.filter(t=>!cache.has(tileKey(t)));if(!missing.length)return;const now=Date.now(),wait=Math.min(...missing.map(t=>Math.max(0,(failed.get(tileKey(t))??-Infinity)+retryMs-now)));timer=setTimeout(()=>{timer=null;expire();void pump();},Math.max(delay,wait));timer?.unref?.();};
  async function pump(){
   if(!eligible||blocked||busy)return;
   const tiles=wanted.filter(t=>!cache.has(tileKey(t))&&!failed.has(tileKey(t))).slice(0,4);if(!tiles.length)return;
@@ -20,7 +22,7 @@ export function liveMap(native,changed){
    if(!eligible){state='offline';return;}
    state=wanted.some(t=>cache.has(tileKey(t)))?'online':'unavailable';changed();
   }catch{if(epoch===generation){for(const t of tiles)failed.set(tileKey(t),Date.now());notify('unavailable');}}
-  finally{busy=false;schedule(350);}
+  finally{while(failed.size>128)failed.delete(failed.keys().next().value);busy=false;schedule(350);}
  }
  return {
   update(key,view,zoom,allow){const next=!!native?.visibleOsm&&allow&&!off.has(key);if(key!==scope||next!==eligible){generation++;scope=key;eligible=next;signature='';wanted=[];stopTimer();if(!next)state='offline';}
