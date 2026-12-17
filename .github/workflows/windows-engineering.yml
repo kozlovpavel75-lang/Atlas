@@ -1,6 +1,9 @@
 name: ATLAS Windows Engineering
 
 on:
+  push:
+    branches: [atlas-1.0-foundation]
+    paths: ['scripts/stage-engineering.mjs']
   workflow_dispatch:
     inputs:
       include_standard:
@@ -87,7 +90,7 @@ jobs:
       - name: Upload verified Windows Engineering packages
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-Engineering-dev43-Windows-x64
+          name: ATLAS-Engineering-dev44-Windows-x64
           path: |
             out/engineering/*Standard-x64.exe
             out/engineering/*Portable-x64.zip
@@ -96,3 +99,4 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+

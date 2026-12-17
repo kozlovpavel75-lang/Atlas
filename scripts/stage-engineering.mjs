@@ -1,7 +1,7 @@
 import {cp,mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {rolldown} from 'rolldown';
-export const VERSION='1.0.0-dev.43';
+export const VERSION='1.0.0-dev.44';
 export const GUIDE='ENGINEERING_WINDOWS.uk.md';
 export const PACKAGE_DOCS=[GUIDE,'USER_GUIDE_1.0.uk.md','ARCHITECTURE_1.0.uk.md','REQUIREMENTS_1.0.uk.md','ACCEPTANCE_1.0.uk.md','THIRD_PARTY.md','THIRD_PARTY_NOTICES.txt'];
 // The new studio uses native ESM + Node built-ins only, not the legacy Vite dist.
@@ -29,3 +29,4 @@ export async function stageEngineering(root,dest){
   await writeFile(path.join(dest,'package.json'),JSON.stringify({name:'atlas-engineering',productName:'ATLAS Engineering',version:VERSION,private:true,main:'desktop/main.cjs',atlasEngineering:true,author:'ATLAS',description:'ATLAS engineering preview — not release 1.0'},null,2)+'\n',{flag:'wx'});
   return {electronVersion:metadata.devDependencies.electron,version:VERSION};
 }
+
