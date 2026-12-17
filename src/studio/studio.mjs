@@ -164,9 +164,18 @@ $('slideSetup').onclick=()=>{const d=$('slideDialog'),f=sheet().slideFrame??{w:1
 $('miniMapToggle').onclick=()=>{miniVisible=!miniVisible;drawCanvas();};$('miniMapClose').onclick=()=>{miniVisible=false;$('miniMap').hidden=true;$('miniMapToggle').setAttribute('aria-pressed','false');};
 $('miniMapSvg').addEventListener('pointerdown',event=>{if(!miniProjection)return;const rect=event.currentTarget.getBoundingClientRect(),scale=Math.min(rect.width/200,rect.height/116),x=(event.clientX-rect.left-(rect.width-200*scale)/2)/scale,y=(event.clientY-rect.top-(rect.height-116*scale)/2)/scale,{z,ox,oy}=miniProjection;camera.x=ui.clientWidth/2-(x-ox)/z*camera.zoom;camera.y=ui.clientHeight/2-(y-oy)/z*camera.zoom;drawCanvas(history.project,true);});
 let graphFocus=null,graphFilter=null;
+// History sheets are immutable; graph focus and filter controls only read these indexes.
+const graphIndexes=new WeakMap(),graphFacts=new WeakMap();
+function studioGraph(s){
+ let index=graphIndexes.get(s);
+ if(!index){index={graph:buildGraph(s),elements:new Map(s.elements.map(e=>[e.id,e]))};graphIndexes.set(s,index);}
+ return index;
+}
 function graphMetadata(){
- const entities=new Map(history.project.entities.map(e=>[e.id,e])),relations=new Map(history.project.relations.map(e=>[e.id,e]));
- return {nodeInfo:e=>{const f=e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;return {label:e.labelOverride??(e.fact?.kind==='entity'?f?.label:undefined)??e.label,category:f?.category||e.shape||'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=e.fact?.kind==='relation'?relations.get(e.fact.id):undefined;return {type:f?.type??e.labelOverride??f?.label??e.label??'Лінія'};}};
+ const project=history.project,cached=graphFacts.get(project);if(cached)return cached;
+ const entities=new Map(project.entities.map(e=>[e.id,e])),relations=new Map(project.relations.map(e=>[e.id,e]));
+ const metadata={nodeInfo:e=>{const f=e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;return {label:e.labelOverride??(e.fact?.kind==='entity'?f?.label:undefined)??e.label,category:f?.category||e.shape||'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=e.fact?.kind==='relation'?relations.get(e.fact.id):undefined;return {type:f?.type??e.labelOverride??f?.label??e.label??'Лінія'};}};
+ graphFacts.set(project,metadata);return metadata;
 }
 function activeGraphFilter(){return graphFilter?.owner===history&&graphFilter.sheetId===sheetId?graphFilter:null;}
 function graphFilterResult(graph,filter){
@@ -176,7 +185,7 @@ function graphFilterResult(graph,filter){
 function paintGraphFocus(){
  const focus=graphFocus?.owner===history&&graphFocus.sheetId===sheetId?graphFocus:null,filter=activeGraphFilter();
  if(!focus&&!filter)return;
- const s=sheet(),graph=buildGraph(s),elements=new Map(s.elements.map(e=>[e.id,e]));
+ const {graph,elements}=studioGraph(sheet());
  let visible=null;
  if(focus){
   const valid=graph.nodes.has(focus.root)&&(!focus.end||graph.nodes.has(focus.end));
@@ -1116,7 +1125,7 @@ for(const [id,factor] of [['zoomIn',1.22],['zoomOut',1/1.22]]){
 }
 function refreshGraphTools(){
  const s=sheet(),active=s.module==='LINK';$('graphToolsToggle').hidden=!active;$('linkGraphTools').hidden=!active||$('graphToolsToggle').getAttribute('aria-expanded')!=='true';if(!active)return;
- const graph=buildGraph(s),nodes=chosen().filter(e=>graph.nodes.has(e.id)),count=graph.nodes.size;
+ const {graph}=studioGraph(s),nodes=chosen().filter(e=>graph.nodes.has(e.id)),count=graph.nodes.size;
  if(!$('linkGraphTools').hidden)refreshGraphFilters(graph);
  $('graphStats').textContent=count+' об’єктів · '+graph.edges.size+' зв’язків';
  $('graphFocusSelected').disabled=nodes.length!==1;$('graphPathSelected').disabled=nodes.length!==2;

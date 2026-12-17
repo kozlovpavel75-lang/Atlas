@@ -4,6 +4,7 @@ import {extraBox,renderExtra,planOrder,renderPlanCaption} from './flow-plan-rend
 import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
+import {isHistorySnapshot} from './history.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
@@ -160,13 +161,11 @@ function obstacleIndex(entries){
   return found;
  };
 }
-// Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
-export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot}={}){
-  validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
-  if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot});
-  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly,measure});
-  if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport:target==='export'&&geoSnapshot?geoSnapshot.viewport:viewport,onlineRaster:target==='export'&&geoSnapshot?geoSnapshot.tiles:onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions,exportVisible:target==='export'&&!!geoSnapshot});
-  const warnings=[],defs=[],parts=[],edgeHandles=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
+// Keep one recent sheet scene per live immutable project; mutable previews never
+// enter the cache. Selection, viewport, text measurement and paint stay local.
+const recentScenes=new WeakMap();
+function prepareScene(project,sheet){
+  const warnings=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
   const getLabel=e=>typeof e.labelOverride==='string'?e.labelOverride:e.fact?(facts.get(e.fact.kind+':'+e.fact.id)?.label??''):e.label??'';
   const visible=e=>!!layers.get(e.layerId)?.visible&&opacity(layers.get(e.layerId).opacity)>0&&opacity(e.style?.opacity)>0;
@@ -204,18 +203,33 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     const key=JSON.stringify([a,b].sort()),list=parallel.get(key)??[];list.push({id:e.id,reverse:a>b});parallel.set(key,list);
   }
   for(const list of parallel.values())if(list.length>1){list.sort((a,b)=>a.id.localeCompare(b.id));list.forEach((v,i)=>parallelSlots.set(v.id,{index:i,count:list.length,reverse:v.reverse}));}
+  for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
+  const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal','auto'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
+  const effects=shapes.flatMap(e=>{const a=e.appearance;if(!a?.shadow&&!a?.halo)return [];const b=e.geometry,pad=Math.max((a.strokeWidth??2)/2,...[a.shadow,a.halo].filter(Boolean).map(v=>v.radius*2+Math.max(Math.abs(v.dx??0),Math.abs(v.dy??0))+16));return [{x:b.x-pad,y:b.y-pad,w:b.w+2*pad,h:b.h+2*pad}];});
+  const boxes=[...shapeMap.values(),...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])];
+  const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
+  const legendCols=Math.min(sheet.legendConfig?.columns??(legend.length>10?2:1),Math.max(1,legend.length)),legendRowsPerCol=Math.ceil(Math.min(legend.length,200)/legendCols),legendW=248*legendCols,legendH=40+legendRowsPerCol*22;
+  const areaFor=extra=>boundsOf([boundsOf([...boxes,...extra])??{x:0,y:0,w:1000,h:650},...(legend.length?[{...lp,w:legendW,h:legendH}]:[])]);
+  const screenArea=areaFor([]),exportArea=effects.length?areaFor(effects):screenArea;
+  return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
+}
+// Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
+export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot}={}){
+  const immutable=isHistorySnapshot(project);if(!immutable)validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
+  if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot});
+  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly,measure});
+  if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport:target==='export'&&geoSnapshot?geoSnapshot.viewport:viewport,onlineRaster:target==='export'&&geoSnapshot?geoSnapshot.tiles:onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions,exportVisible:target==='export'&&!!geoSnapshot});
+  const recent=immutable?recentScenes.get(project):undefined;
+  const scene=recent?.sheet===sheet?recent.scene:prepareScene(project,sheet);
+  if(immutable&&recent?.sheet!==sheet)recentScenes.set(project,{sheet,scene});
+  const {warnings:baseWarnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache}=scene;
+  const warnings=[...baseWarnings],defs=[],parts=[],edgeHandles=[];
+  const area=target==='export'?exportArea:screenArea;
   // Indexed occupied caption rectangles avoid quadratic label collisions.
   const captionBins=new Map(),cell=220;
   function captionCells(b){const keys=[];for(let x=Math.floor(b.x/cell);x<=Math.floor((b.x+b.w)/cell);x++)for(let y=Math.floor(b.y/cell);y<=Math.floor((b.y+b.h)/cell);y++)keys.push(x+','+y);return keys;}
   function registerCaption(b){for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
-  for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
-  const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal','auto'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
-  const effects=target==='export'?shapes.flatMap(e=>{const a=e.appearance;if(!a?.shadow&&!a?.halo)return [];const b=e.geometry,pad=Math.max((a.strokeWidth??2)/2,...[a.shadow,a.halo].filter(Boolean).map(v=>v.radius*2+Math.max(Math.abs(v.dx??0),Math.abs(v.dy??0))+16));return [{x:b.x-pad,y:b.y-pad,w:b.w+2*pad,h:b.h+2*pad}];}):[];
-  const bounds=boundsOf([...shapeMap.values(),...effects,...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])])??{x:0,y:0,w:1000,h:650};
-  const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
-  const legendCols=Math.min(sheet.legendConfig?.columns??(legend.length>10?2:1),Math.max(1,legend.length)),legendRowsPerCol=Math.ceil(Math.min(legend.length,200)/legendCols),legendW=248*legendCols,legendH=40+legendRowsPerCol*22;
-  const area=boundsOf([bounds,...(legend.length?[{...lp,w:legendW,h:legendH}]:[])]);
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
   const g=viewport??(sheet.page&&target==='export'?{x:0,y:0,...sheet.page}:{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)});if(!validViewport(g))throw Error('Invalid viewport');
   if(boundsOnly)return {bounds:g,warnings};
@@ -241,26 +255,35 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(connection&&(aId!==e.from||bId!==e.to))connection={...connection,...(aId!==e.from?{start:undefined}:{}),...(bId!==e.to?{end:undefined}:{})};
       const slot=parallelSlots.get(e.id);if(slot)connection=parallelConnection(a,b,connection,slot.index,slot.count,slot.reverse);
       const automatic=['auto','orthogonal'].includes(connection?.mode??'auto');
-      const stops=connection?.waypoints??[],obs=automatic?localObstacles(a,b,aId,bId,stops):[];
-      // Early culling only when the full local routing envelope misses the
-      // canvas; explicit routes are always culled by their actual points.
-      if(cull&&automatic&&!stops.length){
-        const envelope=[a,b,...obs],left=Math.min(...envelope.map(o=>o.x))-16,top=Math.min(...envelope.map(o=>o.y))-16,right=Math.max(...envelope.map(o=>o.x+o.w))+16,bottom=Math.max(...envelope.map(o=>o.y+o.h))+16;
-        if(disjoint(left,top,right,bottom))continue;
+      const stops=connection?.waypoints??[];
+      let cached=routeCache.get(e.id),obs;
+      if(!cached){
+        obs=automatic?localObstacles(a,b,aId,bId,stops):[];
+        const envelope=automatic&&!stops.length?[a,b,...obs]:null;
+        cached={envelope:envelope&&[Math.min(...envelope.map(o=>o.x))-16,Math.min(...envelope.map(o=>o.y))-16,Math.max(...envelope.map(o=>o.x+o.w))+16,Math.max(...envelope.map(o=>o.y+o.h))+16]};
+        if(immutable&&routeCache.size<12000)routeCache.set(e.id,cached);
       }
-      const ak=groups.has(aId)?'rect':kind(items.get(aId)),bk=groups.has(bId)?'rect':kind(items.get(bId));
-      let routed=connectionRoute(a,ak,b,bk,connection,obs);
-      if(automatic&&routed.ok){
-        // A long detour can extend outside its original spatial query.
-        // Verify against every obstacle along the actual path, then retry once.
-        const p=routed.points,x0=Math.min(...p.map(v=>v.x))-8,y0=Math.min(...p.map(v=>v.y))-8,x1=Math.max(...p.map(v=>v.x))+8,y1=Math.max(...p.map(v=>v.y))+8;
-        const encountered=obstaclesIn(x0,y0,x1,y1,aId,bId);
-        if(!routeClear(p,encountered,8)){
-          routed=connectionRoute(a,ak,b,bk,connection,[...new Set([...obs,...encountered])]);
-          if(routed.ok){const q=routed.points,all=obstaclesIn(Math.min(...q.map(v=>v.x))-8,Math.min(...q.map(v=>v.y))-8,Math.max(...q.map(v=>v.x))+8,Math.max(...q.map(v=>v.y))+8,aId,bId);if(!routeClear(q,all,8))routed={...routed,ok:false};}
+      if(cull&&cached.envelope&&disjoint(...cached.envelope))continue;
+      let routed=cached.routed;
+      if(!routed){
+        obs??=automatic?localObstacles(a,b,aId,bId,stops):[];
+        const ak=groups.has(aId)?'rect':kind(items.get(aId)),bk=groups.has(bId)?'rect':kind(items.get(bId));
+        routed=connectionRoute(a,ak,b,bk,connection,obs);
+        if(automatic&&routed.ok){
+          // A long detour can extend outside its original spatial query.
+          // Verify against every obstacle along the actual path, then retry once.
+          const p=routed.points,x0=Math.min(...p.map(v=>v.x))-8,y0=Math.min(...p.map(v=>v.y))-8,x1=Math.max(...p.map(v=>v.x))+8,y1=Math.max(...p.map(v=>v.y))+8;
+          const encountered=obstaclesIn(x0,y0,x1,y1,aId,bId);
+          if(!routeClear(p,encountered,8)){
+            routed=connectionRoute(a,ak,b,bk,connection,[...new Set([...obs,...encountered])]);
+            if(routed.ok){const q=routed.points,all=obstaclesIn(Math.min(...q.map(v=>v.x))-8,Math.min(...q.map(v=>v.y))-8,Math.max(...q.map(v=>v.x))+8,Math.max(...q.map(v=>v.y))+8,aId,bId);if(!routeClear(q,all,8))routed={...routed,ok:false};}
+          }
         }
+        cached.routed=routed;
+        const p=routed.points;
+        cached.bounds=[Math.min(...p.map(v=>v.x)),Math.min(...p.map(v=>v.y)),Math.max(...p.map(v=>v.x)),Math.max(...p.map(v=>v.y))];
       }
-      const {start,end}=routed,points=routed.points;if(cull&&disjoint(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y))))continue;
+      const {start,end}=routed,points=routed.points;if(cull&&disjoint(...cached.bounds))continue;
       if(!routed.ok)warnings.push('Route fallback: '+e.id);
       const d=connectionPath(points,connection?.mode==='curve'),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
       const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');

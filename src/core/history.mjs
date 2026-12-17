@@ -13,6 +13,12 @@ const copy = structuredClone;
 const error = message => { throw new Error(message); };
 const freeze = obj => { if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) { for (const v of Object.values(obj)) freeze(v); Object.freeze(obj); } return obj; };
 
+// Only history-owned, validated and recursively frozen snapshots are trusted.
+// A caller's shallow-frozen object must never bypass render validation.
+const snapshots=new WeakSet();
+function snapshot(project){freeze(project);snapshots.add(project);return project;}
+export const isHistorySnapshot=project=>snapshots.has(project);
+
 // Fenwick tree of available array slots. Used for large ordered insertion and
 // deletion runs so restoring history never requires thousands of array splices.
 function slots(n){
@@ -105,14 +111,14 @@ function apply(project, ops, charge=()=>{}){
   }
   if(!inverse.length)return {project,inverse:[]};
   next.revision=project.revision+1;charge(countRecords(next));validateProject(next);
-  return {project:freeze(next),inverse:inverse.reverse()};
+  return {project:snapshot(next),inverse:inverse.reverse()};
 }
 
 export class ProjectHistory {
   #project; #undo=[]; #redo=[]; #journal=[]; #limit; #bytes; #used=0;
   constructor(project,{limit=200,bytes=32*1024*1024}={}) {
     if (!Number.isSafeInteger(limit)||limit<1||!Number.isSafeInteger(bytes)||bytes<1) error('Invalid history budget');
-    this.#project=freeze(validateProject(copy(project))); this.#limit=limit; this.#bytes=bytes;
+    this.#project=snapshot(validateProject(copy(project))); this.#limit=limit; this.#bytes=bytes;
   }
   // Persist only reversible records and journal; budgets are bounded on restore.
   snapshot(){return copy({version:1,projectId:this.#project.id,revision:this.#project.revision,limit:this.#limit,bytes:this.#bytes,undo:this.#undo.map(({label,ops})=>({label,ops})),redo:this.#redo.map(({label,ops})=>({label,ops})),journal:this.#journal});}
