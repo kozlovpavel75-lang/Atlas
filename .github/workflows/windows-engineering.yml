@@ -6,7 +6,7 @@ on:
       include_standard:
         description: Also build and verify the Standard installer
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:core
+        env:
+          ATLAS_REQUIRE_PACKAGING_DEPS: "1"
       - name: Prepare verified NSIS toolchain
         if: github.event_name == 'push' || inputs.include_standard
         shell: pwsh
@@ -43,6 +45,30 @@ jobs:
           if ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.include_standard }}' -eq 'true') { npm run package:engineering }
           else { npm run package:engineering -- --portable-only }
           if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - name: Verify package identities and SHA256
+        shell: pwsh
+        run: |
+          $expected = @('ATLAS-Engineering-1.0.0-dev.45-Portable-x64.zip')
+          if ('${{ inputs.include_standard }}' -eq 'true') {
+            $expected += 'ATLAS-Engineering-1.0.0-dev.45-Standard-x64.exe'
+          }
+          $seen = @()
+          foreach ($line in (Get-Content out/engineering/SHA256SUMS.txt)) {
+            if ($line -notmatch '^([a-f0-9]{64})  ([A-Za-z0-9.-]+)$') { throw 'Invalid checksum line' }
+            $hash = $Matches[1]; $file = $Matches[2]
+            if ($file -notin $expected -or $file -in $seen) { throw 'Unexpected or duplicate package' }
+            $actual = (Get-FileHash (Join-Path 'out/engineering' $file) -Algorithm SHA256).Hash
+            if ($actual -ne $hash) { throw "Package checksum mismatch: $file" }
+            $seen += $file
+          }
+          if ($seen.Count -ne $expected.Count) { throw 'Missing package checksum' }
+      - name: Generate editable demo project
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'ATLAS-MAYAK-Feature-Demo.atlas'
+          node scripts/create-feature-demo.mjs $demo
+          if ($LASTEXITCODE) { throw 'Demo project generation failed' }
+          "ATLAS_TEST_DEMO=$demo" >> $env:GITHUB_ENV
       - name: Install, run and remove Standard
         if: github.event_name == 'push' || inputs.include_standard
         shell: pwsh
@@ -63,13 +89,6 @@ jobs:
           if ($remove.ExitCode -or (Test-Path "$location\ATLAS.exe") -or (Test-Path $arp) -or !(Test-Path $keep)) {
             throw 'Standard uninstallation failed'
           }
-      - name: Generate editable demo project
-        shell: pwsh
-        run: |
-          $demo = Join-Path $env:RUNNER_TEMP 'ATLAS-MAYAK-Feature-Demo.atlas'
-          node scripts/create-feature-demo.mjs $demo
-          if ($LASTEXITCODE) { throw 'Demo project generation failed' }
-          "ATLAS_TEST_DEMO=$demo" >> $env:GITHUB_ENV
       - name: Move and run Portable
         shell: pwsh
         run: |
@@ -84,10 +103,22 @@ jobs:
           npm run test:desktop
           if ($LASTEXITCODE -or !(Test-Path "$moved\data\profile")) { throw 'Portable smoke failed' }
 
+      - name: Relocate Portable again with existing local profile
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'MovedAtlasPortable'
+          $new = Join-Path $env:RUNNER_TEMP 'Relocated Atlas Portable'
+          Set-Content (Join-Path $old 'data\profile\atlas-relocation-check.txt') 'portable profile preserved'
+          Move-Item $old $new
+          $env:ATLAS_TEST_EXE = Join-Path $new 'ATLAS.exe'
+          $env:ATLAS_TEST_PORTABLE = '1'
+          node scripts/smoke-portable-relocation.mjs
+          if ($LASTEXITCODE) { throw 'Portable profile relocation failed' }
+
       - name: Upload verified Windows Engineering packages
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-Engineering-dev44-Windows-x64
+          name: ATLAS-Engineering-dev45-Windows-x64
           path: |
             out/engineering/*Standard-x64.exe
             out/engineering/*Portable-x64.zip
