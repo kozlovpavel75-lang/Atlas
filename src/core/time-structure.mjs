@@ -10,9 +10,9 @@ export function dateBounds(d){
     if(typeof s!=='string')fail('Date required');
     const m=s.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/);
     if(m){const y=+m[1],mo=+(m[2]??1),dd=+(m[3]??1);if(y<1000||y>9998||mo<1||mo>12||dd<1||dd>31)fail('Invalid date');const a=Date.UTC(y,mo-1,dd);if(new Date(a).getUTCDate()!==dd)fail('Invalid date');return [a,m[3]?a+day-1:m[2]?Date.UTC(y,mo,1)-1:Date.UTC(y+1,0,1)-1];}
-    const t=s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/);if(!t)fail('Use ISO date or timestamp with timezone');value(t[1]);if(+t[2]>23||+t[3]>59||+(t[4]??0)>59||!Number.isFinite(Date.parse(s)))fail('Invalid timestamp');const a=Date.parse(s);return [a,a+(t[4]===undefined?59999:s.includes('.')?0:999)];
+    const t=s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/);if(!t)fail('Use ISO date or timestamp with timezone');value(t[1]);if(+t[2]>23||+t[3]>59||+(t[4]??0)>59||!Number.isFinite(Date.parse(s)))fail('Invalid timestamp');const a=Date.parse(s);return [a,a+(t[4]===undefined?59999:t[5]?10**(3-t[5].length)-1:999)];
   }
-  const a=value(d.start);if(d.kind==='exact'){if(d.end!==undefined)fail('Exact date has no end');return a;}const b=value(d.end);if(b[1]<a[0])fail('Reversed interval');return [a[0],b[1]];
+  const a=value(d.start);if(d.kind==='exact'){if(d.end!==undefined)fail('Exact date has no end');return a;}if(d.kind==='approximate'&&d.end===undefined)return a;const b=value(d.end);if(b[1]<a[0])fail('Reversed interval');return [a[0],b[1]];
 }
 // Split an existing fact without changing its precision or original offset.
 export function splitEventInstant(value=''){
@@ -22,6 +22,10 @@ export function splitEventInstant(value=''){
 export function localEventOffset(date,time){
   const d=new Date(date+'T'+time);
   if(!Number.isFinite(d.getTime()))return '';
+  // A local time in a DST gap is normalized by Date. Do not silently
+  // assign an offset to a nonexistent local clock reading.
+  const parts=time.match(/^(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/);
+  if(!parts||d.getHours()!==+parts[1]||d.getMinutes()!==+parts[2]||d.getSeconds()!==+(parts[3]??0))return '';
   const offset=-d.getTimezoneOffset(),abs=Math.abs(offset);
   return (offset<0?'-':'+')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0');
 }
@@ -45,7 +49,7 @@ export function timeline(p,s,{participantId,from,to,category,confidence,minSourc
   const a=from?dateBounds({kind:'exact',start:from})[0]:-Infinity,b=to?dateBounds({kind:'exact',start:to})[1]:Infinity;if(a>b)fail('Reversed filter');const facts=new Map(p.events.map(e=>[e.id,e])),layers=new Map(s.layers.map(l=>[l.id,l]));const rows=[];
   for(const e of s.elements){const l=layers.get(e.layerId),f=facts.get(e.fact?.kind==='event'?e.fact.id:null);if(e.kind!=='time'||!l?.visible||l.opacity===0||e.style?.opacity===0||!f||participantId&&!f.participantIds.includes(participantId))continue;const bounds=dateBounds(f.date);if(category&&f.category!==category||confidence&&(f.confidence??'unverified')!==confidence||(f.sourceIds?.length??0)<minSources)continue;if(bounds?(bounds[1]<a||bounds[0]>b):(!includeUnknown&&(from||to)))continue;rows.push({id:e.id,event:f,bounds,opacity:l.opacity*(e.style?.opacity??1)});}return rows.sort((a,b)=>(a.bounds?.[0]??Infinity)-(b.bounds?.[0]??Infinity));
 }
-export function temporalOverlaps(rows,limit=200){const out=[],dated=rows.filter(r=>r.bounds).sort((a,b)=>a.bounds[0]-b.bounds[0]);for(let i=0;i<dated.length;i++){for(let j=i+1;j<dated.length&&dated[j].bounds[0]<=dated[i].bounds[1];j++){if(dated[i].event.id===dated[j].event.id)continue;if(out.length>=limit)return {pairs:out,truncated:true};out.push([dated[i].id,dated[j].id]);}}return {pairs:out,truncated:false};}
+export function temporalOverlaps(rows,limit=200){const out=[],seen=new Set(),dated=rows.filter(r=>{if(!r.bounds||seen.has(r.event.id))return false;seen.add(r.event.id);return true;}).sort((a,b)=>a.bounds[0]-b.bounds[0]);for(let i=0;i<dated.length;i++){for(let j=i+1;j<dated.length&&dated[j].bounds[0]<=dated[i].bounds[1];j++){if(dated[i].event.id===dated[j].event.id)continue;if(out.length>=limit)return {pairs:out,truncated:true};out.push([dated[i].id,dated[j].id]);}}return {pairs:out,truncated:false};}
 const types=['direct','functional','temporary','ownership','appointment'];
 export function structureRelationRecords(project,{layerId,from,to,type,validFrom,validTo,weight}){
   if(from?.fact?.kind!=='entity'||to?.fact?.kind!=='entity'||from.fact.id===to.fact.id||!types.includes(type))fail('Invalid structure endpoints or type');
@@ -89,6 +93,38 @@ export function setTimelineView(h,{revision,sheetId,mode}){const s=sheetOf(h,rev
 
 export function validateTimelineSettings(v){if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['from','to','category','confidence','minSources','participantId','includeUnknown','group','links','compact','compareFrom','compareTo'].includes(k)))fail('Invalid timeline settings');for(const k of ['from','to','compareFrom','compareTo'])if(v[k]!==undefined)dateBounds({kind:'exact',start:v[k]});for(const [a,b] of [['from','to'],['compareFrom','compareTo']])if(v[a]&&v[b]&&dateBounds({kind:'exact',start:v[a]})[0]>dateBounds({kind:'exact',start:v[b]})[1])fail('Reversed period');for(const k of ['category','participantId'])if(v[k]!==undefined&&(typeof v[k]!=='string'||v[k].length>200))fail('Invalid timeline filter');if(v.confidence!==undefined&&!['confirmed','hypothesis','disputed','unverified'].includes(v.confidence))fail('Invalid confidence');if(v.minSources!==undefined&&(!Number.isInteger(v.minSources)||v.minSources<0||v.minSources>10000))fail('Invalid source count');if(v.group!==undefined&&!['category','confidence','none'].includes(v.group))fail('Invalid lanes');for(const k of ['includeUnknown','links','compact'])if(v[k]!==undefined&&typeof v[k]!=='boolean')fail('Invalid timeline option');return v;}
 export function setTimelineSettings(h,{revision,sheetId,settings}){const s=sheetOf(h,revision,sheetId,'TIME');validateTimelineSettings(settings);return h.commit('Timeline settings',[replace('sheets',{...s,timelineSettings:structuredClone(settings)})]);}
-export function timelineDensity(rows,count=12){if(!Number.isInteger(count)||count<1||count>60)fail('Invalid bins');const dated=rows.filter(r=>r.bounds),unknown=rows.length-dated.length;if(!dated.length)return {bins:[],unknown};const start=Math.min(...dated.map(r=>r.bounds[0])),end=Math.max(...dated.map(r=>r.bounds[0])),step=Math.max(1,Math.ceil((end-start+1)/count)),bins=Array.from({length:Math.min(count,Math.floor((end-start)/step)+1)},(_,i)=>({start:start+i*step,end:Math.min(end,start+(i+1)*step-1),count:0}));for(const r of dated)bins[Math.min(bins.length-1,Math.floor((r.bounds[0]-start)/step))].count++;return {bins,unknown};}
+// An explicit filter defines the visible UTC scale, not just inclusion.
+// Long events spanning the filter are clipped only for drawing; facts stay intact.
+export function timelineRange(rows,settings={}){
+ let min=Infinity,max=-Infinity;
+ for(const r of rows)if(r.bounds){min=Math.min(min,r.bounds[0]);max=Math.max(max,r.bounds[1]);}
+ const from=settings.from?dateBounds({kind:'exact',start:settings.from})[0]:undefined,to=settings.to?dateBounds({kind:'exact',start:settings.to})[1]:undefined;
+ if(!Number.isFinite(min)&&from===undefined&&to===undefined)return null;
+ const start=from??(Number.isFinite(min)?min:to),end=to??(Number.isFinite(max)?max:from);
+ return {start,end:Math.max(start,end),span:Math.max(1,end-start)};
+}
+export function clipTimelineBounds(bounds,range){
+ if(!bounds||!range||bounds[1]<range.start||bounds[0]>range.end)return null;
+ return {start:Math.max(bounds[0],range.start),end:Math.min(bounds[1],range.end),before:bounds[0]<range.start,after:bounds[1]>range.end};
+}
+export function formatTimelineTick(value,step){
+ const iso=new Date(value).toISOString();
+ return iso.slice(0,step>=day?10:step>=60000?16:step>=1000?19:23).replace('T',' ');
+}
+export function timelineTicks(range,count=5){
+ if(!range)return [];
+ const span=range.end-range.start,n=Math.min(Math.max(1,count-1),Math.max(1,span)),step=span/n;
+ return Array.from({length:span===0?1:n+1},(_,i)=>{const value=Math.round(range.start+step*i);return {value,label:formatTimelineTick(value,step)};});
+}
+export function timelineDensity(rows,count=12,settings={}){
+ if(!Number.isInteger(count)||count<1||count>60)fail('Invalid bins');
+ const dated=rows.filter(r=>r.bounds),unknown=rows.length-dated.length;
+ const range=timelineRange(settings.from||settings.to?dated:dated.map(r=>({...r,bounds:[r.bounds[0],r.bounds[0]]})),settings);
+ if(!range)return {bins:[],unknown,carriedIn:0};
+ const {start,end}=range,step=Math.max(1,Math.ceil((end-start+1)/count)),bins=Array.from({length:Math.min(count,Math.floor((end-start)/step)+1)},(_,i)=>({start:start+i*step,end:Math.min(end,start+(i+1)*step-1),count:0}));
+ let carriedIn=0;
+ for(const r of dated){const t=r.bounds[0];if(t<start){carriedIn++;continue;}if(t>end)continue;bins[Math.min(bins.length-1,Math.floor((t-start)/step))].count++;}
+ return {bins,unknown,carriedIn};
+}
 export function compareTimelinePeriods(p,s,settings=s.timelineSettings??{}){const {from,to,compareFrom,compareTo}=settings;if(!from||!to||!compareFrom||!compareTo)return null;const filters={...settings,includeUnknown:false},a=timeline(p,s,filters),b=timeline(p,s,{...filters,from:compareFrom,to:compareTo}),counts=new Map();for(const [key,items] of [['a',a],['b',b]])for(const r of items){const category=r.event.category||'Інші події',row=counts.get(category)??{category,a:0,b:0};row[key]++;counts.set(category,row);}return {a:a.length,b:b.length,rows:[...counts.values()].sort((a,b)=>a.category<b.category?-1:a.category>b.category?1:0)};}
 

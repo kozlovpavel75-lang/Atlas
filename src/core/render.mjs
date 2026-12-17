@@ -163,7 +163,7 @@ function obstacleIndex(entries){
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot}={}){
   validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
   if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot});
-  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly});
+  if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly,measure});
   if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport:target==='export'&&geoSnapshot?geoSnapshot.viewport:viewport,onlineRaster:target==='export'&&geoSnapshot?geoSnapshot.tiles:onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions,exportVisible:target==='export'&&!!geoSnapshot});
   const warnings=[],defs=[],parts=[],edgeHandles=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));

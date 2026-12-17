@@ -462,6 +462,33 @@ try {
   await window.locator('#redo').click();equal(await canvas.locator('[data-kind="group"]').count(),1);
   check('named color group and atomic undo/redo in packaged Studio');
 
+  await window.locator('#addSheet').click();await window.locator('[data-pick-module="TIME"]').click();
+  await window.locator('#timeQuickAdd').click();
+  const eventDialog=window.locator('.time-event-dialog[open]'),ef=k=>eventDialog.locator('[data-event="'+k+'"]');
+  await ef('label').fill('Timed QA event');await ef('kind').selectOption('interval');
+  await ef('day').fill('2026-12-17');await ef('clock').fill('09:15:30.1');await ef('zone').fill('+02:00');
+  await ef('end').fill('2026-12-17');await ef('end-clock').fill('11:45:59.999');await ef('end-zone').fill('+02:00');
+  await ef('confidence').selectOption('confirmed');
+  await ef('photo').setInputFiles({name:'event.png',mimeType:'image/png',buffer:Buffer.from(fixtureTile(),'base64')});
+  await eventDialog.locator('[data-event=preview]:not([hidden])').waitFor();await ef('save').click();
+  const event=canvas.locator('[data-kind="time"]').filter({hasText:'Timed QA event'});
+  await event.waitFor({state:'attached'});
+  ok((await event.textContent()).includes('09:15:30.1+02:00'));
+  ok((await event.textContent()).includes('11:45:59.999+02:00'));
+  equal(await event.locator('image').count(),1);
+  await window.locator('#timeRange').click();await window.locator('#timeFilterPrecise').check();
+  await window.locator('#timeFrom').fill('2026-12-17T10:00+02:00');await window.locator('#timeTo').fill('2026-12-17T11:00+02:00');
+  await window.locator('#timeFilterSave').click();
+  for(const mode of ['scale','lanes','cards']){
+    await window.locator('#timeViewMenu summary').click();await window.locator('[data-time-view="'+mode+'"]').click();
+    equal(await event.locator('image').count(),1);
+    if(mode!=='cards'){equal(await canvas.locator('[data-clipped="start"]').count(),1);equal(await canvas.locator('[data-clipped="end"]').count(),1);}
+  }
+  await window.locator('#timeRange').click();ok(await window.locator('#timeFilterPrecise').isChecked());
+  equal(await window.locator('#timeFrom').inputValue(),'2026-12-17T10:00+02:00');await window.locator('#timeFilterCancel').click();
+  await event.dblclick();equal(await ef('clock').inputValue(),'09:15:30.1');equal(await ef('end-clock').inputValue(),'11:45:59.999');await ef('cancel').click();
+  check('time precision, original UTC offsets, photo across views and clipped exact range');
+
   await window.locator('#addSheet').click();await window.locator('[data-pick-module="PLAN"]').click();
   await window.locator('#emptyCanvasAction').click();
   await canvas.dragTo(canvas,{sourcePosition:{x:170,y:180},targetPosition:{x:480,y:390}});

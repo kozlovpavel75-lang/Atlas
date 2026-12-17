@@ -48,3 +48,75 @@ test('time interval displays both original clocks and offsets on timeline cards,
     assert.match(svg,/2026-12-17 10:45:59\.999\+02:00/);
   }
 });
+
+import {timelineRange,timelineTicks,clipTimelineBounds} from '../src/core/time-structure.mjs';
+import {encodeProject,decodeProject} from '../src/core/container.mjs';
+test('fractional precision follows recorded digits and approximate date need not invent an end',()=>{
+ const a=Date.parse('2026-12-17T09:15:30.100+02:00');
+ assert.deepEqual(dateBounds({kind:'exact',start:'2026-12-17T09:15:30.1+02:00'}),[a,a+99]);
+ assert.deepEqual(dateBounds({kind:'exact',start:'2026-12-17T09:15:30.10+02:00'}),[a,a+9]);
+ assert.deepEqual(dateBounds({kind:'exact',start:'2026-12-17T09:15:30.100+02:00'}),[a,a]);
+ assert.deepEqual(dateBounds({kind:'approximate',start:'2026-12'}),dateBounds({kind:'exact',start:'2026-12'}));
+ assert.throws(()=>dateBounds({kind:'interval',start:'2026-12'}));
+ assert.equal(dateBounds({kind:'exact',start:'2026-12-17T09:15+02:00'})[0],dateBounds({kind:'exact',start:'2026-12-17T07:15Z'})[0]);
+});
+test('automatic local offsets reject nonexistent daylight-saving time, not an explicit offset',()=>{
+ const old=process.env.TZ;
+ try{
+  process.env.TZ='Europe/Kyiv';
+  assert.equal(localEventOffset('2026-03-29','03:30'),'');
+  assert.equal(localEventOffset('2026-03-29','04:30'),'+03:00');
+  assert.equal(composeEventInstant({date:'2026-03-29',time:'03:30',zone:'+02:00'}),'2026-03-29T03:30+02:00');
+ }finally{if(old===undefined)delete process.env.TZ;else process.env.TZ=old;}
+});
+test('filtered scale clips long intervals while retaining original endpoints and precise ticks',()=>{
+ const rows=[{bounds:dateBounds({kind:'interval',start:'2025',end:'2027'})}];
+ const settings={from:'2026-12-17T09:15:00.000+02:00',to:'2026-12-17T09:15:00.004+02:00'};
+ const range=timelineRange(rows,settings),ticks=timelineTicks(range,10);
+ assert.equal(range.span,4);assert.equal(ticks.length,5);
+ assert.equal(new Set(ticks.map(t=>t.label)).size,5);
+ assert.equal(ticks[0].label,'2026-12-17 07:15:00.000');assert.equal(ticks.at(-1).label,'2026-12-17 07:15:00.004');
+ assert.deepEqual(clipTimelineBounds(rows[0].bounds,range),{start:range.start,end:range.end,before:true,after:true});
+ assert.equal(clipTimelineBounds([0,1],range),null);
+ assert.equal(timelineTicks({start:range.start,end:range.start,span:1}).length,1);
+});
+test('event photos and reliability render in all card views; exact filter survives native roundtrip',async()=>{
+ const h=new ProjectHistory(createProject('T','TIME')),s=h.project.sheets[0],req=()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id});
+ const date={kind:'interval',start:'2026-12-17T09:00+02:00',end:'2026-12-17T12:00+02:00'};
+ addEvent(h,{...req(),label:'Portrait event',date,category:'Public category',description:'PRIVATE NOTES',confidence:'confirmed',photoData:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM1sAAAAASUVORK5CYII='});
+ const settings={from:'2026-12-17T10:00+02:00',to:'2026-12-17T11:00+02:00',compact:true};
+ setTimelineSettings(h,{...req(),settings});
+ for(const mode of ['cards','scale','lanes']){
+  setTimelineView(h,{...req(),mode});
+  const r=renderSheet(h.project,s.id,{target:'export'});
+  assert.match(r.svg,/<image[^>]+clip-path=/);assert.match(r.svg,/Підтверджено/);assert.match(r.svg,/Public category/);assert.doesNotMatch(r.svg,/PRIVATE NOTES|NaN|Infinity|data-element/);
+  if(mode!=='cards'){assert.match(r.svg,/data-clipped="start"/);assert.match(r.svg,/data-clipped="end"/);}
+  assert.match(r.svg,/2026-12-17 09:00\+02:00/);assert.match(r.svg,/2026-12-17 12:00\+02:00/);
+ }
+ const {project}=await decodeProject(await encodeProject(h.project));
+ assert.deepEqual(project.sheets[0].timelineSettings,settings);assert.deepEqual(project.events[0].date,date);
+});
+test('density distinguishes carried-in intervals from starts within the selected period',()=>{
+ const settings={from:'2026-12-17T09:00Z',to:'2026-12-17T12:00Z'},rows=[
+  {bounds:dateBounds({kind:'interval',start:'2026-12-17T08:00Z',end:'2026-12-17T10:00Z'})},
+  {bounds:dateBounds({kind:'exact',start:'2026-12-17T10:30Z'})},{bounds:null}];
+ const data=timelineDensity(rows,12,settings);
+ assert.equal(data.carriedIn,1);assert.equal(data.unknown,1);assert.equal(data.bins.reduce((n,b)=>n+b.count,0),1);
+ assert.equal(data.bins[0].start,dateBounds({kind:'exact',start:settings.from})[0]);
+ assert.equal(data.bins.at(-1).end,dateBounds({kind:'exact',start:settings.to})[1]);
+});
+test('duplicate views of the same event do not inflate temporal overlap pairs',()=>{
+ const bounds=[0,10],rows=[{id:'a1',event:{id:'a'},bounds},{id:'a2',event:{id:'a'},bounds},{id:'b1',event:{id:'b'},bounds}];
+ assert.deepEqual(temporalOverlaps(rows),{pairs:[['a1','b1']],truncated:false});
+});
+test('dense lane cards have distinct tracks and warnings are independent of viewport',()=>{
+ const h=new ProjectHistory(createProject('T','TIME')),s=h.project.sheets[0],req=()=>({revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id});
+ for(let i=0;i<14;i++)addEvent(h,{...req(),label:'Long title '.repeat(38)+i,date:{kind:'exact',start:'2026-12-17T09:00Z'},category:'Same category'});
+ setTimelineView(h,{...req(),mode:'lanes'});
+ const full=renderSheet(h.project,s.id),partial=renderSheet(h.project,s.id,{viewport:{x:0,y:0,w:1440,h:400}}),bounds=renderSheet(h.project,s.id,{boundsOnly:true});
+ assert.deepEqual(full.warnings,partial.warnings);assert.deepEqual(full.warnings,bounds.warnings);
+ const cards=[...full.svg.matchAll(/data-kind="time"[^>]*><title>.*?<\/title><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)];
+ assert.equal(cards.length,14);
+ const ys=cards.map(c=>Number(c[2]));assert.ok(ys.slice(1).every((y,i)=>y-ys[i]>=136));
+ assert.ok(full.warnings.length===14);
+});

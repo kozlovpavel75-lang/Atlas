@@ -110,7 +110,11 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
-      item('Дата',[fact?.date?.start,fact?.date?.end].filter(Boolean).map(value=>value.replace('T',' ')).join(' – '));
+      if(kind==='event'&&fact?.date){
+        const d=fact.date;
+        item('Точність',({unknown:'Невідома',exact:'Точна',approximate:'Приблизна',interval:'Період'})[d.kind]);
+        if(d.kind!=='unknown'){item(d.end?'Дата / початок':'Дата / час',d.start?.replace('T',' '));if(d.end)item('Завершення',d.end.replace('T',' '));}
+      }
       item('Виміри',measurement(e,s));
       item('На схемі',e.cardDisplay?.summary);
       item('Достовірність',fact?.confidence&&confidence[fact.confidence]+(Number.isFinite(fact.confidenceScore)?' · '+fact.confidenceScore.toFixed(2):''));
