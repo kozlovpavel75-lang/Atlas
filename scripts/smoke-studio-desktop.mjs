@@ -91,6 +91,35 @@ try {
   await canvas.click({ position: { x: 180, y: 140 } });
   await window.locator('#canvasLabel').fill('Protected demonstration');
   await window.locator('#canvasLabel').press('Enter');
+  // Verify the actual renderer at common Windows display scales without
+  // modifying the saved diagram or its history.
+  const originalBounds=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getBounds());
+  const propertiesButton=window.locator('#workspaceProperties');
+  const propertiesWasOpen=(await propertiesButton.getAttribute('aria-pressed'))==='true';
+  if(!propertiesWasOpen)await propertiesButton.click();
+  try {
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1000,720));
+    for(const scale of [1,1.25,1.5]){
+      await app.evaluate(({BrowserWindow},scale)=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(scale),scale);
+      await window.clock.runFor(100);
+      const inspector=window.locator('.panel.right');
+      await inspector.waitFor({state:'visible'});
+      const label=inspector.locator('label.field').filter({hasText:'Ширина'}).first();
+      await label.waitFor({state:'visible'});
+      ok(await label.evaluate(e=>{const span=e.querySelector('span'),input=e.querySelector('input');return span.getBoundingClientRect().width>=62&&input.getBoundingClientRect().width>=60;}));
+      await window.locator('#shapePicker summary').click();
+      await window.clock.runFor(60);
+      ok(await window.locator('#shapePicker > div').evaluate(e=>{const b=e.getBoundingClientRect(),a=e.closest('.stage').getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1&&b.height>50;}));
+      await window.keyboard.press('Escape');
+      equal(await window.locator('#shapePicker').evaluate(e=>e.open),false);
+      ok(await window.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('.stage').getBoundingClientRect().width>160));
+    }
+  } finally {
+    await app.evaluate(({BrowserWindow},bounds)=>{const w=BrowserWindow.getAllWindows()[0];w.webContents.setZoomFactor(1);w.setBounds(bounds);},originalBounds);
+    await window.clock.runFor(100);
+    if(!propertiesWasOpen&&(await propertiesButton.getAttribute('aria-pressed'))==='true')await propertiesButton.click();
+  }
+  check('responsive inspector and shape picker at 100, 125 and 150 percent zoom');
   const viewBox=async()=>(await canvas.locator('svg').getAttribute('viewBox')).split(' ').map(Number);
   const cameraArea=await canvas.boundingBox();
   const empty=[cameraArea.x+cameraArea.width*.55,cameraArea.y+cameraArea.height*.68];

@@ -485,13 +485,126 @@ header.topbar{min-height:48px;padding-block:5px}
  .detail-nav button{font-size:11px;padding-inline:3px}
 }
 `;
+// CSS pixels are used deliberately: browser zoom and Windows scaling reduce
+// the effective viewport without changing the user's saved panel widths.
+const responsiveCss=`
+body{--danger:#ffaaa0;--warning:#ffd19a}
+body[data-ui-theme=light]{--danger:#a62d2c;--warning:#89520d}
+body[data-ui-theme=contrast]{--danger:#ffb7ae;--warning:#ffdc58}
+#warnings{color:var(--warning)}
+dialog [role=alert],dialog [data-event=error],dialog [data-card=error],#groupError{color:var(--danger)}
+header.topbar,.sheetbar{min-width:0;flex-wrap:wrap}
+header.topbar{position:relative;z-index:12}
+.sheetbar{position:relative;z-index:11}
+.document-title{min-width:100px}
+.top-actions,.workspace-actions{flex-wrap:wrap;min-width:0;max-width:100%}
+.workspace-actions{justify-content:flex-end}
+.top-menu[open]>div,.view-settings[open]>.view-options,.canvas-toolbar details[open]>div{
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-width:0;
+}
+.top-menu[open]>div,.view-settings[open]>.view-options{width:240px;max-width:calc(100vw - 12px)}
+.view-options select{width:100%}
+.panel{overflow-x:hidden}
+.panel :where(details,section,form,.atlas-section,.detail-body,.row,.field,.layer){min-width:0;max-width:100%}
+.panel :where(input,select,textarea,button){max-width:100%}
+.panel :where(input[type=file],textarea){width:100%}
+.panel :where(summary,label,button){overflow-wrap:break-word;word-break:normal}
+.panel .row,.panel .layer{flex-wrap:wrap}
+.panel .row>label{flex:1 1 108px;min-width:0}
+.panel .row>button{flex:1 1 72px;white-space:normal}
+.panel .row>select,.panel .row>input:not([type=checkbox]):not([type=color]){flex:1 1 100px;min-width:0}
+.panel .field{flex-wrap:wrap}
+.panel .field>span{flex:1 0 100px;max-width:100%;min-width:0;overflow-wrap:normal;word-break:normal}
+.panel .field>input,.panel .field>select,.panel .field>textarea{flex:1 1 100px;width:0;min-width:0;max-width:100%}
+.panel .field>input[type=color]{flex:0 0 48px;width:48px}
+.panel .field>input[type=checkbox]{flex:0 0 auto;width:auto}
+.panel .atlas-context-top>div:last-child{min-width:0;flex:1}
+.atlas-context-meta{overflow-wrap:anywhere}
+.panel .detail-body:not(:empty){grid-template-columns:minmax(0,1fr)}
+.panel .detail-body :where(button,select,textarea){max-width:100%;min-width:0}
+.panel .detail-body button{overflow-wrap:break-word}
+.detail-nav button{flex:1 1 auto;white-space:normal;text-align:center}
+.atlas-section .tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+.atlas-section .tools button{white-space:normal}
+.atlas-section pre{white-space:pre-wrap;overflow-wrap:anywhere}
+dialog:is(.object-card-dialog,.module-picker,.chart-picker,.atlas-search,#groupDialog){max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable}
+.object-card-dialog .row,#groupDialog .row{flex-wrap:wrap;align-items:flex-end;gap:8px}
+.object-card-dialog .row>label{flex:1 1 135px;min-width:0;overflow-wrap:break-word}
+.object-card-dialog .row>button,#groupDialog .row>button{flex:1 1 105px;white-space:normal}
+.object-card-dialog :where(input,select,textarea){min-width:0;max-width:100%}
+.object-card-dialog input[type=checkbox]{display:inline-block;width:auto;margin:0 4px 0 0;vertical-align:middle}
+.object-card-dialog input[type=color]{width:60px;min-height:32px;padding:3px}
+.object-card-dialog .object-card-field>input{flex:1 1 135px}
+.object-card-dialog .object-card-field>button{flex:0 0 36px}
+.object-card-dialog .object-card-grid>div{min-width:0}
+.object-card-dialog .card-save{z-index:2}
+#slidePreview{height:clamp(130px,38dvh,360px)!important}
+.picker-title h2{min-width:0;overflow-wrap:break-word}
+.picker-title button{flex:none}
+.module-choice,.chart-choice{min-width:0;overflow-wrap:break-word}
+.canvas-toolbar,.canvas-actions{min-width:0}
+.canvas-toolbar>span,.module-inline{min-width:0;max-width:100%}
+.canvas-toolbar select{max-width:100%}
+.canvas-actions{flex-wrap:wrap;justify-content:flex-end}
+.canvas-toolbar details[open]>div{width:max-content;min-width:min(130px,calc(100cqw - 12px));max-width:calc(100cqw - 12px)}
+.canvas-toolbar details button{white-space:normal;overflow-wrap:break-word;text-align:left}
+#guideBar{bottom:calc(var(--actions-height,40px) + 22px);flex-wrap:wrap;gap:5px;max-width:calc(100% - 24px)}
+#guideText{min-width:0;overflow-wrap:break-word}
+#measureBadge{bottom:calc(var(--actions-height,40px) + var(--guide-height,0px) + 30px)}
+#miniMap{bottom:calc(var(--actions-height,40px) + var(--guide-height,0px) + 20px);max-width:calc(100% - 24px);max-height:42%;overflow:auto}
+#cursorGeo:not(:empty){bottom:calc(var(--actions-height,40px) + 18px)}
+#selectionActions{bottom:calc(var(--actions-height,40px) + 18px);flex-wrap:wrap;justify-content:center}
+footer{min-width:0;gap:8px}
+#status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#warnings,#rev{flex:none;white-space:nowrap}
+@media(max-width:900px){
+  header.topbar{gap:8px;padding:5px 10px}
+  .sheetbar{gap:4px;padding:3px 8px}
+  .workspace-actions{padding-left:3px}
+  .workspace-actions #workspaceSearch{display:inline-flex}
+  .workspace{--left-width: min(220px,42vw)!important;--right-width:min(260px,44vw)!important}
+}
+@media(max-width:730px){
+  .document-title{flex:1 0 100%;order:3;padding-left:0;border-left:0}
+  .top-actions{margin-left:auto;gap:3px}
+  .sheetbar #tabs{flex:1 0 calc(100% - 100px)}
+  .workspace-actions{flex:1 0 100%;border-left:0;justify-content:flex-start;padding:0}
+  .panel{padding:8px}
+  .panel .detail-body:not(:empty),.atlas-section>details,.atlas-section>section,.atlas-inspector>details{padding:8px}
+  .atlas-categories{top:-8px}
+  dialog:is(.object-card-dialog,.module-picker,.chart-picker,.atlas-search,#groupDialog){padding:13px}
+  .object-card-dialog .card-save{bottom:-13px}
+  .module-choice{min-height:100px;padding:9px}
+  .module-choice .atlas-icon{width:28px;height:28px}
+}
+@media(max-width:470px){.module-grid,.chart-grid{grid-template-columns:1fr}.workspace-actions button{padding-inline:4px}.top-actions #undo,.top-actions #redo{width:28px}}
+@media(max-height:530px){
+  .empty-canvas{padding:10px 14px;max-height:70%;overflow:auto}
+  #emptyCanvasIcon{width:30px;height:30px}
+  .empty-canvas h2{margin:5px 0;font-size:16px}
+  .empty-canvas p{font-size:12px;margin:4px auto}
+}
+`;
+
+// Pure geometry used by both canvas and chrome popovers. Prefer the larger
+// usable side if a menu cannot fit below; a short canvas can instead show
+// a scrollable overlay rather than placing the controls outside its bounds.
+export function menuPlacement(anchor,bounds,size,margin=6,gap=6){
+  const left=bounds.left+margin,right=bounds.right-margin,top=bounds.top+margin,bottom=bounds.bottom-margin;
+  const width=Math.max(0,Math.min(size.width,right-left));
+  const below=Math.max(0,bottom-anchor.bottom-gap),above=Math.max(0,anchor.top-gap-top);
+  const useAbove=size.height>below&&above>below;
+  let height=Math.max(0,Math.min(size.height,bottom-top,useAbove?above:below)),y=useAbove?anchor.top-gap-height:anchor.bottom+gap;
+  if(height<Math.min(72,size.height)){height=Math.max(0,Math.min(size.height,bottom-top));y=top;}
+  return {x:Math.max(left,Math.min(anchor.left,right-width)),y:Math.max(top,Math.min(y,bottom-height)),width,height};
+}
 export function mountWorkspace(api){
   const ws=document.querySelector('.workspace');
   const left=ws.querySelector('.panel:not(.right)'),right=ws.querySelector('.right');
   const canvas=document.getElementById('canvas');
   const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const button=(text,action)=>{const b=el('button',text);b.type='button';b.onclick=action;return b;};
-  const style=el('style');style.textContent=css+premiumCss+guidedCss;document.head.append(style);canvas.tabIndex=0;
+  const style=el('style');style.textContent=css+premiumCss+guidedCss+responsiveCss;document.head.append(style);canvas.tabIndex=0;
   const stage=canvas.parentElement;
   for(const [selector,name] of [
     ['.brand-mark','brand'],['#undo','undo'],['#redo','redo'],['#addSheet','plus'],['#canvasPan','pan'],
@@ -543,21 +656,44 @@ export function mountWorkspace(api){
     'fp-flow':'data','if-page':'data','cmp-source':'data','media-file':'data','rv-capture':'review','ex-format':'output','show-mode':'output',
   };
   let sheetKey,active='draw',pro=false,leftVisible=false,rightPreference=false,focusRestore;
-  // Position popovers against the canvas, including when the inspector is docked.
-  const toolMenus=stage.querySelectorAll('.canvas-toolbar details');
+  const toolMenus=[...stage.querySelectorAll('.canvas-toolbar details')];
+  const menus=[...toolMenus,...document.querySelectorAll('.top-menu')];
   function placeMenu(d){
-    const pop=d.querySelector(':scope > div');if(!pop||!d.open)return;
-    pop.style.translate='0 0';
-    const a=stage.getBoundingClientRect(),b=pop.getBoundingClientRect();
-    pop.style.translate=Math.max(a.left+5-b.left,Math.min(0,a.right-5-b.right))+'px 0';
-    pop.style.maxHeight=Math.max(80,a.bottom-b.top-8)+'px';
+    const pop=d.querySelector(':scope > div'),summary=d.querySelector(':scope > summary');
+    if(!pop||!summary||!d.open)return;
+    if(!summary.getClientRects().length){d.open=false;return;}
+    const bounds=toolMenus.includes(d)?stage.getBoundingClientRect():{left:0,top:0,right:innerWidth,bottom:innerHeight};
+    // Measure the natural content, not the height left over from a prior opening.
+    Object.assign(pop.style,{left:'0px',right:'auto',top:'0px',translate:'none',minWidth:'0px',maxWidth:Math.max(0,bounds.right-bounds.left-12)+'px',maxHeight:'none'});
+    if(toolMenus.includes(d))pop.style.minWidth=Math.max(0,Math.min(130,bounds.right-bounds.left-12))+'px';
+    const box=pop.getBoundingClientRect(),a=summary.getBoundingClientRect();
+    const fit=menuPlacement(a,bounds,{width:box.width,height:box.height});
+    Object.assign(pop.style,{translate:(fit.x-box.left)+'px '+(fit.y-box.top)+'px',maxHeight:fit.height+'px'});
   }
-  for(const menu of toolMenus)menu.addEventListener('toggle',()=>{
-    if(!menu.open)return;
-    for(const d of toolMenus)if(d!==menu)d.open=false;
-    placeMenu(menu);
+  function registerMenu(menu){
+    menu.addEventListener('toggle',()=>{
+      if(!menu.open)return;
+      for(const d of menus)if(d!==menu)d.open=false;
+      placeMenu(menu);
+    });
+  }
+  menus.forEach(registerMenu);
+  document.addEventListener('pointerdown',e=>{for(const d of menus)if(d.open&&!d.contains(e.target))d.open=false;},true);
+  document.addEventListener('keydown',e=>{
+    const open=menus.find(d=>d.open);
+    if(e.key==='Escape'&&open&&!document.querySelector('dialog[open]')){
+      e.preventDefault();e.stopPropagation();open.open=false;open.querySelector('summary')?.focus();
+    }
+  },true);
+  const actions=stage.querySelector('.canvas-actions'),guide=stage.querySelector('#guideBar');
+  const layoutObserver=new ResizeObserver(()=>{
+    for(const [key,node] of [['actions',actions],['guide',guide]]){
+      const value=(node?.offsetHeight??0)+'px',name='--'+key+'-height';
+      if(stage.style.getPropertyValue(name)!==value)stage.style.setProperty(name,value);
+    }
+    menus.forEach(placeMenu);
   });
-  new ResizeObserver(()=>toolMenus.forEach(placeMenu)).observe(stage);
+  for(const node of [stage,stage.querySelector('.canvas-toolbar'),actions,guide,document.querySelector('.topbar'),document.querySelector('.sheetbar')])if(node)layoutObserver.observe(node);
   const primaryPanel=new Set(['GEO']);
   const dataNames={GEO:'Карта',TIME:'Події',INFO:'Діаграми',PLAN:'Розміри',LINK:'Зв’язки',STRUCTURE:'Ієрархія',FLOW:'Процес',FREE:'Композиція'};
   function select(k){
@@ -658,7 +794,7 @@ export function mountWorkspace(api){
     r.oninput=()=>ws.style.setProperty('--'+side+'-width',r.value+'px');
     l.append(r);options.append(l);
   }
-  settings.append(options);
+  settings.append(options);menus.push(settings);registerMenu(settings);
   const search=el('dialog');search.className='atlas-search';
   const query=el('input');query.placeholder='Назва об’єкта, аркуша або команди';
   query.setAttribute('aria-label','Пошуковий запит');
@@ -810,7 +946,13 @@ export function mountWorkspace(api){
     focus.setAttribute('aria-pressed',String(!!focusRestore));
     if(search.open)paint();
   }
-  window.addEventListener('resize',()=>sync());
+  let narrow=innerWidth<1100;
+  window.addEventListener('resize',()=>{
+    const next=innerWidth<1100;
+    // Avoid recreating the inspector on every resize while an input is edited.
+    if(narrow!==next){narrow=next;sync();}
+    menus.forEach(placeMenu);
+  });
   sync.choose=choose;
   sync.tabs=syncTabs;
   sync.openPanel=id=>{
