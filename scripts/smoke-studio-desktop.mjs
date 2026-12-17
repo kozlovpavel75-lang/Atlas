@@ -420,6 +420,38 @@ try {
   check('graph analytics opens and closes in packaged LINK workspace');
 
   await window.locator('#redo').click();await window.locator('#fit').click();
+  // Three card presentations, real image upload, exact crop, and undo/redo.
+  await canvas.locator('[data-card-view="detailed"]').first().click();
+  if(!await window.locator('.panel.right').isVisible())await window.locator('#workspaceProperties').click();
+  await window.locator('.atlas-context-action').click();
+  const portraitDialog=window.locator('.object-card-dialog[open]');
+  await portraitDialog.locator('[data-card=file]').setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:Buffer.from(fixtureTile(),'base64')});
+  await portraitDialog.locator('[data-card=preview]:not([hidden])').waitFor();
+  await portraitDialog.locator('[data-card=summary]').fill('Деталі QA');
+  await portraitDialog.locator('[data-card=display]').selectOption('minimal');
+  await portraitDialog.locator('[data-card=minimalShape]').selectOption('circle');
+  await portraitDialog.locator('[data-card=save]').click();
+  const minimal=canvas.locator('[data-card-view="minimal"]');
+  await minimal.waitFor({state:'attached'});
+  equal(await minimal.locator('image').count(),1);
+  ok(!(await minimal.textContent()).includes('Деталі QA'));
+  await window.locator('.atlas-context-action').click();
+  await portraitDialog.locator('[data-card=minimalShape]').selectOption('square');
+  await portraitDialog.locator('[data-card=save]').click();
+  const clip=()=>canvas.locator('clipPath[id$="-minimal-photo"]');
+  equal(await clip().locator('rect').count(),1);
+  await window.locator('#undo').click();equal(await clip().locator('ellipse').count(),1);
+  await window.locator('#redo').click();equal(await clip().locator('rect').count(),1);
+  await minimal.click();await window.locator('.atlas-context-action').click();
+  await portraitDialog.locator('[data-card=display]').selectOption('compact');
+  await portraitDialog.locator('[data-card=save]').click();
+  equal(await canvas.locator('[data-card-view="compact"] image').count(),1);
+  await window.locator('.atlas-context-action').click();
+  await portraitDialog.locator('[data-card=display]').selectOption('detailed');
+  equal(await portraitDialog.locator('[data-card=summary]').inputValue(),'Деталі QA');
+  await portraitDialog.locator('[data-card=save]').click();
+  equal(await canvas.locator('[data-card-view="detailed"]').count(),2);
+  check('minimal circular/square portrait, standard and detailed cards preserve data and undo/redo');
   const cards=canvas.locator('[data-card-view="detailed"]');
   await cards.first().click();await cards.last().click({modifiers:['Shift']});
   await window.locator('#selectionGroup').click();

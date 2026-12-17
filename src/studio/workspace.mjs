@@ -204,6 +204,10 @@ body[data-ui-theme=light] [data-tone],body[data-ui-theme=contrast] [data-tone]{-
 @media(max-width:500px){.time-event-dialog .event-date-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.time-event-dialog .event-date-grid label:first-child{grid-column:1/-1}}
 .object-card-dialog textarea{resize:vertical;min-height:86px}
 .object-card-dialog img,.object-card-dialog [data-card=placeholder]{width:100%;height:156px;object-fit:contain;border:1px solid var(--line);background:var(--surface);border-radius:8px}
+.object-card-dialog img:is(.minimal-circle,.minimal-square){display:block;width:min(100%,156px);height:auto;aspect-ratio:1;object-fit:cover;margin:0 auto}
+.object-card-dialog img.minimal-circle{border-radius:50%}
+.object-card-dialog img.minimal-square{border-radius:0}
+.object-card-dialog img[hidden]{display:none!important}
 .object-card-dialog [data-card=placeholder]:not([hidden]){display:grid;place-content:center;color:var(--muted)}
 .object-card-fields-heading{display:flex;justify-content:space-between;align-items:center;margin:16px 0 4px}
 .object-card-field button{flex:0 0 36px;margin-top:5px}

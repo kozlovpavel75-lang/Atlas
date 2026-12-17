@@ -7,10 +7,10 @@ import {validateProject} from './project.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
-import {boundsOf,perimeter,shapePolygon,shapeTextFraction} from './canvas.mjs';
+import {boundsOf,perimeter,shapePolygon} from './canvas.mjs';
 import {connectionRoute,connectionPath,routeClear,routeLabelPosition,parallelConnection} from './routing.mjs';
 import {wrapText,fontMeasure,boundedText} from './text-fit.mjs';
-import {DETAILED_CARD_SHAPES} from './object-card.mjs';
+import {DETAILED_CARD_SHAPES,compactCardLayout} from './object-card.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const attrs=o=>Object.entries(o).map(([k,v])=>` ${k}="${esc(v)}"`).join('');
 const validBox=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e6&&g.h<=1e6&&Math.abs(g.x)<=1e7&&Math.abs(g.y)<=1e7;
@@ -46,18 +46,42 @@ const certaintyBadge={
 function cardExcerpt(text,width,measure,count){
  return boundedText(text,Math.max(1,width),measure,count).lines;
 }
+// Minimal cards deliberately retain the element's original hit area and geometry.
+function minimalCard(e,b,id,title,measure,editor,defs,warnings){
+ const fontSize=e.appearance?.fontSize??14,weight=e.appearance?.fontWeight??600,metric=fontMeasure(measure,fontSize,weight),step=fontSize*1.25;
+ const pad=Math.min(8,b.w/12,b.h/12),gap=Math.min(7,b.h*.06),width=Math.max(1,b.w-pad*2),available=Math.max(0,b.h-pad*2);
+ const maxLines=Math.min(3,Math.max(0,Math.floor((available-gap-Math.min(24,available*.35))/step)));
+ const fit=boundedText(title,width,metric,maxLines);
+ if(fit.overflow)warnings.push('Card title overflow: '+e.id);
+ const textHeight=fit.lines.length*step,spacing=textHeight?gap:0;
+ const size=Math.max(0,Math.min(width,available-textHeight-spacing));
+ const x=b.x+(b.w-size)/2,y=b.y+(b.h-size-textHeight-spacing)/2,frame={x,y,w:size,h:size};
+ const circle=(e.cardDisplay.minimalShape??'circle')==='circle',clip=id+'-minimal-photo',style=e.style??{};
+ const frameShape=a=>circle?shape(frame,'circle',a):box(frame,a);
+ let out='<title>'+esc(title)+'</title>';
+ if(size>0){
+  defs.push('<clipPath id="'+clip+'">'+frameShape({})+'</clipPath>');
+  out+=frameShape({fill:safeColor(style.fill,'#dbe8f0'),stroke:'none'});
+  if(e.photo)out+=`<image${attrs({x,y,width:size,height:size,href:editor?e.photo.data:pngForExport(e.photo.data),preserveAspectRatio:e.photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet','clip-path':'url(#'+clip+')','pointer-events':'none'})}/>`;
+  else out+=`<g transform="translate(${x} ${y}) scale(${size/64})" fill="none" stroke="${safeColor(style.stroke,'#315b71')}" stroke-width="2.5" stroke-linecap="round"><circle cx="32" cy="23" r="10"/><path d="M13 52v-5c0-14 38-14 38 0v5"/></g>`;
+  out+=frameShape({fill:'none',stroke:safeColor(style.stroke,'#315b71'),'stroke-width':Math.min(e.appearance?.strokeWidth??1.4,size/12),'pointer-events':'none'});
+ }
+ const ink=safeColor(style.ink,'#172d3f'),luma=.2126*parseInt(ink.slice(1,3),16)+.7152*parseInt(ink.slice(3,5),16)+.0722*parseInt(ink.slice(5,7),16);
+ out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle','font-size':fontSize,'font-weight':weight,fill:ink,stroke:luma<128?'#ffffff':'#172d3f','stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
+ return out;
+}
 function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200);
  const symbol=!photo&&layout==='standard'&&b.w>=290&&['Особа','Організація','Транспорт','Місце','Документ','Об’єкт'].includes(category);
  const avatar=(photo&&!backdrop&&!banner)||symbol;
- const padding=Math.min(18,Math.max(10,b.w*.045)),size=avatar?Math.min(112,b.w*.28,b.h-58):0;
+ const padding=Math.min(18,Math.max(10,b.w*.045)),size=avatar?Math.min(112,b.w*.28,b.h-2*padding-30):0;
  const bannerHeight=Math.min(90,b.h*.24);
  const x=b.x+padding+(avatar?size+13:0),y=b.y+padding+(banner?bannerHeight+8:0);
  const width=b.x+b.w-padding-x;
  const ink=backdrop?'#ffffff':safeColor(e.style?.ink,'#142b40');
  const accent=backdrop?'#f4cf9a':safeColor(e.style?.stroke,'#547492');
- let out='';
+ let out='<title>'+esc(title)+'</title>';
  if(photo){
   const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:bannerHeight}:{x:b.x+padding,y,w:size,h:size};
   const clip=id+'-portrait';
@@ -82,7 +106,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  // Title sizes are respected up to the amount of space the card can actually offer.
  const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,Math.min(32,(bodyEnd-y)/1.35)));
  const titleWeight=e.appearance?.fontWeight??700,titleMetric=fontMeasure(measure,titleSize,titleWeight),titleStep=titleSize*1.18;
- const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(1,Math.floor((bodyEnd-y)/titleStep))));
+ const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(0,Math.floor((bodyEnd-y)/titleStep))));
  out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
  if(titleFit.overflow)warnings.push('Card title overflow: '+e.id);
  let start=y+titleFit.lines.length*titleStep+5;
@@ -92,7 +116,10 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
   out+=box({x,y:start,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});
   out+=label(x+7,start+12,row,{'font-size':11,'font-weight':600,fill:ink});start+=23;
  }else if(category)warnings.push('Card category overflow: '+e.id);
- const selected=new Set(e.cardDisplay.fields??[]),fields=(fact?.cardFields??e.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value);
+ const selected=new Set(e.cardDisplay.fields??[]),allFields=fact?.cardFields??e.card?.fields??[],counts=new Map();
+ for(const f of allFields)counts.set(f.name,(counts.get(f.name)??0)+1);
+ const fields=allFields.filter(f=>selected.has(f.name)&&f.value&&counts.get(f.name)===1);
+ if([...selected].some(name=>counts.get(name)>1))warnings.push('Card ambiguous field omitted: '+e.id);
  const summary=e.cardDisplay.summary.trim(),body=[...fields.map(f=>f.name+': '+f.value),...(summary?[summary]:[])].join('\n').slice(0,10000);
  if(body){
   const fit=boundedText(body,width,bodyMetric,Math.max(0,Math.floor((bodyEnd-start)/15)));
@@ -269,6 +296,11 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
         continue;
       }
+      if(e.cardDisplay?.mode==='minimal'&&DETAILED_CARD_SHAPES.includes(k)){
+        const content=minimalCard(e,b,pid,String(getLabel(e)).slice(0,500),measure,editor,defs,warnings);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'minimal',opacity:opacity(e.style?.opacity)})}>${editor?shape(b,k,{fill:'transparent',stroke:'none'}):''}${content}</g>`);
+        continue;
+      }
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
       if(e.cardDisplay?.mode==='detailed'&&DETAILED_CARD_SHAPES.includes(k)&&b.w>=230&&b.h>=140){
         const clip=pid+'-detail';
@@ -278,16 +310,17 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
         continue;
       }
-      const photo=e.photo,avatar=photo?.layout==='avatar',size=avatar?Math.max(1,Math.min(Math.max(1,b.h-16),Math.max(1,b.w*.36),112)):0;
-      const shift=avatar?size+12:0,fraction=shapeTextFraction(k),width=Math.max(1,(b.w-24-shift)*fraction);
+      if(e.cardDisplay?.mode==='detailed')warnings.push('Card detailed layout unavailable: '+e.id);
+      if(e.cardDisplay?.mode==='minimal')warnings.push('Card minimal layout unavailable: '+e.id);
+      const photo=e.photo,{avatar,size,shift,left,width,height}=compactCardLayout(e,b);
       const fontSize=e.appearance?.fontSize??14,fontWeight=e.appearance?.fontWeight??600,lineHeight=fontSize*1.28;
-      const cap=Math.max(0,Math.floor((b.h-12)*fraction/lineHeight));
+      const cap=Math.max(0,Math.floor(height/lineHeight));
       const fit=boundedText(String(getLabel(e)).slice(0,10000),width,fontMeasure(measure,fontSize,fontWeight),cap);
       if(fit.overflow)warnings.push('Text overflow: '+e.id);
       const visibleLines=fit.lines,clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
-      let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:b.x+8,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
+      let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:left,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
       const title=k==='image'?'[Зображення]':null;
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?b.x+shift+10:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':fontWeight,'font-size':fontSize})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?left+shift:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f'),'font-weight':fontWeight,'font-size':fontSize})).join('')}</g></g>`);
     }
     for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){

@@ -50,7 +50,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
       const basic=inspector.children[0];
       basic.querySelector('#group').parentElement.hidden=!pro&&api.selection().length<2&&e?.kind!=='group';
       basic.querySelector('#collapse').hidden=!pro&&e?.kind!=='group';
-      basic.querySelector('#fitText').hidden=!pro&&(e?.kind!=='shape'||e?.cardDisplay?.mode==='detailed');
+      basic.querySelector('#fitText').hidden=e?.kind!=='shape'||['detailed','minimal'].includes(e.cardDisplay?.mode);
       basic.querySelector('#label').hidden=kind==='relation';
       basic.querySelector('#rename').hidden=kind==='relation';
       for(const id of ['label','rename','fitText','collapse','detach']){const c=basic.querySelector('#'+id);if(c)c.disabled=!e||locked;}

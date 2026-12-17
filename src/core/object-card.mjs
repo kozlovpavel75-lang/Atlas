@@ -1,11 +1,39 @@
-import {SHAPE_NAMES} from './canvas.mjs';
+import {SHAPE_NAMES,shapeTextFraction} from './canvas.mjs';
 import {validateMedia} from './media.mjs';
+import {boundedText,fontMeasure} from './text-fit.mjs';
 const text=(v,max)=>typeof v==='string'&&v.length<=max;
 export const DETAILED_CARD_SHAPES=Object.freeze(['rect','round','person']);
 export const CARD_SUMMARY_LIMIT=320;
+export const CARD_MODES=Object.freeze({compact:'Звичайна',detailed:'Детальна',minimal:'Мінімалістична'});
+export const MINIMAL_PHOTO_SHAPES=Object.freeze({circle:'Коло',square:'Квадрат'});
+export function cardDisplayForShape(display,shape){
+ if(display&&display.mode!=='compact'&&!DETAILED_CARD_SHAPES.includes(shape))return {...display,mode:'compact'};
+ return display;
+}
+export function compactCardLayout(e,b=e.geometry){
+ const fraction=shapeTextFraction(e.shape??e.legacy?.kind??'rect'),innerW=b.w*fraction,innerH=b.h*fraction;
+ const pad=Math.min(10,innerW*.08,innerH*.08),availableW=Math.max(1,innerW-2*pad);
+ const avatar=e.photo?.layout==='avatar',size=avatar?Math.max(0,Math.min(innerH-2*pad,availableW*.35,112)):0;
+ const shift=avatar?size+Math.min(10,availableW*.08):0;
+ return {avatar,size,shift,left:b.x+(b.w-innerW)/2+pad,width:Math.max(1,availableW-shift),height:Math.max(0,innerH-2*pad)};
+}
+export function fitCompactTitle(e,title,measure){
+ const b={...e.geometry},fontSize=e.appearance?.fontSize??14,lineHeight=fontSize*1.28,metric=fontMeasure(measure,fontSize,e.appearance?.fontWeight??600);
+ const maxW=Math.max(b.w,600),maxH=Math.max(b.h,10000);
+ // Use the exact same photo/text reservation as rendering. Grow width first,
+ // then height, and re-evaluate because a taller photo may reduce text width.
+ for(let i=0;i<40;i++){
+  const a=compactCardLayout(e,b),fit=boundedText(title,a.width,metric,Math.floor(a.height/lineHeight));
+  if(!fit.overflow)return b;
+  if(b.w<maxW)b.w=Math.min(maxW,Math.ceil(Math.max(b.w+16,b.w*1.25)));
+  else if(b.h<maxH)b.h=Math.min(maxH,Math.ceil(Math.max(b.h+lineHeight,b.h*1.25)));
+  else break;
+ }
+ return b;
+}
 function validateCardDisplay(display){
- if(!display||Object.keys(display).some(k=>!['mode','summary','fields','layout'].includes(k))||
-  (display.layout!==undefined&&!['standard','banner','minimal'].includes(display.layout))||!['compact','detailed'].includes(display.mode)||!text(display.summary,CARD_SUMMARY_LIMIT)||(display.fields!==undefined&&(!Array.isArray(display.fields)||display.fields.length>12||display.fields.some(v=>!text(v,200)||!v.trim())||new Set(display.fields).size!==display.fields.length)))throw Error('Invalid card display');
+ if(!display||Object.keys(display).some(k=>!['mode','summary','fields','layout','minimalShape'].includes(k))||
+  (display.layout!==undefined&&!['standard','banner','minimal'].includes(display.layout))||!Object.hasOwn(CARD_MODES,display.mode)||(display.minimalShape!==undefined&&!Object.hasOwn(MINIMAL_PHOTO_SHAPES,display.minimalShape))||!text(display.summary,CARD_SUMMARY_LIMIT)||(display.fields!==undefined&&(!Array.isArray(display.fields)||display.fields.length>12||display.fields.some(v=>!text(v,200)||!v.trim())||new Set(display.fields).size!==display.fields.length)))throw Error('Invalid card display');
 }
 export function validateCard(card){
  if(!card||typeof card!=='object'||Array.isArray(card)||Object.keys(card).some(k=>!['category','description','tags','confidence','fields','confidenceScore'].includes(k))||(card.confidenceScore!==undefined&&(!Number.isFinite(card.confidenceScore)||card.confidenceScore<0||card.confidenceScore>1))||!text(card.category,200)||!text(card.description,20000)||!Array.isArray(card.tags)||card.tags.length>100||card.tags.some(t=>!text(t,100))||!['unverified','confirmed','hypothesis','disputed'].includes(card.confidence)||!Array.isArray(card.fields)||card.fields.length>100||card.fields.some(f=>!f||Object.keys(f).some(k=>!['name','value'].includes(k))||!text(f.name,200)||!f.name.trim()||!text(f.value,10000)))throw Error('Invalid object card');
@@ -29,15 +57,15 @@ export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,pro
  if(!Object.hasOwn(SHAPE_NAMES,shape))throw Error('Invalid shape');
  if(!text(label,500)||!label.trim())throw Error('Вкажіть назву');
  validateCard(card);
- const next={...e,shape};if(process!==undefined){if(s.module!=='FLOW')throw Error('Invalid process card');next.process=process;}if(photo)next.photo=photo;else delete next.photo;
+ if(new Set(card.fields.map(f=>f.name)).size!==card.fields.length)throw Error('Назви додаткових полів мають бути унікальними');
+ const next={...e,shape};if(display===undefined&&e.cardDisplay)next.cardDisplay=cardDisplayForShape(e.cardDisplay,shape);if(process!==undefined){if(s.module!=='FLOW')throw Error('Invalid process card');next.process=process;}if(photo)next.photo=photo;else delete next.photo;
  if(display!==undefined){
   validateCardDisplay(display);
-  if(display.mode==='detailed'&&!DETAILED_CARD_SHAPES.includes(shape))throw Error('Розгорнута картка потребує прямокутної фігури');
+  if(display.mode!=='compact'&&!DETAILED_CARD_SHAPES.includes(shape))throw Error('Цей вигляд картки потребує прямокутної фігури');
   if(display.mode==='detailed'&&e.cardDisplay?.mode!=='detailed'){
    next.geometry={...e.geometry,w:Math.max(290,e.geometry.w),h:Math.max(176,e.geometry.h)};
   }
-  if(display.mode==='detailed'||display.summary)next.cardDisplay={...display,...(display.fields?{fields:display.fields.filter(name=>card.fields.some(f=>f.name===name))}:{})};
-  else delete next.cardDisplay;
+  next.cardDisplay={...display,...(display.fields?{fields:display.fields.filter(name=>card.fields.some(f=>f.name===name))}:{})};
  }
  const ops=[];if(e.fact?.kind==='entity'){const f=p.entities.find(f=>f.id===e.fact.id);const {fields,...rest}=card;ops.push({action:'replace',collection:'entities',id:f.id,record:{...Object.fromEntries(Object.entries(f).filter(([k])=>k!=='confidenceScore')),...rest,label,cardFields:fields}});delete next.labelOverride;}
  else{next.label=label;next.card=card;delete next.labelOverride;}
