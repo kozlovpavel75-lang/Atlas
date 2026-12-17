@@ -10,19 +10,60 @@ export function routeVia(start,end,obstacles=[],waypoints=[],options={}){
   }
   return {ok:true,points,length};
 }
-// Prefer simple paths to avoid running a graph search for every visible edge.
-export function routeForEditor(start,end,obstacles,{clearance=8,maxObstacles=8}={}){
-  const boxes=obstacles.map(o=>({x:o.x-clearance,y:o.y-clearance,w:o.w+clearance*2,h:o.h+clearance*2}));
-  const inside=(p,o)=>p.x>o.x&&p.x<o.x+o.w&&p.y>o.y&&p.y<o.y+o.h;
-  if(boxes.some(o=>inside(start,o)||inside(end,o)))return {ok:false,reason:'blocked-endpoint',points:[]};
-  const clear=(a,b)=>!boxes.some(o=>a.x===b.x?a.x>o.x&&a.x<o.x+o.w&&Math.max(a.y,b.y)>o.y&&Math.min(a.y,b.y)<o.y+o.h:a.y>o.y&&a.y<o.y+o.h&&Math.max(a.x,b.x)>o.x&&Math.min(a.x,b.x)<o.x+o.w);
-  for(const middle of [{x:end.x,y:start.y},{x:start.x,y:end.y}])if(clear(start,middle)&&clear(middle,end)){
-    const points=[start,middle,end].filter((p,i,a)=>i===0||p.x!==a[i-1].x||p.y!==a[i-1].y);
-    return {ok:true,points,length:Math.abs(start.x-end.x)+Math.abs(start.y-end.y)};
-  }
-  return routeOrthogonal(start,end,obstacles,{clearance,maxObstacles});
+// Check axis-aligned segments against the complete supplied obstacle set.
+// The graph search is bounded, but a route is never reported clear solely
+// because an obstacle was omitted from its search budget.
+const inflated=(o,c)=>({x:o.x-c,y:o.y-c,w:o.w+2*c,h:o.h+2*c});
+const inside=(p,o)=>p.x>o.x&&p.x<o.x+o.w&&p.y>o.y&&p.y<o.y+o.h;
+function blocked(a,b,o){
+ if(a.x===b.x)return a.x>o.x&&a.x<o.x+o.w&&Math.max(a.y,b.y)>o.y&&Math.min(a.y,b.y)<o.y+o.h;
+ if(a.y===b.y)return a.y>o.y&&a.y<o.y+o.h&&Math.max(a.x,b.x)>o.x&&Math.min(a.x,b.x)<o.x+o.w;
+ // Manual/straight routes are not orthogonal. Liang–Barsky, using the
+ // open obstacle interior: touching its clearance boundary is permitted.
+ let lo=0,hi=1;const eps=1e-8;
+ for(const [v,d,min,max] of [[a.x,b.x-a.x,o.x+eps,o.x+o.w-eps],[a.y,b.y-a.y,o.y+eps,o.y+o.h-eps]]){
+  if(min>=max)return false;
+  if(!d){if(v<min||v>max)return false;continue;}
+  const u=(min-v)/d,w=(max-v)/d;lo=Math.max(lo,Math.min(u,w));hi=Math.min(hi,Math.max(u,w));if(lo>hi)return false;
+ }
+ return true;
 }
-
+export function routeClear(points,obstacles,clearance=0){
+ const boxes=obstacles.map(o=>inflated(o,clearance));
+ return points.every((p,i)=>!i||!boxes.some(o=>blocked(points[i-1],p,o)));
+}
+export function routeForEditor(start,end,obstacles,{clearance=8,maxObstacles=8}={}){
+ const boxes=obstacles.map(o=>inflated(o,clearance));
+ if(boxes.some(o=>inside(start,o)||inside(end,o)))return {ok:false,reason:'blocked-endpoint',points:[]};
+ const clear=points=>points.every((p,i)=>!i||!boxes.some(o=>blocked(points[i-1],p,o)));
+ const path=points=>{const p=simplify(points);return {ok:true,points:p,length:p.reduce((n,v,i)=>n+(i?Math.abs(v.x-p[i-1].x)+Math.abs(v.y-p[i-1].y):0),0)};};
+ const simple=[[start,{x:end.x,y:start.y},end],[start,{x:start.x,y:end.y},end]];
+ for(const p of simple)if(clear(p))return path(p);
+ if(!maxObstacles)return {ok:false,reason:'routing-budget',points:[]};
+ // First select actual blockers, not distant cards that happen to occur
+ // earlier in the document. Try bounded corridor detours before graph search.
+ const hit=boxes.map((o,i)=>({o,i})).filter(({o})=>simple.some(p=>p.some((v,i)=>i&&blocked(p[i-1],v,o))));
+ const options=new Map();
+ for(const {o} of hit)for(const [axis,v] of [['x',o.x],['x',o.x+o.w],['y',o.y],['y',o.y+o.h]])options.set(axis+':'+v,{axis,v,cost:Math.abs(start[axis]-v)+Math.abs(end[axis]-v)});
+ const candidates=[...options.values()].sort((a,b)=>a.cost-b.cost||a.axis.localeCompare(b.axis)||a.v-b.v).slice(0,24);
+ let best=null;
+ for(const {axis,v} of candidates){
+  const p=axis==='x'?[start,{x:v,y:start.y},{x:v,y:end.y},end]:[start,{x:start.x,y:v},{x:end.x,y:v},end];
+  if(clear(p)){const r=path(p);if(!best||r.length<best.length)best=r;}
+ }
+ if(best)return best;
+ // A subset search adds newly encountered blockers and validates every trial.
+ const active=new Set(hit.slice(0,maxObstacles).map(h=>h.i));
+ for(let attempt=0;attempt<3&&active.size<=maxObstacles;attempt++){
+  const r=routeOrthogonal(start,end,[...active].map(i=>obstacles[i]),{clearance,maxObstacles});
+  if(!r.ok)return r;
+  if(clear(r.points))return r;
+  const missing=boxes.map((o,i)=>({o,i})).filter(({o,i})=>!active.has(i)&&r.points.some((v,j)=>j&&blocked(r.points[j-1],v,o)));
+  if(!missing.length||active.size+missing.length>maxObstacles)break;
+  for(const {i} of missing)active.add(i);
+ }
+ return {ok:false,reason:'routing-budget',points:[]};
+}
 export const CONNECTION_MODES=['auto','straight','orthogonal','manual','curve'];
 const bounded=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 export function validateConnection(c){
@@ -49,10 +90,13 @@ export function connectionRoute(a,ak,b,bk,connection,obstacles){
  const start=anchorPoint(a,ak,c.start,stops[0]??center(b)),end=anchorPoint(b,bk,c.end,stops.at(-1)??center(a));
  if(mode==='straight')return {ok:true,points:[start,end],start,end};
  if(mode==='manual'||mode==='curve')return {ok:true,points:simplify([start,...stops,end]),start,end};
- // Legacy automatic route is unchanged unless a user has chosen a custom anchor.
- if(mode==='auto'&&c.start===undefined&&c.end===undefined&&!stops.length){const r=obstacles?routeForEditor(start,end,obstacles):{ok:false};return {ok:r.ok,points:r.ok?r.points:[start,end],start,end};}
- const first=lead(a,start),last=lead(b,end),chain=[first,...stops,last],points=[start,first];let ok=true;
+ // An aligned direct segment may be shorter than two opposing exit leads.
+ // Otherwise route out of each endpoint before turning, and treat both
+ // endpoint rectangles as obstacles for the intervening segments.
+ if(!stops.length&&obstacles&&(start.x===end.x||start.y===end.y)&&routeClear([start,end],obstacles,8)&&routeClear([start,end],[a,b]))return {ok:true,points:simplify([start,end]),start,end};
+ const first=lead(a,start),last=lead(b,end),chain=[first,...stops,last],points=[start,first];
  const blockers=obstacles?[...obstacles,a,b]:null;
+ let ok=!!blockers&&routeClear([start,first],[...obstacles,b],8)&&routeClear([last,end],[...obstacles,a],8);
  for(let i=1;i<chain.length;i++){const x=chain[i-1],y=chain[i];const r=blockers?routeForEditor(x,y,blockers):{ok:false};if(r.ok)points.push(...r.points.slice(1));else{ok=false;points.push({x:y.x,y:x.y},y);}}
  return {ok,points:simplify([...points,end]),start,end};
 }
@@ -75,4 +119,70 @@ export function movingRoutes(sheet,items){
 }
 export function translatedRoutes(sheet,items,dx,dy){
  return movingRoutes(sheet,items).map(e=>({...e,connection:validateConnection({...e.connection,waypoints:e.connection.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))})}));
+}
+
+
+// Transform an automatic/orthogonal displayed path into a free editable
+// route. Keep all distinct bends, or reject rather than silently losing them.
+export function editableRoute(connection,points){
+ const c=connection??{mode:'auto',waypoints:[]};
+ if(['manual','curve'].includes(c.mode))return structuredClone(c);
+ const path=simplify(points),bends=path.slice(1,-1);
+ if(path.length<2||bends.length>32)throw Error('Маршрут не можна перетворити без втрати точок');
+ return {...c,mode:'manual',waypoints:bends};
+}
+export function moveRouteHandle(connection,key,position,origin,nodeGeometry){
+ const route=structuredClone(connection),clamp=v=>Math.max(-1e7,Math.min(1e7,v)),p={x:clamp(position.x),y:clamp(position.y)};
+ if(key==='start'||key==='end'){if(!nodeGeometry)return null;const angle=anchorAngle(nodeGeometry,p);if(angle===undefined)delete route[key];else route[key]=angle;}
+ else if(key.startsWith('bend:')){const i=Number(key.split(':')[1]);if(!route.waypoints[i])return null;const q=route.waypoints[i];route.waypoints[i]={x:clamp(q.x+p.x-origin.x),y:clamp(q.y+p.y-origin.y)};}
+ else if(key.startsWith('segment:')){
+  const i=Number(key.split(':')[1]),a=route.waypoints[i],b=route.waypoints[i+1];if(!a||!b)return null;
+  const dx=Math.max(-1e7-Math.min(a.x,b.x),Math.min(1e7-Math.max(a.x,b.x),p.x-origin.x)),dy=Math.max(-1e7-Math.min(a.y,b.y),Math.min(1e7-Math.max(a.y,b.y),p.y-origin.y));
+  for(const j of [i,i+1])route.waypoints[j]={x:route.waypoints[j].x+dx,y:route.waypoints[j].y+dy};
+ }else return null;
+ return validateConnection(route);
+}
+// Spread only implicit ports for parallel links, leaving authored ports and
+// freehand routes completely untouched. The canonical direction is stable.
+export function parallelConnection(a,b,c,index,count,reverse=false){
+ const route=c??{mode:'auto',waypoints:[]};
+ if(count<2||!['auto','orthogonal'].includes(route.mode)||route.waypoints.length)return route;
+ const d=Math.max(-.42,Math.min(.42,((index-(count-1)/2)/Math.max(1,count-1))*.7))*(reverse?-1:1);
+ const ac=center(a),bc=center(b),dx=bc.x-ac.x,dy=bc.y-ac.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+ // Offset on the local outline, not at the far endpoint (which would
+ // become negligible for long edges).
+ const at=(g,x,y)=>anchorAngle(g,{x:g.x+g.w/2+x*g.w+nx*g.w*d,y:g.y+g.h/2+y*g.h+ny*g.h*d});
+ return {...route,start:route.start??at(a,dx/len,dy/len),end:route.end??at(b,-dx/len,-dy/len)};
+}
+
+const overlapArea=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+function visibleSegment(a,b,v){
+ if(!v)return [a,b];let lo=0,hi=1;
+ for(const [p,d,min,max] of [[a.x,b.x-a.x,v.x,v.x+v.w],[a.y,b.y-a.y,v.y,v.y+v.h]]){
+  if(!d){if(p<min||p>max)return null;continue;}
+  const t=(min-p)/d,u=(max-p)/d;lo=Math.max(lo,Math.min(t,u));hi=Math.min(hi,Math.max(t,u));if(lo>hi)return null;
+ }
+ const at=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});return [at(lo),at(hi)];
+}
+// Place a caption near a usable segment, preferring free space, then the
+// smallest overlap. Query only nearby obstacles/previous captions.
+export function routeLabelPosition(points,size,{viewport,obstacles=()=>[]}={}){
+ const segments=[];
+ for(let i=1;i<points.length;i++){const s=visibleSegment(points[i-1],points[i],viewport);if(s)segments.push({a:s[0],b:s[1],length:Math.hypot(s[1].x-s[0].x,s[1].y-s[0].y),i});}
+ if(!segments.length){const p=points[0];return p?{x:p.x+8,y:p.y+8,...size}:null;}
+ let best=null;
+ for(const s of segments.sort((a,b)=>b.length-a.length||a.i-b.i).slice(0,6)){
+  const {a,b,length}=s,nx=length?-(b.y-a.y)/length:0,ny=length?(b.x-a.x)/length:1;
+  const offset=Math.abs(nx)*size.w/2+Math.abs(ny)*size.h/2+8;
+  for(const t of [.5,.28,.72])for(const side of [-1,1,0]){
+   const x=a.x+(b.x-a.x)*t+nx*offset*side-size.w/2,y=a.y+(b.y-a.y)*t+ny*offset*side-size.h/2;
+   const box={x,y,...size};
+   const loss=obstacles(box).reduce((n,o)=>n+overlapArea(box,o),0);
+   const outside=viewport?size.w*size.h-overlapArea(box,viewport):0;
+   const score=loss*10+outside*20+Math.abs(t-.5)*20+(side===0?14:0)+Math.min(20,200/(length||1));
+   if(!best||score<best.score)best={box,score};
+   if(!loss&&!outside&&t===.5&&side!==0)return box;
+  }
+ }
+ return best?.box??null;
 }

@@ -247,6 +247,22 @@ try {
   equal(await canvas.locator('[data-kind="shape"]').count(),2);
   equal(await window.locator('#ts-relate').isVisible(),false);
   check('context menu creates and names a real hierarchy on the canvas');
+  // Exercise the actual route controls rather than only model commands.
+  await canvas.locator('[data-kind="connector"] path[stroke="transparent"]').click({button:'right'});
+  await window.locator('#canvasMenu [data-action="route-curve"]').click();
+  const routeData=()=>canvas.locator('[data-route-points]').first().getAttribute('data-route-points');
+  const initialRoute=await routeData(),bend=canvas.locator('[data-edge-handle="bend:0"]');
+  await bend.waitFor({state:'visible'});
+  const bp=await bend.boundingBox();
+  await window.mouse.move(bp.x+bp.width/2,bp.y+bp.height/2);
+  await window.mouse.down();
+  await window.mouse.move(bp.x+bp.width/2+35,bp.y+bp.height/2+20,{steps:5});
+  await window.mouse.up();
+  const changedRoute=await routeData();ok(changedRoute!==initialRoute);
+  await window.locator('#undo').click();equal(await routeData(),initialRoute);
+  await window.locator('#redo').click();equal(await routeData(),changedRoute);
+  check('manual curve handle preserves attachment and supports atomic undo/redo');
+
 
   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
   await window.locator('#addSheet').click();

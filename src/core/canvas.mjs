@@ -51,7 +51,18 @@ export function perimeter(g,kind,toward){
  const nx=Math.abs(dx)/(g.w/2),ny=Math.abs(dy)/(g.h/2);
  if(kind==='ellipse'||kind==='circle'){const scale=Math.hypot(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};}
  const polygon=shapePolygon(g,kind);if(polygon){let t=Infinity;for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length],ex=b.x-a.x,ey=b.y-a.y,ax=a.x-cx,ay=a.y-cy,det=dx*ey-dy*ex;if(Math.abs(det)<1e-10)continue;const u=(ax*ey-ay*ex)/det,v=(ax*dy-ay*dx)/det;if(u>=0&&v>=-1e-9&&v<=1+1e-9)t=Math.min(t,u);}if(Number.isFinite(t))return {x:cx+dx*t,y:cy+dy*t};}
- const scale=Math.max(nx,ny);return {x:cx+dx/scale,y:cy+dy/scale};
+ const scale=Math.max(nx,ny),x=cx+dx/scale,y=cy+dy/scale;
+ // The renderer uses a radius of at most 20 for rounded rectangles.
+ // Intersect the actual corner arc rather than the empty bounding-box corner.
+ if(kind==='round'){
+  const r=Math.min(20,g.w/2,g.h/2),ux=Math.abs(x-cx),uy=Math.abs(y-cy),qx=g.w/2-r,qy=g.h/2-r;
+  if(ux>qx&&uy>qy){
+   const vx=Math.abs(dx),vy=Math.abs(dy),aa=vx*vx+vy*vy,bb=vx*qx+vy*qy,cc=qx*qx+qy*qy-r*r;
+   const t=(bb+Math.sqrt(Math.max(0,bb*bb-aa*cc)))/aa;
+   return {x:cx+dx*t,y:cy+dy*t};
+  }
+ }
+ return {x,y};
 }
 export const shapeTextFraction=k=>['diamond','triangle','star','pin'].includes(k)?.50:['ellipse','circle','shield','cloud','hexagon','octagon','trapezoid','parallelogram'].includes(k)?.7:1;
 const visible = (s,layers) => {const l=layers.get(s.layerId);return l?.visible&&l.opacity>0&&s.style?.opacity!==0;};

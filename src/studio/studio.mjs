@@ -6,7 +6,7 @@ import {createRelation} from '../core/link.mjs';
 import {putVisual} from '../core/info-free.mjs';
 import {addLane,checkFlow,addPlanMark,calibratePlan,planMeasure,planDrawPoints,planSnap,updatePlanMark,PLAN_NAMES,splitPlanRoom,mergePlanRooms,dimensionPlanRoom,openingOnWall} from '../core/flow-plan.mjs';
 import {liveMap} from './geo-live.mjs';
-import {anchorAngle,anchorPoint,nearestSegment} from '../core/routing.mjs';
+import {anchorAngle,anchorPoint,nearestSegment,editableRoute,moveRouteHandle} from '../core/routing.mjs';
 import {mountObjectCard} from './object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {createStudioDemo} from '../core/demo-project.mjs';
@@ -562,7 +562,26 @@ function showConnectorPreview(event,target=elementAt(event)){
 }
 const connectionOf=e=>e.connection??{mode:'auto',waypoints:[]};
 function renderedRoute(e){const group=[...ui.querySelectorAll('[data-route-points]')].find(n=>n.dataset.element===e.id);return group?JSON.parse(group.dataset.routePoints):[];}
-function customRoute(e){const c=connectionOf(e);if(['manual','curve'].includes(c.mode))return structuredClone(c);return {...c,mode:'manual',waypoints:renderedRoute(e).slice(1,-1).slice(0,32)};}
+function customRoute(e){
+ const c=connectionOf(e),points=renderedRoute(e),route=editableRoute(c,points);
+ if(!['manual','curve'].includes(c.mode)){
+   const a=get(e.from)?.geometry,b=get(e.to)?.geometry;
+   for(const [key,g,p] of [['start',a,points[0]],['end',b,points.at(-1)]])if(route[key]===undefined&&g&&p){const angle=anchorAngle(g,p);if(angle!==undefined)route[key]=angle;}
+ }
+ return route;
+}
+function connectionMode(e,mode){
+ const c=connectionOf(e);if(c.mode===mode)return structuredClone(c);
+ if(['manual','curve'].includes(mode)){
+  const route=customRoute(e),points=renderedRoute(e);
+  if(mode==='curve'&&!route.waypoints.length&&points.length>=2){
+   const a=points[0],b=points.at(-1),dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1,offset=Math.min(60,length*.18),limit=v=>Math.max(-1e7,Math.min(1e7,v));
+   route.waypoints.push({x:limit((a.x+b.x)/2-dy/length*offset),y:limit((a.y+b.y)/2+dx/length*offset)});
+  }
+  return {...route,mode};
+ }
+ return {...c,mode,waypoints:mode==='orthogonal'?c.waypoints:[]};
+}
 function changeConnection(e,patch){if(!editable(e))throw Error('Шар заблоковано');edit('connection',{elementId:e.id,connection:{...connectionOf(e),...patch}});}
 function addRoutePoint(e,position){const route=customRoute(e),points=renderedRoute(e);if(route.waypoints.length>=32||points.length<2)throw Error('Ліміт точок маршруту');const i=Math.min(route.waypoints.length,nearestSegment([points[0],...route.waypoints,points.at(-1)],position));route.waypoints.splice(i,0,position);changeConnection(e,route);}
 function beginEdgeHandle(event,handle){
@@ -570,12 +589,10 @@ function beginEdgeHandle(event,handle){
  const key=handle.dataset.edgeHandle,route=key==='start'||key==='end'?structuredClone(connectionOf(e)):customRoute(e);
  const start=point(event);capture(event,{mode:'edge-handle',start,element:e,key,route,revision:history.project.revision});
 }
-function moveEdgeHandle(g,p){
- const route=structuredClone(g.route);
- if(g.key==='start'||g.key==='end'){const node=get(g.key==='start'?g.element.from:g.element.to);if(!node?.geometry)return;const angle=anchorAngle(node.geometry,p);if(angle===undefined)delete route[g.key];else route[g.key]=angle;}
- else if(g.key.startsWith('bend:')){const i=Number(g.key.split(':')[1]);if(!route.waypoints[i])return;route.waypoints[i]=p;}
- else{const i=Number(g.key.split(':')[1]);if(!route.waypoints[i+1])return;for(const j of [i,i+1])route.waypoints[j]={x:route.waypoints[j].x+p.x-g.start.x,y:route.waypoints[j].y+p.y-g.start.y};}
- g.preview=route;previewElements(e=>e.id===g.element.id?{...e,connection:route}:e);
+function moveEdgeHandle(g,p,{paint=true}={}){
+ const node=g.key==='start'||g.key==='end'?get(g.key==='start'?g.element.from:g.element.to):null;
+ const route=moveRouteHandle(g.route,g.key,p,g.start,node?.geometry);
+ if(!route)return;g.preview=route;if(paint)previewElements(e=>e.id===g.element.id?{...e,connection:route}:e);
 }
 const geoTool=()=>tool.startsWith('geo-')?tool.slice(4):null;
 function geoStyle(){return {fill:$('geoDrawColor').value,stroke:$('geoDrawColor').value,opacity:1};}
@@ -880,9 +897,9 @@ ui.addEventListener('pointerup',event=>{
     const current=g.revision===history.project.revision;
     // Pointer-up may be the first event at the final location (fast mouse,
     // coalesced events). Commit from it, never from a stale preview.
-    if(current&&['drag','resize'].includes(g.mode)){
+    if(current&&['drag','resize','edge-handle'].includes(g.mode)){
       if(crossedDragThreshold(g,event)){g.moved=true;lastCanvasClick=null;
-        try{if(g.mode==='drag')g.delta=dragAt(g,event).delta;else g.preview=resizeAt(g,event);}
+        try{if(g.mode==='drag')g.delta=dragAt(g,event).delta;else if(g.mode==='resize')g.preview=resizeAt(g,event);else moveEdgeHandle(g,point(event),{paint:false});}
         catch(e){draw();throw e;}
       }else{g.delta=null;g.preview=null;}
     }
@@ -936,11 +953,7 @@ function showCanvasMenu(event,element,{atCursor=false,anchor=ui}={}){
       if(only.fact?.kind==='relation'&&sheet().module==='LINK')add('edit-fact','Редагувати зв’язок…',()=>editRelation(only),locked);
       const c=connectionOf(only);
       for(const [mode,title] of [['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Під прямим кутом'],['manual','Вільний'],['curve','Плавна крива']])add('route-'+mode,(c.mode===mode?'✓ ':'')+title,()=>{
-        if(mode==='manual'||mode==='curve'){
-          const route=customRoute(only),points=renderedRoute(only);
-          if(mode==='curve'&&!route.waypoints.length&&points.length>=2){const a=points[0],b=points.at(-1),dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1,offset=Math.min(60,length*.18);route.waypoints.push({x:(a.x+b.x)/2-dy/length*offset,y:(a.y+b.y)/2+dx/length*offset});}
-          changeConnection(only,{...route,mode});
-        }else changeConnection(only,{mode,waypoints:mode==='orthogonal'?c.waypoints:[]});
+        changeConnection(only,connectionMode(only,mode));
       },locked);
       const points=renderedRoute(only);
       add('route-add-point','Додати точку маршруту',()=>addRoutePoint(only,atCursor?point(event):{x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2}),locked||points.length<2);
@@ -1346,7 +1359,7 @@ const refreshWorkspace=mountWorkspace({
   editRelation,
   shapeTypes:drawingNames,
   editShapeStyle:(e,patch)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight}};dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
-  editEdgeStyle:(e,patch)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...(['manual','curve'].includes(patch.mode)&&patch.mode!==connectionOf(current).mode?customRoute(current):connectionOf(current)),arrow:patch.arrow,mode:patch.mode}};dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
+  editEdgeStyle:(e,patch)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionMode(current,patch.mode),arrow:patch.arrow}};dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
   navigate:e=>{pick(e.id);if(e.kind==='shape'){
     if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}
     bringIntoView(e);

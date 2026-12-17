@@ -11,7 +11,7 @@ test('large graph culls offscreen connections but preserves crossings and full e
   assert.match(screen.svg,/data-element="cross"/);
   assert.doesNotMatch(screen.svg,/data-element="e99"/);
   assert.ok(screen.warnings.filter(w=>w.startsWith('Route fallback')).length<20);
-  assert.equal(full.warnings.filter(w=>w.startsWith('Route fallback')).length,250);
+  assert.equal(full.warnings.filter(w=>w.startsWith('Route fallback')).length,0);
   assert.ok((screen.svg.match(/data-kind="shape"/g)||[]).length<20);
 });
 test('layer buckets preserve layer ordering and hidden elements',()=>{const {p,s}=graph(4);const l={id:'second',name:'Other',visible:true,locked:false,opacity:1};s.layers.push(l);s.elements.find(e=>e.id==='n0').layerId=l.id;const a=renderSheet(p,s.id).svg;assert.ok(a.indexOf('data-element="n0"')>a.indexOf('data-element="n3"'));l.visible=false;assert.doesNotMatch(renderSheet(p,s.id).svg,/data-element="n0"/);});
