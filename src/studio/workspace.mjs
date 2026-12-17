@@ -1,4 +1,5 @@
 import {selectionPanel} from './selection-panel.mjs';
+import {visibleElementIds} from './interaction.mjs';
 const descriptions={
   LINK:['Граф зв’язків','Покажіть, хто з ким пов’язаний.'],
   GEO:['Карта','Позначте місця, маршрути й зони.'],
@@ -591,8 +592,8 @@ export function mountWorkspace(api){
       if(indexedSheet?.id!==sheet.id)filter.value='';
       indexedSheet=sheet;entities=people;
       const byId=new Map(people.map(f=>[f.id,f]));
-      const layers=new Set(sheet.layers.filter(l=>l.visible&&l.opacity).map(l=>l.id));
-      rows=sheet.elements.filter(v=>v.fact?.kind==='entity'&&layers.has(v.layerId)).map(v=>{
+      const visible=visibleElementIds(sheet,{includeTransparent:true});
+      rows=sheet.elements.filter(v=>v.fact?.kind==='entity'&&visible.has(v.id)).map(v=>{
         const f=byId.get(v.fact.id);
         return {v,text:v.labelOverride??f.label,org:/організаці|компані|підприємств/i.test(f.category)||/^ТОВ /.test(f.label)};
       });
@@ -668,12 +669,13 @@ export function mountWorkspace(api){
     const match=t=>t.toLocaleLowerCase('uk').includes(q);
     let count=0;
     const add=(name,action)=>{if(count++<80)results.append(button(name,action));};
-    const p=api.project();
+    const p=api.project(),facts=new Map([...p.entities.map(e=>['entity:'+e.id,e.label]),...p.events.map(e=>['event:'+e.id,e.label]),...p.relations.map(e=>['relation:'+e.id,e.label])]);
     for(const s of p.sheets){
+      const visible=visibleElementIds(s,{includeTransparent:true});
       if(match(s.name+' '+s.module))add('Аркуш · '+s.name,()=>{search.close();api.locate(s.id,null);});
       for(const e of s.elements){
-        const name=api.label(p,e);
-        if(name&&match(name))add(s.name+' · '+name,()=>{search.close();api.locate(s.id,e.id);});
+        const name=e.labelOverride??(e.fact?facts.get(e.fact.kind+':'+e.fact.id):e.label)??'';
+        if(name&&match(name))add(s.name+' · '+name+(visible.has(e.id)?'':' · приховано'),()=>{search.close();api.locate(s.id,e.id);});
       }
     }
     for(const node of ws.querySelectorAll('.atlas-section button,.atlas-inspector button')){
@@ -805,3 +807,4 @@ export function mountWorkspace(api){
   };
   return sync;
 }
+

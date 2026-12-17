@@ -8,6 +8,7 @@ const assets=new Set([
   '/studio/geo-panel.mjs',
   '/studio/index.html',
   '/studio/info-free-panel.mjs',
+  '/studio/interaction.mjs',
   '/studio/link-panel.mjs',
   '/studio/media-panel.mjs',
   '/studio/object-card.mjs',
@@ -65,3 +66,4 @@ const assets=new Set([
   '/core/wizard.mjs',
 ])
 exports.isStudioAsset=pathname=>assets.has(pathname)
+

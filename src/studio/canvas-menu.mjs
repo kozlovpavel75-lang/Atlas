@@ -16,13 +16,16 @@ export function mountCanvasMenu(canvas){
     close();
     returnFocus=anchor;
     menu.replaceChildren();
+    let previousSeparator=true;
     for(const item of items){
       if(item===null){
+        if(previousSeparator)continue;previousSeparator=true;
         const divider=document.createElement('div');
         divider.setAttribute('role','separator');
         menu.append(divider);
         continue;
       }
+      previousSeparator=false;
       const node=document.createElement('button');
       node.type='button';node.setAttribute('role','menuitem');
       node.tabIndex=-1;node.dataset.action=item.id;node.disabled=!!item.disabled;
@@ -30,6 +33,7 @@ export function mountCanvasMenu(canvas){
       node.onclick=()=>{close(true);item.run();};
       menu.append(node);
     }
+    if(menu.lastElementChild?.getAttribute('role')==='separator')menu.lastElementChild.remove();
     menu.hidden=false;
     menu.style.left=Math.max(8,Math.min(x,window.innerWidth-menu.offsetWidth-8))+'px';
     menu.style.top=Math.max(8,Math.min(y,window.innerHeight-menu.offsetHeight-8))+'px';
@@ -42,7 +46,7 @@ export function mountCanvasMenu(canvas){
     if(key==='Escape'||key==='Tab'){close(true);event.preventDefault();event.stopPropagation();return;}
     if(!['ArrowUp','ArrowDown','Home','End'].includes(key))return;
     event.preventDefault();
-    const next=key==='Home'?0:key==='End'?items.length-1:(index+(key==='ArrowDown'?1:-1)+items.length)%items.length;
+    const next=key==='Home'?0:key==='End'?items.length-1:index<0?(key==='ArrowDown'?0:items.length-1):(index+(key==='ArrowDown'?1:-1)+items.length)%items.length;
     items[next]?.focus();
   });
   document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))close();},true);
@@ -51,3 +55,4 @@ export function mountCanvasMenu(canvas){
   window.addEventListener('blur',()=>close());
   return {open,close};
 }
+

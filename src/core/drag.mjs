@@ -5,11 +5,11 @@ const size={x:'w',y:'h'};
 const anchors=(g,a)=>[g[a],g[a]+g[size[a]]/2,g[a]+g[size[a]]];
 // Compute one shared delta: selected objects never drift apart. Guides take
 // precedence over the grid on each axis; all tolerances are in screen pixels.
-export function dragGeometry(moving, stationary, delta, {zoom=1,grid=0,guides=true,tolerance=6,limit=100000}={}){
+export function dragGeometry(moving, stationary, delta, {zoom=1,grid=0,guides=true,tolerance=6,limit=100000,deltaLimits=[]}={}){
   if(!moving.length||![delta.x,delta.y,zoom,grid,tolerance,limit].every(Number.isFinite)||zoom<=0||grid<0||tolerance<0||limit<=0)throw new Error('Invalid drag');
   const box=boundsOf(moving), result={x:delta.x,y:delta.y}, lines=[];
   for(const a of axes){
-    const low=-limit-Math.min(...moving.map(g=>g[a])), high=limit-Math.max(...moving.map(g=>g[a]));
+    const suffix=a==='x'?'X':'Y',low=deltaLimits.length?Math.max(-limit,...deltaLimits.map(g=>g['min'+suffix])):-limit-Math.min(...moving.map(g=>g[a])),high=deltaLimits.length?Math.min(limit,...deltaLimits.map(g=>g['max'+suffix])):limit-Math.max(...moving.map(g=>g[a]));
     if(low>high)throw new Error('Selection exceeds drag bounds');
     const raw=clamp(delta[a],low,high);let best=null;
     if(guides)for(const other of stationary){for(const source of anchors(box,a)){for(const target of anchors(other,a)){
@@ -27,3 +27,4 @@ export function selectRectangle(items,start,end){
   const x=Math.min(start.x,end.x),y=Math.min(start.y,end.y),r=Math.max(start.x,end.x),b=Math.max(start.y,end.y),contained=end.x>=start.x;
   return items.filter(g=>contained?g.x>=x&&g.y>=y&&g.x+g.w<=r&&g.y+g.h<=b:g.x<=r&&g.y<=b&&g.x+g.w>=x&&g.y+g.h>=y).map(g=>g.id);
 }
+

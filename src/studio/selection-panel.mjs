@@ -1,3 +1,4 @@
+import {visibleElementIds} from './interaction.mjs';
 import {geoMeasure} from '../core/geo.mjs';
 import {planMeasure,PLAN_NAMES} from '../core/flow-plan.mjs';
 
@@ -37,7 +38,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     const project=api.project(),kind=e?.fact?.kind,list=collection[kind],fact=list&&project[list].find(f=>f.id===e.fact.id);
     const id=e?.id;
     if(previous!==id){page='props';previous=id;right.scrollTop=0;}
-    const locked=s.layers.find(l=>l.id===e?.layerId)?.locked;
+    const layer=s.layers.find(l=>l.id===e?.layerId),locked=!!e&&(!layer?.visible||layer.locked||!layer.opacity);
     nav.hidden=!fact;
     if(!fact)page='props';
     const main=page==='props';
@@ -45,6 +46,15 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     inspector.hidden=!main||(!api.selection().length&&!pro);
     body.replaceChildren();props.replaceChildren();
     items.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.detail===page)));
+    {
+      const basic=inspector.children[0];
+      basic.querySelector('#group').parentElement.hidden=!pro&&api.selection().length<2&&e?.kind!=='group';
+      basic.querySelector('#collapse').hidden=!pro&&e?.kind!=='group';
+      basic.querySelector('#fitText').hidden=!pro&&(e?.kind!=='shape'||e?.cardDisplay?.mode==='detailed');
+      basic.querySelector('#label').hidden=kind==='relation';
+      basic.querySelector('#rename').hidden=kind==='relation';
+      for(const id of ['label','rename','fitText','collapse','detach']){const c=basic.querySelector('#'+id);if(c)c.disabled=!e||locked;}
+    }
     if(!e)return;
     const links=[],sources=new Map(project.sources.map(f=>[f.id,f]));
     const add=(text,target)=>links.push({text,target});
@@ -55,8 +65,8 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     }else if(kind==='relation'){
       for(const other of s.elements)if(other.id===e.from||other.id===e.to)add((other.id===e.from?'Від · ':'До · ')+api.label(project,other),other);
     }else if(kind==='entity'){
-      const visible=new Set(s.layers.filter(l=>l.visible&&l.opacity).map(l=>l.id));
-      const byId=new Map(s.elements.filter(v=>visible.has(v.layerId)).map(v=>[v.id,v]));
+      const visible=visibleElementIds(s);
+      const byId=new Map(s.elements.filter(v=>visible.has(v.id)).map(v=>[v.id,v]));
       for(const edge of byId.values()){
         if(edge.kind!=='connector'||edge.from!==id&&edge.to!==id)continue;
         const other=byId.get(edge.from===id?edge.to:edge.from);
@@ -73,14 +83,6 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     contextAction.prepend(icon('edit'));
     if(kind==='relation'&&s.module==='LINK')contextAction.hidden=false;
     contextAction.onclick=()=>kind==='relation'?api.editRelation(e):api.openSelected();
-    if(!pro){
-      const basic=inspector.children[0];
-      basic.querySelector('#group').parentElement.hidden=api.selection().length<2&&e.kind!=='group';
-      basic.querySelector('#collapse').hidden=e.kind!=='group';
-      basic.querySelector('#fitText').hidden=e.kind!=='shape'||e.cardDisplay?.mode==='detailed';
-      basic.querySelector('#label').hidden=kind==='relation';
-      basic.querySelector('#rename').hidden=kind==='relation';
-    }
     if(main){
       if(e.kind==='shape'){
         const panel=el('details');panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення об’єкта'));
@@ -141,3 +143,4 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     refresh=()=>update(e,s,pro);refresh();
   };
 }
+

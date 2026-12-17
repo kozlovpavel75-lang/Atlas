@@ -75,6 +75,26 @@ def smoke(page):
     canvas_count('shape', 5)
     canvas_count('connector', 4)
     check('startup: actual demo and all modules mounted')
+    # A sub-threshold pointer movement only selects; Escape cancels a real drag
+    # without adding history or changing the original SVG geometry.
+    card=q('#canvas [data-kind="shape"]').first
+    original=card.get_attribute('data-element')
+    node=lambda: q('#canvas [data-element="'+original+'"]').first
+    def shape_box():
+        return node().evaluate('(e)=>{const b=e.querySelector(\'rect,path,ellipse,polygon\').getBBox();return [b.x,b.y,b.width,b.height]}')
+    before=shape_box()
+    rev=q('#rev').text_content()
+    box=node().bounding_box()
+    x,y=box['x']+box['width']/2,box['y']+box['height']/2
+    page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+1,y+1);page.mouse.up()
+    assert shape_box()==before
+    assert q('#rev').text_content()==rev
+    page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+65,y+40,steps=6)
+    page.keyboard.press('Escape');page.mouse.up()
+    assert shape_box()==before
+    assert q('#rev').text_content()==rev
+    page.keyboard.press('Escape')
+    check('FLOW: click jitter and cancelled drag leave geometry and history intact')
     # A shape is placed in one click. Escape keeps the default caption.
     expect(q('.workspace')).to_have_class(re.compile(r'hide-left'))
     click('[data-tool="rect"]')

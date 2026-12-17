@@ -34,6 +34,15 @@ export function moveView(element,dx,dy){
   if(!movableFrames.has(element.kind)||!element.geometry)fail('This element cannot be moved on the canvas');
   return {...element,geometry:shapeGeometry({...element.geometry,x:element.geometry.x+dx,y:element.geometry.y+dy})};
 }
+export function movedViews(sheet,items,dx,dy){
+ const ids=new Set(items.map(e=>e.id)),layers=new Map(sheet.layers.map(l=>[l.id,l]));
+ const records=items.map(e=>moveView(e,dx,dy));
+ if(!dx&&!dy)return records;
+ for(const e of sheet.elements){const l=layers.get(e.layerId);if(e.kind!=='connector'||!ids.has(e.from)||!ids.has(e.to)||!e.connection?.waypoints?.length||!l?.visible||l.locked||!l.opacity)continue;
+  const connection=validateConnection({...e.connection,waypoints:e.connection.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))});records.push({...e,connection});
+ }
+ return records;
+}
 const allowed = Object.freeze({sheet:['module','name'],shape:['sheetId','layerId','geometry','style','shape','label','entityId','newEntity','parentId','category','processRole','detailed'],entity:['label','category'],renameEntity:['entityId','label'],detach:['sheetId','elementId'],move:['sheetId','ids','dx','dy'],resize:['sheetId','elementId','w','h'],duplicate:['sheetId','elementId','dx','dy'],style:['sheetId','ids','style'],connect:['sheetId','layerId','from','to','label','connection'],connection:['sheetId','elementId','connection'],deleteViews:['sheetId','ids']});
 // Converts a narrow command into one atomic transaction. No arbitrary patches,
 // filesystem paths, network operations or implicit fact creation.
@@ -88,7 +97,7 @@ export function executeCommand(session,cmd){
       const [e]=selected(s,[cmd.elementId]);if(e.fact?.kind!=='entity')fail('Not an entity view');const copy={...structuredClone(record(p.entities,e.fact.id)),id:id()};createdId=copy.id;ops=[insert('entities',copy),replace('elements',{...e,fact:{kind:'entity',id:copy.id}},s.id)];
     }else if(cmd.type==='move'||cmd.type==='style'){
       const items=selected(s,cmd.ids);const patch=cmd.type==='style'?stylePatch(cmd.style):null;
-      for(const e of items){if(patch&&e.kind!=='shape')fail('Only shapes support this style command');const next=patch?{...e,style:{...e.style,...patch}}:moveView(e,cmd.dx,cmd.dy);ops.push(replace('elements',next,s.id));}
+      if(patch){for(const e of items){if(e.kind!=='shape')fail('Only shapes support this style command');ops.push(replace('elements',{...e,style:{...e.style,...patch}},s.id));}}else ops=movedViews(s,items,cmd.dx,cmd.dy).map(e=>replace('elements',e,s.id));
     }else if(cmd.type==='connection'){
       const [e]=selected(s,[cmd.elementId]);if(e.kind!=='connector')fail('Select a connector');
       ops=[replace('elements',{...e,connection:validateConnection(cmd.connection)},s.id)];
