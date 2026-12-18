@@ -544,11 +544,14 @@ try {
   await ef('end').fill('2026-12-17');await ef('end-clock').fill('11:45:59.999');await ef('end-zone').fill('+02:00');
   await ef('confidence').selectOption('confirmed');
   await ef('photo').setInputFiles({name:'event.png',mimeType:'image/png',buffer:Buffer.from(fixtureTile(),'base64')});
-  await eventDialog.locator('[data-event=preview]:not([hidden])').waitFor();await ef('save').click();
+  await eventDialog.locator('[data-event=preview]:not([hidden])').waitFor();
+  equal(await ef('clock').inputValue(),'09:15:30.1');equal(await ef('zone').inputValue(),'+02:00');
+  equal(await ef('end-clock').inputValue(),'11:45:59.999');equal(await ef('end-zone').inputValue(),'+02:00');
+  await ef('save').click();await eventDialog.waitFor({state:'hidden'});
   const event=canvas.locator('[data-kind="time"]').filter({hasText:'Timed QA event'});
   await event.waitFor({state:'attached'});
-  ok((await event.textContent()).includes('09:15:30.1+02:00'));
-  ok((await event.textContent()).includes('11:45:59.999+02:00'));
+  match(await event.textContent(),/09:15:30\.1\+02:00/);
+  match(await event.textContent(),/11:45:59\.999\+02:00/);
   equal(await event.locator('image').count(),1);
   await window.locator('#timeRange').click();await window.locator('#timeFilterPrecise').check();
   await window.locator('#timeFrom').fill('2026-12-17T10:00+02:00');await window.locator('#timeTo').fill('2026-12-17T11:00+02:00');
