@@ -1,6 +1,9 @@
 name: ATLAS Windows Engineering
 
 on:
+  push:
+    branches: [atlas-1.0-foundation]
+    paths: ['.github/atlas-build-request.txt']
   workflow_dispatch:
     inputs:
       include_standard:
@@ -49,7 +52,7 @@ jobs:
         shell: pwsh
         run: |
           $expected = @('ATLAS-Engineering-1.0.0-dev.45-Portable-x64.zip')
-          if ('${{ inputs.include_standard }}' -eq 'true') {
+          if ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.include_standard }}' -eq 'true') {
             $expected += 'ATLAS-Engineering-1.0.0-dev.45-Standard-x64.exe'
           }
           $seen = @()

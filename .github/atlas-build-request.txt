@@ -1,0 +1,2 @@
+ATLAS Engineering dev.45
+Explicit build request: Standard + Portable x64
