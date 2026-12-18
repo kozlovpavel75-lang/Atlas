@@ -1,3 +1,3 @@
 ATLAS Engineering dev.45
 Build request: Standard + Portable x64
-Include live per-field card typography, foreground labels and OSM raster export (2e7cf02).
+Verify OSM pixels in exported PNG, embedded imagery in PDF/SVG, whole-sheet themes and Undo (ce4901b).
