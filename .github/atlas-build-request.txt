@@ -1,4 +1,0 @@
-ATLAS Engineering dev.45
-Build request: Standard + Portable x64
-Verify OSM pixels in exported PNG, embedded imagery in PDF/SVG, whole-sheet themes and Undo (ce4901b).
-Retry: exercise export with the workspace export panel visible.
