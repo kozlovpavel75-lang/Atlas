@@ -28,6 +28,15 @@ jobs:
       - run: npm run test:core
         env:
           ATLAS_REQUIRE_PACKAGING_DEPS: "1"
+      - name: Generate editable demo project
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'ATLAS-MAYAK-Feature-Demo.atlas'
+          node scripts/create-feature-demo.mjs $demo
+          if ($LASTEXITCODE) { throw 'Demo project generation failed' }
+          "ATLAS_TEST_DEMO=$demo" >> $env:GITHUB_ENV
+      - name: Smoke-test source Studio before packaging
+        run: npm run test:desktop
       - name: Prepare verified NSIS toolchain
         if: github.event_name == 'push' || inputs.include_standard
         shell: pwsh
@@ -65,13 +74,6 @@ jobs:
             $seen += $file
           }
           if ($seen.Count -ne $expected.Count) { throw 'Missing package checksum' }
-      - name: Generate editable demo project
-        shell: pwsh
-        run: |
-          $demo = Join-Path $env:RUNNER_TEMP 'ATLAS-MAYAK-Feature-Demo.atlas'
-          node scripts/create-feature-demo.mjs $demo
-          if ($LASTEXITCODE) { throw 'Demo project generation failed' }
-          "ATLAS_TEST_DEMO=$demo" >> $env:GITHUB_ENV
       - name: Install, run and remove Standard
         if: github.event_name == 'push' || inputs.include_standard
         shell: pwsh
