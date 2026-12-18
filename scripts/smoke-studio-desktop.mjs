@@ -279,7 +279,15 @@ try {
   equal(await window.locator('#ts-relate').isVisible(),false);
   check('context menu creates and names a real hierarchy on the canvas');
   // Exercise the actual route controls rather than only model commands.
-  await canvas.locator('[data-kind="connector"] path[stroke="transparent"]').click({button:'right'});
+  // A perfectly vertical/horizontal SVG path has a zero-size geometry box
+  // on one axis, but its stroke still has a real pointer-events hit area.
+  // Click a real screen-space point on that stroke and assert its hit target.
+  const hit=await canvas.locator('[data-kind="connector"] path[stroke="transparent"]').evaluate(p=>{
+    const midpoint=p.getPointAtLength(p.getTotalLength()/2).matrixTransform(p.getScreenCTM());
+    return {x:midpoint.x,y:midpoint.y,hit:document.elementFromPoint(midpoint.x,midpoint.y)?.closest('[data-kind="connector"]')===p.closest('[data-kind="connector"]')};
+  });
+  ok(hit.hit,'Connector midpoint is a real interactive target');
+  await window.mouse.click(hit.x,hit.y,{button:'right'});
   await window.locator('#canvasMenu [data-action="route-curve"]').click();
   const routeData=()=>canvas.locator('[data-route-points]').first().getAttribute('data-route-points');
   const initialRoute=await routeData(),bend=canvas.locator('[data-edge-handle="bend:0"]');

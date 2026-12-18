@@ -1,3 +1,3 @@
 ATLAS Engineering dev.45
 Build request: Standard + Portable x64
-Retry 1: fresh export status and completed native-save assertion
+Retry 2: exercise real connector stroke hit target
