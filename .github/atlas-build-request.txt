@@ -1,0 +1,3 @@
+ATLAS Engineering dev.46
+Build request: Standard + Portable x64
+Fix OSM map export rendering & smoke test real-clock pacing, expand whole-sheet themes, add JSON database package import.
