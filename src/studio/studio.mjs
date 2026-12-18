@@ -760,6 +760,12 @@ function selectElement(element,multiple){
   selected=clickSelection(selected,element.id,{multiple,preserveGroup:drawingSheet()});
   draw();
 }
+// A double-click must consist of consecutive canvas clicks. Toolbar or modal
+// interaction and modified selection must not reuse a prior canvas click.
+document.addEventListener('pointerdown',event=>{
+  if(!ui.contains(event.target)||event.shiftKey||event.button!==0)lastCanvasClick=null;
+},true);
+document.addEventListener('keydown',()=>{lastCanvasClick=null;},true);
 ui.addEventListener('pointerdown',event=>{
   if(event.button!==0&&event.button!==1||gesture)return;
   event.preventDefault();

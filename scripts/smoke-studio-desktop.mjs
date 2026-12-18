@@ -520,10 +520,14 @@ try {
   await portraitDialog.locator('[data-card=display]').selectOption('detailed');
   equal(await portraitDialog.locator('[data-card=summary]').inputValue(),'Деталі QA');
   await portraitDialog.locator('[data-card=save]').click();
+  await portraitDialog.waitFor({state:'hidden'});
   equal(await canvas.locator('[data-card-view="detailed"]').count(),2);
   check('minimal circular/square portrait, standard and detailed cards preserve data and undo/redo');
   const cards=canvas.locator('[data-card-view="detailed"]');
-  await cards.first().click();await cards.last().click({modifiers:['Shift']});
+  await cards.first().click();
+  equal(await portraitDialog.count(),0,'Single selection after card save must not reopen the editor');
+  await cards.last().click({modifiers:['Shift']});
+  equal(await portraitDialog.count(),0,'Shift-selection must not open a card editor');
   await window.locator('#selectionGroup').click();
   await window.locator('#groupName').fill('Логістика');
   await window.locator('#groupName').press('Enter');
