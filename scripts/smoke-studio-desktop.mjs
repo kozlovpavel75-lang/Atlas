@@ -197,9 +197,14 @@ try {
 
   await window.locator('#outputMenu summary').click();
   await window.locator('#exportMore').click();
+  const saveExport=async(timeout=20000)=>{
+    const before=await app.evaluate(()=>globalThis.atlasTestFiles.saves);
+    await window.locator('#ex-save').click();
+    await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout});
+    equal(await app.evaluate(()=>globalThis.atlasTestFiles.saves),before+1,'Each export must complete a new native save');
+  };
   await window.locator('#ex-format').selectOption('PDF-вектор');
-  await window.locator('#ex-save').click();
-  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  await saveExport();
   const pdf = (await readFile(paths.pdf)).toString('latin1');
   match(pdf, /^%PDF-/);
   match(pdf, /\/Type \/Font/);
@@ -214,8 +219,7 @@ try {
   await window.locator('#ex-preview').click();
   const preview=await window.locator('#ex-result').textContent();
   const pages=Number(preview.match(/Сторінок: (\d+)/)?.[1]);ok(pages>1);
-  await window.locator('#ex-save').click();
-  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:20000});
+  await saveExport();
   const tiled=(await readFile(paths.pdf)).toString('latin1');
   const counts=[...tiled.matchAll(/\/Count\s+(\d+)/g)].map(m=>Number(m[1]));
   ok(counts.includes(pages));
@@ -223,12 +227,10 @@ try {
   await window.locator('#ex-overlap').fill('0');
   await window.locator('#ex-format').selectOption('PNG');
   await window.locator('#ex-width').fill('1200');
-  await window.locator('#ex-save').click();
-  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  await saveExport();
   const png=await readFile(paths.png);equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');equal(png.readUInt32BE(16),1200);
   await window.locator('#ex-format').selectOption('JPG');
-  await window.locator('#ex-save').click();
-  await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout:15000});
+  await saveExport();
   const jpg=await readFile(paths.jpg);equal(jpg.subarray(0,3).toString('hex'),'ffd8ff');
   check('tiled PDF page count and requested PNG/JPG dimensions and format');
 
