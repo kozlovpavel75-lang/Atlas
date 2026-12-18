@@ -347,6 +347,9 @@ try {
     const text=await window.locator('#osm-status').textContent();
     if(text.includes('Онлайн'))break;
   }
+  const outputMenu=window.locator('#outputMenu');
+  if(!await outputMenu.evaluate(e=>e.open))await outputMenu.locator('summary').first().click();
+  await window.locator('#exportMore').click();
   const exportSettings=window.locator('#ex-save').locator('xpath=ancestor::details[1]');
   if(!await exportSettings.evaluate(e=>e.open))await exportSettings.locator('summary').first().click();
   await window.locator('#ex-format').selectOption('PNG');
@@ -367,6 +370,7 @@ try {
   const mapSvg=await readFile(paths.export,'utf8');
   match(mapSvg,/data:image\/png;base64,/);match(mapSvg,/OpenStreetMap/);
   check('native PNG contains tile pixels; vector PDF and SVG contain the approved OSM imagery');
+  await window.locator('#geoQuickMap').click();
   await window.locator('#osm-hide').click();
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
   check('offline map, cancelled consent, and approved live OSM viewport through Electron IPC');
