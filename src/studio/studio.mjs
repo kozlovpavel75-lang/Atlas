@@ -321,6 +321,15 @@ function navigateSheet(id,{elementId,changed=false,forceFit=false}={}){
  activateTab(target,{selection:elementId?[elementId]:[],focus:false,forceFit});
  if(elementId){const e=get(elementId);if(e&&selected.includes(elementId)){if(e.kind==='shape')bringIntoView(e);else fit();status('Знайдено: '+resolvedLabel(history.project,e));}else status('Об’єкт прихований шаром або згорнутою групою');}
 }
+function refreshStyleCanvas(){
+  // Do not replace the active properties controls while entering a value.
+  $('documentState').dataset.dirty=String(dirty);
+  $('documentState').title=dirty?'Є незбережені зміни':'Немає незбережених змін';
+  $('documentState').setAttribute('aria-label',$('documentState').title);
+  $('rev').textContent='REV '+history.project.revision;
+  $('undo').disabled=!history.canUndo;$('redo').disabled=!history.canRedo;
+  drawCanvas();
+}
 function draw(){
   syncActiveSheet();
   if(gesture?.revision!==undefined&&gesture.revision!==history.project.revision)cancelGesture({resetDraft:true});
@@ -1244,6 +1253,9 @@ if(native){
     });
   };
   const saveProject=saveAs=>void nativeAction(async()=>{
+    const active=document.activeElement;
+    if(active?.closest('[data-live-style]')&&active.matches('input,select'))
+      active.dispatchEvent(new Event('change',{bubbles:true}));
     const password=takePassword();
     $('nativeOptions').open=false;
     if(fileToken&&password!==undefined)throw Error('Пароль наявного файлу не змінюється в цьому режимі');
@@ -1436,7 +1448,14 @@ mountTextParser({history:()=>history,openImported:id=>navigateSheet(id,{changed:
 mountWizard({history:()=>history,sheet,selection:chosen,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true}),changed:()=>{dirty=true;draw();fit();}});
 const refreshComponents=mountComponents({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,openSheet:id=>navigateSheet(id)});
 const refreshReview=mountReview({history:()=>history,sheet,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
-mountExport({history:()=>history,sheet,measure,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
+mountExport({history:()=>history,sheet,measure,
+  visibleMap:()=>{
+    if(!native?.visibleOsm||!geoOnlineAllowed(sheet(),fileProtected)||!live.enabled(mapKey()))return;
+    const zoom=camera.zoom;
+    return {tiles:currentOsm()??[],coverage:live.coverage(),viewport:{
+      x:-camera.x/zoom,y:-camera.y/zoom,w:Math.max(1,ui.clientWidth)/zoom,h:Math.max(1,ui.clientHeight)/zoom
+    }};
+  },openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>navigateSheet(id,{elementId})});
 const refreshWorkspace=mountWorkspace({
@@ -1445,8 +1464,9 @@ const refreshWorkspace=mountWorkspace({
   neighbour:()=>act(()=>openRelationDialog(chosen()[0])),
   editRelation,
   shapeTypes:drawingNames,
-  editShapeStyle:(e,patch)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,...(current.cardDisplay?{cardDisplay:cardDisplayForShape(current.cardDisplay,patch.shape)}:{}),shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight}};dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
-  editEdgeStyle:(e,patch)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionMode(current,patch.mode),arrow:patch.arrow}};dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;draw();}),
+  cancelStylePreview:()=>drawCanvas(),
+  editShapeStyle:(e,patch,preview)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,...(current.cardDisplay?{cardDisplay:cardDisplayForShape(current.cardDisplay,patch.shape)}:{}),shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight,...(patch.cardText?.length||current.appearance?.cardText?{cardText:patch.cardText??current.appearance.cardText}:{})}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
+  editEdgeStyle:(e,patch,preview)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionMode(current,patch.mode),arrow:patch.arrow}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
   navigate:e=>{pick(e.id);if(e.kind==='shape'){
     if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}
     bringIntoView(e);

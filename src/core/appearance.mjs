@@ -6,7 +6,17 @@ function color(v){if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Inval
 function gradient(g){fields(g,['from','to','angle']);color(g.from);color(g.to);n(g.angle,0,360);}
 function effect(e,shadow){fields(e,shadow?['color','opacity','radius','dx','dy']:['color','opacity','radius']);color(e.color);n(e.opacity,0,1);n(e.radius,0,80);if(shadow){n(e.dx,-100,100);n(e.dy,-100,100);}}
 export function validateAppearance(a){
-  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight']);
+  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight','cardText']);
+  if(a.cardText!==undefined){
+    if(!Array.isArray(a.cardText)||a.cardText.length>105)fail('Invalid card typography');
+    const seen=new Set();
+    for(const item of a.cardText){
+      fields(item,['part','size','weight','ink']);
+      if(typeof item.part!=='string'||!(/^(category|summary|badge|sources)$/.test(item.part)||item.part.startsWith('field:')&&item.part.length>6&&item.part.length<=206)||seen.has(item.part))fail('Invalid card text part');
+      seen.add(item.part);n(item.size,8,96);color(item.ink);
+      if(![400,600,700].includes(item.weight))fail('Invalid card text weight');
+    }
+  }
   if(a.gradient!==undefined)gradient(a.gradient);
   if(a.shadow!==undefined)effect(a.shadow,true);
   if(a.halo!==undefined)effect(a.halo,false);
@@ -33,7 +43,7 @@ export function executeAppearanceCommand(session,cmd){
     if(!Array.isArray(cmd.ids)||!cmd.ids.length||new Set(cmd.ids).size!==cmd.ids.length)fail('Invalid selection');
     const a=validateAppearance(cmd.appearance);if(cmd.preserveTypography!==undefined&&typeof cmd.preserveTypography!=='boolean')fail('Invalid typography option');
     const elements=new Map(s.elements.map(e=>[e.id,e])),layers=new Map(s.layers.map(l=>[l.id,l]));
-    ops=cmd.ids.map(id=>{const e=elements.get(id),l=layers.get(e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone({...((cmd.preserveTypography===true)?Object.fromEntries(Object.entries(e.appearance??{}).filter(([key])=>['fontSize','fontWeight'].includes(key))):{}),...a})}};});
+    ops=cmd.ids.map(id=>{const e=elements.get(id),l=layers.get(e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||l.opacity===0)fail('Shape is not editable');return {action:'replace',collection:'elements',sheetId:s.id,id,record:{...e,appearance:structuredClone({...((cmd.preserveTypography===true)?Object.fromEntries(Object.entries(e.appearance??{}).filter(([key])=>['fontSize','fontWeight','cardText'].includes(key))):{}),...a})}};});
   }else{
     if(!['screen','export'].includes(cmd.target))fail('Invalid background target');
     const backgrounds={...s.backgrounds,[cmd.target]:structuredClone(validateBackground(cmd.background))};ops=[{action:'replace',collection:'sheets',id:s.id,record:{...s,backgrounds}}];

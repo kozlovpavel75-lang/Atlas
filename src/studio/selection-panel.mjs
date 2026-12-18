@@ -85,28 +85,73 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     contextAction.onclick=()=>kind==='relation'?api.editRelation(e):api.openSelected();
     if(main){
       if(e.kind==='shape'){
-        const panel=el('details');panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення об’єкта'));
+        const panel=el('details');panel.dataset.liveStyle='true';panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення об’єкта'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
         const color=(name,value,fallback)=>{const input=el('input');input.type='color';input.value=/^#[0-9a-f]{6}$/i.test(value)?value:fallback;return field(name,input);};
         const number=(name,value,min,max,step=1)=>{const input=el('input');input.type='number';input.min=String(min);input.max=String(max);input.step=String(step);input.required=true;input.value=String(value);return field(name,input);};
         const shape=el('select');for(const [value,label] of Object.entries(api.shapeTypes)){const o=el('option',label);o.value=value;shape.append(o);}if(!Array.from(shape.options).some(o=>o.value===(e.shape??'rect'))){const o=el('option',e.shape);o.value=e.shape;shape.append(o);}shape.value=e.shape??'rect';field('Форма',shape);
         const w=number('Ширина',e.geometry.w,1,1000000,'any'),h=number('Висота',e.geometry.h,1,100000,'any');
-        const fill=color('Заливка',e.style?.fill,'#dbe8f0'),stroke=color('Контур',e.style?.stroke,'#315b71'),ink=color('Текст',e.style?.ink,'#172d3f');
+        const fill=color('Заливка',e.style?.fill,'#dbe8f0'),stroke=color('Контур',e.style?.stroke,'#315b71');
         const width=number('Товщина контуру',e.appearance?.strokeWidth??2,0,30,'any'),opacity=number('Прозорість',e.style?.opacity??1,0,1,'any');
-        const fontSize=number('Розмір тексту',e.appearance?.fontSize??14,8,96,'any');const fontWeight=el('select');for(const [v,t] of [[400,'Звичайний'],[600,'Напівжирний'],[700,'Жирний']]){const o=el('option',t);o.value=String(v);fontWeight.append(o);}fontWeight.value=String(e.appearance?.fontWeight??600);field('Накреслення',fontWeight);
-        panel.append(button('Застосувати оформлення',()=>{if(![w,h,width,opacity,fontSize].every(x=>x.reportValidity()))return;api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:ink.value,width:Number(width.value),opacity:Number(opacity.value),fontSize:Number(fontSize.value),fontWeight:Number(fontWeight.value)});}));
+        const detailed=e.cardDisplay?.mode==='detailed',part=el('select');
+        const styles=new Map((e.appearance?.cardText??[]).map(t=>[t.part,t]));
+        const title={ink:e.style?.ink??'#172d3f',size:e.appearance?.fontSize??(detailed?18:14),weight:e.appearance?.fontWeight??(detailed?700:600)};
+        const choices=[['title','Назва'],['category','Категорія'],...(e.cardDisplay?.fields??[]).map(name=>['field:'+name,name]),['summary','Опис на картці'],['badge','Достовірність'],['sources','Кількість джерел']];
+        for(const [key,name] of choices){const o=el('option',name);o.value=key;part.append(o);}
+        part.value='title';
+        if(detailed)field('Частина картки',part);
+        const ink=color('Текст',title.ink,'#172d3f'),fontSize=number('Розмір тексту',title.size,8,96,'any'),fontWeight=el('select');
+        for(const [v,t] of [[400,'Звичайний'],[600,'Напівжирний'],[700,'Жирний']]){const o=el('option',t);o.value=String(v);fontWeight.append(o);}
+        fontWeight.value=String(title.weight);field('Накреслення',fontWeight);
+        const loadPart=()=>{
+          const k=part.value,t=k==='title'?title:styles.get(k)??{ink:k==='badge'?({confirmed:'#24533a',hypothesis:'#674819',disputed:'#703644',unverified:'#405570'}[fact?.confidence??e.card?.confidence]??title.ink):title.ink,size:k==='category'||k==='sources'?11:k==='badge'?10:12,weight:k==='category'||k==='badge'?600:400};
+          ink.value=t.ink;fontSize.value=String(t.size);fontWeight.value=String(t.weight);
+        };
+        let baseline;
+        const remember=()=>({title:{...title},styles:[...styles].map(([key,value])=>[key,{...value}]),values:[...panel.querySelectorAll('input,select')].map(c=>[c,c.value])});
+        function apply(event,preview){
+          if(event.target===part){loadPart();return;}
+          if(![w,h,width,opacity,fontSize].every(x=>x.validity.valid)){api.cancelStylePreview();return;}
+          if([ink,fontSize,fontWeight].includes(event.target)){
+            const style={ink:ink.value,size:Number(fontSize.value),weight:Number(fontWeight.value)};
+            if(part.value==='title')Object.assign(title,style);
+            else styles.set(part.value,{part:part.value,...style});
+          }
+          api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:title.ink,width:Number(width.value),opacity:Number(opacity.value),fontSize:title.size,fontWeight:title.weight,cardText:[...styles.values()]},preview);
+          if(!preview)baseline=remember();
+        }
+        panel.oninput=event=>apply(event,true);
+        panel.onchange=event=>apply(event,false);
+        baseline=remember();
+        panel.onkeydown=event=>{
+          if(event.key!=='Escape')return;
+          event.preventDefault();event.stopPropagation();
+          Object.assign(title,baseline.title);styles.clear();for(const [k,v] of baseline.styles)styles.set(k,{...v});
+          for(const [c,v] of baseline.values)c.value=v;
+          api.cancelStylePreview();
+        };
+        if(detailed)panel.append(button('Скинути стиль частини',()=>{
+          if(part.value==='title')Object.assign(title,{ink:'#172d3f',size:18,weight:700});
+          else styles.delete(part.value);
+          loadPart();apply({target:null},false);
+        }));
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }
       if(e.kind==='connector'){
-        const panel=el('details');panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення стрілки'));
+        const panel=el('details');panel.dataset.liveStyle='true';panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення стрілки'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
         const select=(name,values,current)=>{const input=el('select');for(const [value,label] of values){const o=el('option',label);o.value=value;input.append(o);}input.value=current;return field(name,input);};
         const color=el('input');color.type='color';color.value=/^#[0-9a-f]{6}$/i.test(e.style?.stroke)?e.style.stroke:'#46677e';field('Колір',color);
         const opacity=el('input');opacity.type='range';opacity.min='0.05';opacity.max='1';opacity.step='.05';opacity.value=String(e.style?.opacity??1);field('Прозорість',opacity);
         const arrow=select('Напрямок',[['none','Без стрілки'],['start','На початку'],['end','У кінці'],['both','Двостороння']],e.connection?.arrow??(fact?.direction==='undirected'?'none':'end'));
         const mode=select('Маршрут',[['auto','Автоматичний'],['straight','Прямий'],['orthogonal','Прямокутний'],['manual','Вільний'],['curve','Крива']],e.connection?.mode??'auto');
-        const width=el('input');width.type='number';width.min='0.5';width.max='30';width.step='any';width.required=true;width.value=String(e.appearance?.strokeWidth??2.2);field('Товщина',width);const dash=select('Лінія',[['solid','Суцільна'],['dash','Штрихова'],['dot','Пунктир']],e.appearance?.dash??'solid');const save=button('Застосувати оформлення',()=>{if(!width.reportValidity())return;api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value,width:Number(width.value),dash:dash.value});});panel.append(save);
+        const width=el('input');width.type='number';width.min='0.5';width.max='30';width.step='any';width.required=true;width.value=String(e.appearance?.strokeWidth??2.2);field('Товщина',width);const dash=select('Лінія',[['solid','Суцільна'],['dash','Штрихова'],['dot','Пунктир']],e.appearance?.dash??'solid');
+        const update=preview=>{
+          if(!width.validity.valid){api.cancelStylePreview();return;}
+          api.editEdgeStyle(e,{stroke:color.value,opacity:Number(opacity.value),arrow:arrow.value,mode:mode.value,width:Number(width.value),dash:dash.value},preview);
+        };
+        panel.oninput=()=>update(true);panel.onchange=()=>update(false);
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         props.append(panel);
       }

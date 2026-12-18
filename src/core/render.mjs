@@ -105,42 +105,56 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  }
  const badge=certaintyBadge[fact?.confidence??e.card?.confidence];
  const sourceCount=fact?.sourceIds?.length??0,footerLabel=sourceCount?('Джерел: '+sourceCount):'';
- const footerY=b.y+b.h-padding-17,bodyEnd=badge||footerLabel?footerY-8:b.y+b.h-padding;
+ const overrides=new Map((e.appearance?.cardText??[]).map(t=>[t.part,t]));
+ const styleFor=(part,size,weight,color=ink)=>{
+   const t=overrides.get(part)??{size,weight,ink:color};
+   return {...t,metric:fontMeasure(measure,t.size,t.weight),attrs:{'font-size':t.size,'font-weight':t.weight,fill:t.ink}};
+ };
+ const cat=styleFor('category',11,600),cert=styleFor('badge',10,600,badge?.ink),sources=styleFor('sources',11,400);
+ const footH=Math.max(17,badge?cert.size*1.25+4:0,footerLabel?sources.size*1.25+3:0);
+ const footerY=b.y+b.h-padding-footH,bodyEnd=badge||footerLabel?footerY-8:b.y+b.h-padding;
  // Title sizes are respected up to the amount of space the card can actually offer.
- const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,Math.min(32,(bodyEnd-y)/1.35)));
+ const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,(bodyEnd-y)/1.35));
  const titleWeight=e.appearance?.fontWeight??700,titleMetric=fontMeasure(measure,titleSize,titleWeight),titleStep=titleSize*1.18;
  const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(0,Math.floor((bodyEnd-y)/titleStep))));
  out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
  if(titleFit.overflow)warnings.push('Card title overflow: '+e.id);
  let start=y+titleFit.lines.length*titleStep+5;
- const bodyMetric=fontMeasure(measure,12,400),smallMetric=fontMeasure(measure,11,600);
- if(category&&start+20<=bodyEnd){
-  const row=cardExcerpt(category,width-14,smallMetric,1)[0]??'',cw=Math.min(width,Math.max(32,smallMetric(row)+14));
-  out+=box({x,y:start,w:cw,h:18},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});
-  out+=label(x+7,start+12,row,{'font-size':11,'font-weight':600,fill:ink});start+=23;
+ const catH=Math.max(18,cat.size*1.25+4);
+ if(category&&start+catH<=bodyEnd){
+  const row=cardExcerpt(category,width-14,cat.metric,1)[0]??'',cw=Math.min(width,Math.max(32,cat.metric(row)+14));
+  out+=box({x,y:start,w:cw,h:catH},{rx:6,fill:backdrop?'#46576b':accent,opacity:backdrop?1:.16});
+  out+=label(x+7,start+cat.size+2,row,cat.attrs);start+=catH+5;
  }else if(category)warnings.push('Card category overflow: '+e.id);
  const selected=new Set(e.cardDisplay.fields??[]),allFields=fact?.cardFields??e.card?.fields??[],counts=new Map();
  for(const f of allFields)counts.set(f.name,(counts.get(f.name)??0)+1);
  const fields=allFields.filter(f=>selected.has(f.name)&&f.value&&counts.get(f.name)===1);
  if([...selected].some(name=>counts.get(name)>1))warnings.push('Card ambiguous field omitted: '+e.id);
- const summary=e.cardDisplay.summary.trim(),body=[...fields.map(f=>f.name+': '+f.value),...(summary?[summary]:[])].join('\n').slice(0,10000);
- if(body){
-  const fit=boundedText(body,width,bodyMetric,Math.max(0,Math.floor((bodyEnd-start)/15)));
-  out+=fit.lines.map((line,i)=>label(x,start+12+15*i,line,{'font-size':12,fill:ink,opacity:.92})).join('');
-  if(fit.overflow||body.length===10000)warnings.push('Card details overflow: '+e.id);
+ const rows=fields.map(f=>['field:'+f.name,f.name+': '+f.value]);
+ if(e.cardDisplay.summary.trim())rows.push(['summary',e.cardDisplay.summary.trim()]);
+ let remaining=10000;
+ for(const [part,value] of rows){
+  const t=styleFor(part,12,400),step=t.size*1.25,cap=Math.floor((bodyEnd-start)/step);
+  if(cap<1||remaining<=0){warnings.push('Card details overflow: '+e.id);break;}
+  const fit=boundedText(value.slice(0,remaining),width,t.metric,cap);
+  for(const line of fit.lines){out+=label(x,start+t.size,line,{...t.attrs,opacity:.92});start+=step;}
+  remaining-=value.length;
+  if(fit.overflow||remaining<0){warnings.push('Card details overflow: '+e.id);break;}
  }
- // Use the full card width in the footer, so a portrait cannot hide confidence or source count.
  const footerX=b.x+padding,footerWidth=b.w-padding*2;
- if(badge){
-  const score=fact?.confidenceScore??e.card?.confidenceScore,badgeText=badge.name+(Number.isFinite(score)?' · '+score.toFixed(2):'');
-  const sourceWidth=footerLabel?smallMetric(footerLabel)+12:0;
-  const badgeWidth=Math.min(footerWidth-sourceWidth,Math.max(62,fontMeasure(measure,10,600)(badgeText)+16));
-  if(badgeWidth>20){
-   out+=box({x:footerX,y:footerY,w:badgeWidth,h:17},{rx:7,fill:badge.fill});
-   out+=label(footerX+8,footerY+12,cardExcerpt(badgeText,badgeWidth-16,fontMeasure(measure,10,600),1)[0]??'',{'font-size':10,'font-weight':600,fill:badge.ink});
+ if((badge||footerLabel)&&footerY<y)warnings.push('Card footer overflow: '+e.id);
+ else{
+  const sourceWidth=footerLabel?Math.min(footerWidth*(badge ? .5 : 1),sources.metric(footerLabel)+12):0;
+  if(badge){
+   const score=fact?.confidenceScore??e.card?.confidenceScore,badgeText=badge.name+(Number.isFinite(score)?' · '+score.toFixed(2):'');
+   const badgeWidth=Math.min(footerWidth-sourceWidth,Math.max(62,cert.metric(badgeText)+16));
+   if(badgeWidth>20){
+    out+=box({x:footerX,y:footerY,w:badgeWidth,h:footH},{rx:7,fill:badge.fill});
+    out+=label(footerX+8,footerY+footH/2+cert.size*.34,cardExcerpt(badgeText,badgeWidth-16,cert.metric,1)[0]??'',cert.attrs);
+   }
   }
-  if(footerLabel)out+=label(b.x+b.w-padding,footerY+12,footerLabel,{'font-size':11,'text-anchor':'end',fill:ink});
- }else if(footerLabel)out+=label(footerX,footerY+12,footerLabel,{'font-size':11,fill:ink});
+  if(footerLabel)out+=label(badge?b.x+b.w-padding:footerX,footerY+footH/2+sources.size*.34,cardExcerpt(footerLabel,sourceWidth,sources.metric,1)[0]??'',{...sources.attrs,'text-anchor':badge?'end':'start'});
+ }
  if(avatar&&y+size+9<bodyEnd)out+=box({x:b.x+padding,y:y+size+7,w:Math.min(size,26),h:2},{rx:1,fill:accent,'pointer-events':'none'});
  return out;
 }
@@ -246,6 +260,8 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const groupDepth=e=>{let n=0;while(e.parentGroupId){n++;e=items.get(e.parentGroupId);}return n;};
   const selectAttrs=e=>editor?{'data-element':e.id,'data-kind':e.kind}:{};
   if(sheet.page)parts.push(box({x:0,y:0,...sheet.page},{fill:'none',stroke:editor?'#8da5b7':'none'}));
+  // LINK uses a global foreground pass so a later edge layer cannot obscure names.
+  const cardLayers=[];
   for(const l of sheet.layers){if(!l.visible||opacity(l.opacity)===0)continue;const layer=[],members=byLayer.get(l.id)??[];
     for(const e of members.filter(e=>shown(e)&&e.kind==='rasterImage'))layer.push(renderMedia(e,editor,selectedIds.has(e.id)));
     for(const e of members.filter(e=>shown(e)&&extraBox(e)).sort((a,b)=>planOrder(a)-planOrder(b)))layer.push(renderExtra(e,sheet,editor,selectedIds.has(e.id)));
@@ -306,6 +322,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         if(custom)for(let i=1;i<bends.length;i++){const u=bends[i-1],v=bends[i];if(Math.hypot(u.x-v.x,u.y-v.y)*z>30)edgeHandles.push(handle({x:(u.x+v.x)/2,y:(u.y+v.y)/2},'segment:'+(i-1),'#d7e7ea'));}
       }
     }
+    const cardStart=layer.length;
     for(const e of shapesByLayer.get(l.id)??[]){
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       const hubMark=sheet.module==='LINK'&&hubIds.has(e.id)&&!e.appearance?.halo&&k!=='text'&&(!editor||b.w*pixelsPerUnit>35)
@@ -347,10 +364,14 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const visibleLines=fit.lines,clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
       let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:left,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
       const title=k==='image'?'[Зображення]':null,ink=photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f');
-      const contour=k==='text'&&!photo?textContour(ink,sheet.backgrounds,target,fontSize):{};
+      const contour=k==='text'&&!photo?(sheet.module==='LINK'
+        ?{stroke:contrastOutline(ink),'stroke-width':Math.min(4,fontSize*.18),'stroke-linejoin':'round','paint-order':'stroke fill'}
+        :textContour(ink,sheet.backgrounds,target,fontSize)):{};
       layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?left+shift:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:ink,'font-weight':fontWeight,'font-size':fontSize,...contour})).join('')}</g></g>`);
     }
-    for(const e of members.filter(e=>e.kind==='visual'&&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
+    if(sheet.module==='LINK'&&layer.length>cardStart)
+      cardLayers.push('<g opacity="'+opacity(l.opacity)+'">'+layer.splice(cardStart).join('')+'</g>');
+    for(const e of members.filter(e=>e.kind==='visual' &&shown(e))){layer.push(renderVisual(e,editor,selectedIds.has(e.id),next()));warnings.push(...visualWarnings(e));}
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
       const b=e.geometry;if(!validBox(b)){warnings.push('Unsupported component frame: '+e.id);continue;}
       const title=(e.label||'Компонент')+' · '+(e.mode==='live'?'LIVE':'SNAPSHOT');let image='';
@@ -360,6 +381,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     }
     parts.push(`<g opacity="${opacity(l.opacity)}">${layer.join('')}</g>`);
   }
+  for(const cards of cardLayers)parts.push(cards);
   if(sheet.module==='PLAN')for(const e of sheet.elements.filter(e=>shown(e)&&e.kind==='planMark'&&e.mark==='room'))parts.push('<g opacity="'+opacity(layers.get(e.layerId).opacity)+'">'+renderPlanCaption(e,sheet,editor)+'</g>');
   if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:legendW,h:legendH},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const x=lp.x+248*Math.floor(i/legendRowsPerCol),y=lp.y+43+(i%legendRowsPerCol)*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');const icon=r.symbol==='line'||r.symbol==='connector'||r.label==='connector'?`<path d="M ${x+11} ${y-5} h 15" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`:r.symbol==='pin'?`<circle cx="${x+18}" cy="${y-6}" r="5" fill="${c}" stroke="#718187"/>`:box({x:x+12,y:y-11,w:12,h:12},{rx:2,fill:c,stroke:'#a1afb8'});return icon+label(x+32,y,r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
