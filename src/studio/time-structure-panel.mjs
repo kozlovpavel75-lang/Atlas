@@ -21,9 +21,16 @@ export function mountTimeStructure(api){const panel=document.createElement('sect
  function mode(){const k=q('kind').value;q('date-wrap').hidden=k==='unknown';q('clock-hint').hidden=q('raw-wrap').hidden=q('raw-hint').hidden=k==='unknown';q('end-wrap').hidden=!['interval','approximate'].includes(k);q('raw-end-wrap').hidden=q('end-wrap').hidden;q('end-label').textContent=k==='approximate'?'Кінець (необов’язково)':'Дата завершення';}
  q('kind').onchange=mode;q('close').onclick=q('cancel').onclick=()=>{loadId++;dialog.close();};const endpoints=[['day','clock','zone','raw'],['end','end-clock','end-zone','raw-end']],automaticZones=new Map();
  for(const [day,clock,zone,raw] of endpoints){
-  for(const key of [day,clock,zone])q(key).oninput=()=>{q(raw).value='';if(key===zone)automaticZones.delete(zone);};
-  for(const key of [day,clock])q(key).onchange=()=>{if(q(day).value&&q(clock).value&&(!q(zone).value||automaticZones.get(zone)===q(zone).value)){q(zone).value=localEventOffset(q(day).value,q(clock).value.trim());automaticZones.set(zone,q(zone).value);}};
-  q(zone).onchange=()=>{if(automaticZones.get(zone)!==q(zone).value)automaticZones.delete(zone);};
+  // Suggest a timezone as soon as the date/clock input changes, not on blur:
+  // a blur handler can replace a manually typed offset during a focus change.
+  for(const key of [day,clock])q(key).oninput=()=>{
+    q(raw).value='';
+    if(q(day).value&&q(clock).value&&(!q(zone).value||automaticZones.get(zone)===q(zone).value)){
+      const suggested=localEventOffset(q(day).value,q(clock).value.trim());
+      if(suggested){q(zone).value=suggested;automaticZones.set(zone,suggested);}
+    }
+  };
+  q(zone).oninput=()=>{q(raw).value='';automaticZones.delete(zone);};
   q(raw).onchange=()=>{const value=q(raw).value.trim();if(!value)return;try{composeEventInstant({raw:value});const parts=splitEventInstant(value);if(parts.date){q(day).value=parts.date;q(clock).value=parts.time;q(zone).value=parts.zone;q(raw).value='';automaticZones.delete(zone);}else{q(day).value=q(clock).value=q(zone).value='';automaticZones.delete(zone);}}catch{/* Leave invalid text visible for validation at save. */}};
  }
  function readInstant([day,clock,zone,raw]){if(!q(raw).value.trim()&&q(day).value&&q(clock).value.trim()&&(!q(zone).value.trim()||automaticZones.get(zone)===q(zone).value)){q(zone).value=localEventOffset(q(day).value,q(clock).value.trim());if(!q(zone).value)throw Error('Перевірте час або вкажіть часовий пояс вручну');}return composeEventInstant({date:q(day).value,time:q(clock).value,zone:q(zone).value,raw:q(raw).value});}
