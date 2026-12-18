@@ -15,7 +15,7 @@ import { validateLinkRelation } from './link.mjs';
 // ATLAS 1.0 foundation. Independent of renderer, storage and network.
 import { validateGroups } from './groups.mjs';
 import { validateAppearance, validateBackgrounds } from './appearance.mjs';
-import { validateStyleLibrary, validateContainer, validateLegend, validateSlideFrame } from './presentation.mjs';
+import { DIAGRAM_THEMES, validateStyleLibrary, validateContainer, validateLegend, validateSlideFrame } from './presentation.mjs';
 export const MODULES = Object.freeze(['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE']);
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -64,6 +64,7 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if(s.diagramTheme!==undefined&&!Object.hasOwn(DIAGRAM_THEMES,s.diagramTheme))fail('Invalid diagram theme');
     if(s.slideFrame!==undefined)validateSlideFrame(s.slideFrame);
     if(s.timelineSettings!==undefined){if(s.module!=='TIME')fail('Timeline settings require TIME sheet');validateTimelineSettings(s.timelineSettings);}
     if(s.timelineView!==undefined&&(s.module!=='TIME'||!['cards','scale','lanes','density','compare'].includes(s.timelineView)))fail('Invalid timeline view');

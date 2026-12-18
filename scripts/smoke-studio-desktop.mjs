@@ -210,6 +210,13 @@ try {
   match(pdf, /\/Type \/Font/);
   doesNotMatch(pdf, /\/Subtype \/Image|\/EmbeddedFiles/);
   check('vector PDF contains font objects and no page raster or embedded documents');
+  const beforeTheme=await window.locator('#canvas').innerHTML();
+  await window.locator('#schemeTheme').selectOption('warm');
+  equal(await window.locator('#schemeTheme').inputValue(),'warm');
+  ok(await window.locator('#canvas').innerHTML()!==beforeTheme);
+  await window.locator('#undo').click();
+  equal(await window.locator('#schemeTheme').inputValue(),'');
+  check('whole-sheet theme updates from one selector and undo restores it');
   // Export tiled vector PDF and verify the actual number of printed pages.
   const printDetails=window.locator('#ex-mode').locator('xpath=ancestor::details[1]');
   if(!await printDetails.evaluate(e=>e.open))await printDetails.locator('summary').click();
@@ -333,6 +340,33 @@ try {
   await window.clock.fastForward(500);
   await window.locator('#canvas [data-osm-tiles] image').first().waitFor();
   equal(await window.locator('#geo-map-state').textContent(),'OpenStreetMap · онлайн');
+  // Exercise the actual native PNG/PDF/SVG path with approved embedded tiles.
+  // A black 256px tile fixture lets us distinguish OSM from the pale fallback.
+  for(let n=0;n<20;n++){
+    await window.clock.fastForward(500);
+    const text=await window.locator('#osm-status').textContent();
+    if(text.includes('Онлайн'))break;
+  }
+  const exportSettings=window.locator('#ex-save').locator('xpath=ancestor::details[1]');
+  if(!await exportSettings.evaluate(e=>e.open))await exportSettings.locator('summary').first().click();
+  await window.locator('#ex-format').selectOption('PNG');
+  await window.locator('#ex-width').fill('1200');
+  await saveExport();
+  const withMap=await readFile(paths.png);
+  const blackRatio=await app.evaluate(({nativeImage},bytes)=>{
+    const im=nativeImage.createFromBuffer(Buffer.from(bytes,'base64')),bitmap=im.toBitmap();let black=0;
+    for(let i=0;i<bitmap.length;i+=4)if(bitmap[i]<30&&bitmap[i+1]<30&&bitmap[i+2]<30)black++;
+    return black/(bitmap.length/4);
+  },withMap.toString('base64'));
+  ok(blackRatio>.4,'PNG must contain tile pixels, not just the overview map');
+  await window.locator('#ex-format').selectOption('PDF-вектор');
+  await saveExport();
+  match((await readFile(paths.pdf)).toString('latin1'),/\/Subtype\s*\/Image/);
+  await window.locator('#ex-format').selectOption('SVG');
+  await saveExport();
+  const mapSvg=await readFile(paths.export,'utf8');
+  match(mapSvg,/data:image\/png;base64,/);match(mapSvg,/OpenStreetMap/);
+  check('native PNG contains tile pixels; vector PDF and SVG contain the approved OSM imagery');
   await window.locator('#osm-hide').click();
   await window.locator('#canvas [aria-label*="Natural Earth"]').waitFor();
   check('offline map, cancelled consent, and approved live OSM viewport through Electron IPC');

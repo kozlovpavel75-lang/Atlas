@@ -229,9 +229,10 @@ function prepareScene(project,sheet){
   return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
-export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot}={}){
+export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot,geoSnapshots}={}){
   const immutable=isHistorySnapshot(project);if(!immutable)validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
-  if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot});
+  geoSnapshot??=geoSnapshots?.[sheetId];
+  if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot,geoSnapshots});
   if(sheet.module==='TIME')return renderTime(project,sheet,{target,selection,viewport,boundsOnly,measure});
   if(sheet.module==='GEO')return renderGeo(project,sheet,{target,selection,viewport:target==='export'&&geoSnapshot?geoSnapshot.viewport:viewport,onlineRaster:target==='export'&&geoSnapshot?geoSnapshot.tiles:onlineRaster,boundsOnly,pixelsPerUnit,measure,geoLabelExclusions,exportVisible:target==='export'&&!!geoSnapshot});
   const recent=immutable?recentScenes.get(project):undefined;
@@ -375,7 +376,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
     for(const e of members.filter(e=>e.kind==='component'&&shown(e))){
       const b=e.geometry;if(!validBox(b)){warnings.push('Unsupported component frame: '+e.id);continue;}
       const title=(e.label||'Компонент')+' · '+(e.mode==='live'?'LIVE':'SNAPSHOT');let image='';
-      try{const {depth,budget}=componentContext;if(depth>=3||budget.count--<=0||budget.chars<=0)throw Error('Component rendering limit');const p=e.mode==='live'?project:e.snapshot.project,id=e.mode==='live'?e.sheetId:p.sheets[0].id;const r=renderSheet(p,id,{target:'export',measure,componentContext:{depth:depth+1,budget}});budget.chars-=r.svg.length;if(budget.chars<0)throw Error('Component byte limit');const data='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(r.svg);image=`<image${attrs({x:b.x+5,y:b.y+29,width:b.w-10,height:b.h-34,href:data,preserveAspectRatio:e.fit==='cover'?'xMidYMid slice':'xMidYMid meet'})}/>`;for(const w of r.warnings.slice(0,20))warnings.push('Component '+e.id+': '+w);}
+      try{const {depth,budget}=componentContext;if(depth>=3||budget.count--<=0||budget.chars<=0)throw Error('Component rendering limit');const p=e.mode==='live'?project:e.snapshot.project,id=e.mode==='live'?e.sheetId:p.sheets[0].id;const r=renderSheet(p,id,{target:'export',measure,geoSnapshots:e.mode==='live'?geoSnapshots:undefined,componentContext:{depth:depth+1,budget}});budget.chars-=r.svg.length;if(budget.chars<0)throw Error('Component byte limit');const data='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(r.svg);image=`<image${attrs({x:b.x+5,y:b.y+29,width:b.w-10,height:b.h-34,href:data,preserveAspectRatio:e.fit==='cover'?'xMidYMid slice':'xMidYMid meet'})}/>`;for(const w of r.warnings.slice(0,20))warnings.push('Component '+e.id+': '+w);}
       catch(err){warnings.push('Component '+e.id+': '+err.message);image=label(b.x+10,b.y+54,'Перегляд недоступний',{fill:'#8a3d3d'});}
       layer.push(`<g${attrs(selectAttrs(e))}>${box(b,{rx:5,fill:'#ffffff',stroke:selectedIds.has(e.id)&&editor?'#0d9b9f':safeColor(e.border,'#829bad'),'stroke-width':2})}${label(b.x+10,b.y+19,title.slice(0,100),{fill:'#233b51','font-weight':600})}${image}</g>`);
     }
@@ -390,10 +391,10 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }
 
-function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot}){
+function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot,geoSnapshots}){
  const f=sheet.slideFrame,t=SLIDE_THEMES[f.theme],frame={x:0,y:0,w:f.w,h:f.h},area=slideLayout(f),v=viewport??frame;
  if(!validViewport(v))throw Error('Invalid slide viewport');
- const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true,geoSnapshot});
+ const raw=renderSheet(project,sheet.id,{target:'export',measure,boundsOnly,componentContext,skipFrame:true,geoSnapshot,geoSnapshots});
  const scale=Math.min(area.w/raw.bounds.w,area.h/raw.bounds.h),warnings=[...raw.warnings];
  if(!['GEO','TIME'].includes(sheet.module)&&scale*12<10)warnings.push('Slide: small text after fitting; split or simplify the composition');
  const m=f.margin,head=area.y-m,foot=f.h-m-area.y-area.h;

@@ -23,6 +23,44 @@ export function builtinStyles(){return [
   ['studio-ink','Studio · Чорнило','#182c40','#536d83','#f7fafc',1.25],
   ['studio-jade','Studio · Нефрит','#e4f0eb','#5c8a79','#234a40',1.5],
 ].map(([key,name,fill,stroke,ink,strokeWidth])=>({id:key,name,style:{fill,stroke,ink,opacity:1},appearance:{strokeWidth}}));}
+export const DIAGRAM_THEMES=Object.freeze({
+ paper:{name:'Папір',ink:'#223b50',from:'#fffefa',to:'#ecf2f5',fills:['#ffffff','#e3eef6','#e0efe9','#f6ecd7','#ebe8f5','#e4eff0'],accents:['#496c8a','#256f9b','#277b69','#9b7134','#76648c','#398287']},
+ steel:{name:'Сталь',ink:'#1b334b',from:'#f8fbff',to:'#dce7f0',fills:['#f9fcff','#dbe8f5','#dcece7','#f0e5d3','#e5e5f3','#deebef'],accents:['#446781','#315f94','#3d786c','#98733e','#686b99','#367786']},
+ warm:{name:'Архів',ink:'#493d30',from:'#fffdf6',to:'#eee4d3',fills:['#fffcf5','#e9e6da','#e4ebdf','#f4e2c2','#ece1df','#e0e9e6'],accents:['#7a674e','#59748a','#537759','#a17b3e','#89667d','#52837d']},
+ mono:{name:'Монохром',ink:'#20252a',from:'#ffffff',to:'#e9ecee',fills:['#ffffff','#e5e8eb','#d5dade','#f3f4f5','#c5cdd3','#e0e3e6'],accents:['#626d77','#404b55','#59656e','#737d85','#303b46','#85919a']}
+});
+export function applyDiagramTheme(session,{revision,sheetId,themeId}){
+ if(session.project.revision!==revision)fail('Stale project revision');
+ const p=session.project,s=p.sheets.find(v=>v.id===sheetId),t=DIAGRAM_THEMES[themeId];
+ if(!s||!t)fail('Unknown diagram theme');
+ if(s.layers.some(l=>l.locked&&s.elements.some(e=>e.layerId===l.id)))fail('Розблокуйте шари перед зміною теми всієї схеми');
+ const colorGroups=new Map();
+ const slot=c=>{if(!c||['#ffffff','#fff','#transparent'].includes(c.toLowerCase()))return 0;if(!colorGroups.has(c))colorGroups.set(c,1+colorGroups.size%5);return colorGroups.get(c);};
+ const entities=new Map(p.entities.map(e=>[e.id,e])),relations=new Map(p.relations.map(e=>[e.id,e]));
+ for(const e of s.elements)if(e.kind==='shape'||e.kind==='geo')slot(e.style?.stroke??e.style?.fill);
+ const elements=s.elements.map(e=>{
+  const f=e.fact?.kind==='relation'?relations.get(e.fact.id):e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;
+  const n=slot(e.style?.stroke??e.style?.fill),uncertain=['hypothesis','disputed','unverified'].includes(f?.confidence);
+  const accent=uncertain?(themeId==='mono'?'#333333':'#a24e3f'):t.accents[n];
+  const style={...e.style,ink:t.ink,stroke:accent};
+  if(e.kind==='shape')style.fill=t.fills[n];
+  if(e.kind==='geo'){delete style.ink;style.fill=accent;}
+  if(e.kind==='connector')delete style.ink;
+  const record=['shape','connector','geo'].includes(e.kind)?{...e,style}:structuredClone(e);
+  if(e.appearance){
+   record.appearance={...e.appearance};
+   if(record.appearance.cardText)record.appearance.cardText=record.appearance.cardText.map(v=>({...v,ink:t.ink}));
+   if(record.appearance.gradient)record.appearance.gradient={...record.appearance.gradient,from:t.fills[n],to:t.fills[0]};
+   for(const key of ['halo','shadow'])if(record.appearance[key])record.appearance[key]={...record.appearance[key],color:key==='halo'?accent:t.ink};
+  }
+  if(e.container)record.container={...e.container,fill:t.fills[n],stroke:accent};
+  if(e.kind==='visual')record.visual={...e.visual,color:accent,fill:t.fills[n]};
+  if(e.kind==='component')record.border=t.accents[0];
+  return record;
+ });
+ const background={kind:'gradient',color:t.from,gradient:{from:t.from,to:t.to,angle:32}};
+ return session.commit('Тема всієї схеми',[{action:'replace',collection:'sheets',id:s.id,record:{...s,elements,diagramTheme:themeId,...(s.legendConfig?{legendConfig:{...s.legendConfig,rows:s.legendConfig.rows.map(r=>({...r,color:t.accents[slot(r.color)]}))}}:{}),backgrounds:{screen:background,export:structuredClone(background)},...(s.slideFrame?{slideFrame:{...s.slideFrame,theme:themeId==='warm'?'brass':themeId==='steel'?'steel':'paper'}}:{})}}]);
+}
 export function validateStyle(s){fields(s,['id','name','style','appearance']);id(s.id);text(s.name);fields(s.style,['fill','stroke','ink','opacity']);for(const k of ['fill','stroke','ink'])color(s.style[k]);number(s.style.opacity,0,1);validateAppearance(s.appearance);return s;}
 export function validateStyleLibrary(list){if(!Array.isArray(list)||list.length>200)fail('Invalid style library');const seen=new Set(builtinStyles().map(s=>s.id));for(const s of list){validateStyle(s);if(seen.has(s.id))fail('Duplicate style ID');seen.add(s.id);}return list;}
 export function validateContainer(c){fields(c,['fill','stroke','opacity','padding','headerHeight','radius']);color(c.fill);color(c.stroke);number(c.opacity,0,1);number(c.padding,0,200);number(c.headerHeight,0,100);number(c.radius,0,80);return c;}

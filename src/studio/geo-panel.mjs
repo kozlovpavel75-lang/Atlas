@@ -23,7 +23,7 @@ export function mountGeoPanel(api){const panel=document.createElement('section')
     <button id="osm-load" class="primary full">Увімкнути онлайн-карту</button>
     <button id="osm-goto" class="full">Перейти до координат</button>
     <button id="osm-hide" class="full">Лише офлайн</button><div class="row"><button id="osm-save-view">Зберегти ракурс</button><button id="osm-restore-view">Відновити ракурс</button></div><p id="osm-status" class="hint" aria-live="polite"></p>
-    <details><summary>Кеш і приватність</summary><p class="hint">IP та область можуть бути видимі OSM. HTTP-кеш зберігається окремо. Онлайн-тайли не входять до проєкту. Для автономної роботи використовуйте оглядову карту або власний PNG; видима карта експортується окремо в SVG.</p><button id="osm-clear" class="full">Очистити HTTP-кеш</button></details>`;
+    <details><summary>Кеш і приватність</summary><p class="hint">IP та область можуть бути видимі OSM. HTTP-кеш зберігається окремо. Онлайн-тайли не входять до проєкту. Для автономної роботи використовуйте оглядову карту або власний PNG; переглянута карта включається до PNG/JPG, SVG та PDF через панель експорту.</p><button id="osm-clear" class="full">Очистити HTTP-кеш</button></details>`;
   panel.insertBefore(osm,$('pin'));
   panel.insertBefore(map,$('pin'));
   const o=id=>osm.querySelector('#osm-'+id);

@@ -9,7 +9,7 @@ test('PNG and JPG preserve visible map bounds, loaded tile and attribution',()=>
  const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=';
  const map={viewport:{x:0,y:-1000,w:1600,h:1000},coverage:{loaded:1,total:1},tiles:[{data,west:0,east:1,south:0,north:1,attribution:OSM_ATTRIBUTION}]};
  const api={sheet:()=>s,visibleMap:()=>map};
- for(const format of ['PNG','JPG']){
+ for(const format of ['PNG','JPG','SVG','PDF','PDF-вектор']){
   const geoSnapshot=rasterMapSnapshot(api,format,true);
   const r=renderSheet(p,s.id,{target:'export',geoSnapshot});
   assert.deepEqual(r.bounds,map.viewport);
@@ -17,7 +17,7 @@ test('PNG and JPG preserve visible map bounds, loaded tile and attribution',()=>
   assert.ok(r.svg.includes(OSM_ATTRIBUTION));
  }
  assert.equal(rasterMapSnapshot(api,'PNG',false),undefined);
- assert.equal(rasterMapSnapshot(api,'PDF',true),undefined);
+ assert.equal(rasterMapSnapshot(api,'GraphML',true),undefined);
  map.coverage.loaded=0;
  assert.throws(()=>rasterMapSnapshot(api,'PNG',true),/OSM/);
  assert.deepEqual(rasterMapSnapshot(api,'PNG',true,true).viewport,map.viewport);

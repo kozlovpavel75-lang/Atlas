@@ -17,7 +17,7 @@ import {mountWorkspace} from './workspace.mjs';
 import {mountCanvasMenu} from './canvas-menu.mjs';
 import {layoutStructure,structureRelation,setTimelineView,updateEvent,setTimelineSettings} from '../core/time-structure.mjs';
 import {mountShow} from './show-panel.mjs';
-import {mountExport} from './export-panel.mjs';
+import {mountExport,exportMapSnapshots} from './export-panel.mjs';
 import {mountReview} from './review-panel.mjs';
 import {preflight} from '../core/review.mjs';
 import {mountComponents} from './components-panel.mjs';
@@ -38,7 +38,7 @@ import {executeCommand,movedViews,resizeLimits,frameResize} from '../core/comman
 import {executeArrangeCommand} from '../core/arrange.mjs';
 import {executeGroupCommand,groupDescendants,groupBoundsIndex,groupDisplayBox} from '../core/groups.mjs';
 import {executeAppearanceCommand} from '../core/appearance.mjs';
-import {builtinStyles,capturePaint,executePresentationCommand,SLIDE_FORMATS,setSlideFrame,arrangePresentationGrid,validateSlideFrame} from '../core/presentation.mjs';
+import {DIAGRAM_THEMES,applyDiagramTheme,builtinStyles,capturePaint,executePresentationCommand,SLIDE_FORMATS,setSlideFrame,arrangePresentationGrid,validateSlideFrame} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 
 import {zoomAt,screenToWorld,overviewSample} from '../core/canvas.mjs';
@@ -64,8 +64,20 @@ function placePreset(key,p){const v=presets[key];if(!v)throw Error('Unknown pres
 function beginPreset(key){setTool('preset:'+key);status('Клацніть місце на полотні');}
 const svgNS='http://www.w3.org/2000/svg';
 const drawingSheet=()=>!['GEO','TIME'].includes(sheet().module);
+const schemeTheme=document.createElement('select');
+schemeTheme.id='schemeTheme';schemeTheme.setAttribute('aria-label','Тема всієї схеми');schemeTheme.title='Тема поточного аркуша • Undo скасовує зміну';
+schemeTheme.append(new Option('Тема схеми…',''));
+for(const [id,t] of Object.entries(DIAGRAM_THEMES))schemeTheme.append(new Option(t.name,id));
+document.querySelector('.canvas-toolbar').append(schemeTheme);
+schemeTheme.onchange=()=>act(()=>{
+ if(!schemeTheme.value)return;
+ finishInline();cancelGesture({resetDraft:true});
+ dirty=applyDiagramTheme(history,{revision:history.project.revision,sheetId,themeId:schemeTheme.value})||dirty;
+ draw();
+});
 const native=window.atlasStudio;
 const mapKey=()=>history.project.id+'/'+sheet().id;
+const mapExportViews=new Map();
 const live=liveMap(native,()=>{if(history&&sheet().module==='GEO')drawCanvas();});
 const currentOsm=()=>geoOnlineAllowed(sheet(),fileProtected)?live.tiles():undefined;
 function setOnline(on){if(on&&fileProtected){status('Для захищеного проєкту онлайн-карту вимкнено');return;}if(on)live.enable(mapKey());dirty=setGeoMode(history,{revision:history.project.revision,sheetId,mode:on?'online':'offline'})||dirty;draw();}
@@ -225,6 +237,15 @@ function drawCanvas(project=history.project,cameraOnly=false){
   const width=Math.max(1,ui.clientWidth),height=Math.max(1,ui.clientHeight);
   const view={x:-camera.x/zoom,y:-camera.y/zoom,w:width/zoom,h:height/zoom};
   live.update(mapKey(),view,zoom,geoOnlineAllowed(active,fileProtected));
+  if(geo){
+   const snapshot=visibleExportMap(),coverage=snapshot?.coverage;
+   if(coverage?.total&&coverage.loaded===coverage.total&&snapshot.tiles.length){
+    mapExportViews.delete(mapKey());mapExportViews.set(mapKey(),snapshot);
+    // Bound retained viewed map snapshots. They contain no speculative tiles.
+    let bytes=0;for(const m of [...mapExportViews.values()].reverse())bytes+=m.tiles.reduce((n,t)=>n+t.data.length,0);
+    while(mapExportViews.size>12||bytes>32000000){const key=mapExportViews.keys().next().value;const old=mapExportViews.get(key);bytes-=old.tiles.reduce((n,t)=>n+t.data.length,0);mapExportViews.delete(key);}
+   }
+  }
   const reusable=drawingSheet()&&active.backgrounds?.screen?.kind!=='gradient';
   const spread=reusable?Math.max(0,Math.min(96/zoom,(1e6-Math.max(view.w,view.h))/2)):0;
   const old=paintedView,zoomRatio=old?zoom/old.zoom:0;
@@ -299,7 +320,7 @@ function syncActiveSheet(){
   if(drawOwner===history){
     if(drawSheetId&&history.project.sheets.some(s=>s.id===drawSheetId))sheetCameras.set(drawSheetId,{...camera});
     else if(drawSheetId){sheetCameras.delete(drawSheetId);sheetLayers.delete(drawSheetId);}
-  }else {sheetCameras.clear();sheetLayers.clear();live.reset();copiedPaint=null;miniCache=null;paintedView=null;}
+  }else {sheetCameras.clear();sheetLayers.clear();live.reset();mapExportViews.clear();copiedPaint=null;miniCache=null;paintedView=null;}
   // The first draw runs before fit(). Never use a map camera for an ordinary sheet.
   camera={...(sheetCameras.get(sheetId)??(sheet().module==='GEO'&&sheet().geoView?geoCamera(sheet().geoView,Math.max(1,ui.clientWidth),Math.max(1,ui.clientHeight)):{x:0,y:0,zoom:1}))};
   graphFilter=null;graphFocus=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';$('graphToolsToggle').setAttribute('aria-expanded','false');
@@ -335,6 +356,7 @@ function draw(){
   if(gesture?.revision!==undefined&&gesture.revision!==history.project.revision)cancelGesture({resetDraft:true});
   layerId=pickLayer(sheet(),layerId);sheetLayers.set(sheetId,layerId);
   const active=sheet();
+  schemeTheme.value=active.diagramTheme??'';
   const visible=visibleElementIds(active,{includeTransparent:true});selected=selected.filter(id=>visible.has(id));if(inlineId&&!selected.includes(inlineId))cancelInline();
   $('title').textContent=history.project.title;
   $('documentState').dataset.dirty=String(dirty);
@@ -1288,7 +1310,7 @@ if(native){
 for(const [id,fn] of Object.entries(buttons))$(id).onclick=()=>act(fn);
 if(native){
   $('demo').onclick=()=>{ $('nativeOptions').open=false;void replaceProject(buttons.demo); };
-  $('export').onclick=()=>void nativeAction(async()=>{if(currentOsm()&&!confirm('Онлайн-підкладка OSM не включається до експорту. Продовжити?'))return;const r=renderSheet(history.project,sheet().id,{target:'export',measure});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
+  $('export').onclick=()=>void nativeAction(async()=>{const geoSnapshots=exportMapSnapshots({sheet,history:()=>history,visibleMap:visibleExportMap},'SVG',true,false,[sheetId]);const r=renderSheet(history.project,sheet().id,{target:'export',measure,geoSnapshots});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
 }
 function setTool(next,{keepGesture=false}={}){
   if(gesture&&!keepGesture)cancelGesture();canvasMenu.close();
@@ -1440,7 +1462,7 @@ window.addEventListener('keyup',event=>{if(event.code==='Space')stopSpacePan();}
 window.addEventListener('blur',()=>{stopSpacePan();if(cancelGesture({resetDraft:true}))draw();});
 const openObjectCard=mountObjectCard({history:()=>history,sheet,changed:ids=>{dirty=true;selected=ids;draw();}});
 const refreshLink=mountLinkPanel({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
-const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,coverage:()=>live.coverage(),center:()=>geoViewFromCamera(camera,Math.max(1,ui.clientWidth),Math.max(1,ui.clientHeight)).center,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,setOnline,setMapMode,saveMapView,restoreMapView,onlineState,clearOnline:async()=>{live.reset();setOnline(false);await live.idle();},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
+const refreshGeo=mountGeoPanel({history:()=>history,sheet,pin:()=>chooseGeoTool(tool==='geo-pin'?'select':'pin'),currentOsm,coverage:()=>live.coverage(),center:()=>geoViewFromCamera(camera,Math.max(1,ui.clientWidth),Math.max(1,ui.clientHeight)).center,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,setOnline,setMapMode,saveMapView,restoreMapView,onlineState,clearOnline:async()=>{live.reset();mapExportViews.clear();setOnline(false);await live.idle();},gotoMap:(p,z)=>{const g=projectGeo(p),zoom=256*2**z/3600000;camera={zoom,x:ui.clientWidth/2-g.x*zoom,y:ui.clientHeight/2-g.y*zoom};drawCanvas();}});
 const refreshTS=mountTimeStructure({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
 const refreshFP=mountFlowPlan({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,gotoSheet:id=>navigateSheet(id)});
 const refreshIF=mountInfoFree({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit});
@@ -1448,14 +1470,16 @@ mountTextParser({history:()=>history,openImported:id=>navigateSheet(id,{changed:
 mountWizard({history:()=>history,sheet,selection:chosen,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true}),changed:()=>{dirty=true;draw();fit();}});
 const refreshComponents=mountComponents({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,openSheet:id=>navigateSheet(id)});
 const refreshReview=mountReview({history:()=>history,sheet,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
-mountExport({history:()=>history,sheet,measure,
-  visibleMap:()=>{
-    if(!native?.visibleOsm||!geoOnlineAllowed(sheet(),fileProtected)||!live.enabled(mapKey()))return;
-    const zoom=camera.zoom;
-    return {tiles:currentOsm()??[],coverage:live.coverage(),viewport:{
-      x:-camera.x/zoom,y:-camera.y/zoom,w:Math.max(1,ui.clientWidth)/zoom,h:Math.max(1,ui.clientHeight)/zoom
-    }};
-  },openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
+function visibleExportMap(id=sheetId){
+ const target=history.project.sheets.find(s=>s.id===id);
+ const key=history.project.id+'/'+id;
+ if(!target||!native?.visibleOsm||!geoOnlineAllowed(target,fileProtected)||!live.enabled(key))return;
+ if(id!==sheetId)return mapExportViews.get(key)??{tiles:[],coverage:{loaded:0,total:0}};
+ const zoom=camera.zoom;
+ return {tiles:currentOsm()??[],coverage:live.coverage(),viewport:{
+  x:-camera.x/zoom,y:-camera.y/zoom,w:Math.max(1,ui.clientWidth)/zoom,h:Math.max(1,ui.clientHeight)/zoom}};
+}
+mountExport({history:()=>history,sheet,measure,visibleMap:visibleExportMap,openSheet:id=>navigateSheet(id,{changed:true,forceFit:true})});
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>navigateSheet(id,{elementId})});
 const refreshWorkspace=mountWorkspace({
