@@ -70,6 +70,8 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
  const box=id=>g.nodes.get(id).geometry,W=Math.max(...moving.map(id=>box(id).w))+gap,H=Math.max(...moving.map(id=>box(id).h))+gap;
  const fixed=[...pins].map(box);
  for(const e of sheet.elements)if(['visual','rasterImage','component'].includes(e.kind)&&e.geometry?.w)fixed.push(e.geometry);
+ const edges=[...g.edges.values()],sampled=edges.length>600;
+ const sample=sampled?Array.from({length:360},(_,i)=>edges[Math.floor((i+.5)*edges.length/360)]):edges;
  function solve(type,order=moving){
   let p=new Map();
   const place=(id,x,y)=>p.set(id,{x:x-box(id).w/2,y:y-box(id).h/2});
@@ -98,21 +100,23 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
   const boxes=new Map([...pins].map(id=>[id,box(id)]));
   moving.forEach((id,i)=>boxes.set(id,rects[i]));
   const all=[...rects,...fixed],w=Math.max(...all.map(b=>b.x+b.w))-Math.min(...all.map(b=>b.x)),h=Math.max(...all.map(b=>b.y+b.h))-Math.min(...all.map(b=>b.y));
-  const segments=[...g.edges.values()].map(e=>[center(boxes.get(e.from)),center(boxes.get(e.to))]);
+  const segments=sample.map(e=>[center(boxes.get(e.from)),center(boxes.get(e.to))]);
   const orient=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x);
   let crossings=0;
-  if(segments.length<=600)for(let i=0;i<segments.length;i++)for(let j=0;j<i;j++){
+  for(let i=0;i<segments.length;i++)for(let j=0;j<i;j++){
    const [a,b]=segments[i],[c,d]=segments[j];
    if(orient(a,b,c)*orient(a,b,d)<0&&orient(c,d,a)*orient(c,d,b)<0)crossings++;
   }
-  return {type,boxes,score:Math.max(w/ratio,h)*(1+crossings/Math.max(1,segments.length)),crossings:segments.length<=600?crossings:null};
+  const avgLength=segments.reduce((t,[[x,y],[a,b]])=>t+Math.hypot(x-a,y-b),0)/Math.max(1,segments.length);
+  const score=Math.max(w/ratio,h)*(1+Math.log1p(crossings/Math.max(1,segments.length)))+.25*avgLength;
+  return {type,boxes,score,crossings};
  }
  const order=neighborhoodOrder(g,moving,root);
  const variants=mode==='auto'?['tree','side','grid','ellipse','star','layered']:[mode];
  const options=variants.map(type=>solve(type));
- if(n>3&&g.edges.size<=600&&moving.some((id,i)=>id!==order[i])){
+ if(n>3&&moving.some((id,i)=>id!==order[i])){
   for(const type of variants)if(['grid','circle','star','ellipse'].includes(type))options.push(solve(type,order));
  }
  const best=options.sort((a,b)=>a.score-b.score)[0];
- return {type:best.type,crossings:best.crossings,elements:sheet.elements.map(e=>best.boxes.has(e.id)&&!pins.has(e.id)?{...e,geometry:best.boxes.get(e.id)}:e)};
+ return {type:best.type,crossings:best.crossings,sampleSize:sampled?sample.length:null,elements:sheet.elements.map(e=>best.boxes.has(e.id)&&!pins.has(e.id)?{...e,geometry:best.boxes.get(e.id)}:e)};
 }

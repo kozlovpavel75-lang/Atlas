@@ -130,3 +130,52 @@ test('Custom palettes store only paint, support scoped application and undo',()=
  h.undo();assert.deepEqual(h.project.sheets.find(x=>x.id===s.id),s);
  assert.throws(()=>applyDiagramTheme(h,{...cmd,revision:h.project.revision,custom:{...custom,unknown:1}}));
 });
+import {rememberDesign,recallDesign} from '../src/core/presentation.mjs';
+import {encodeProject,decodeProject} from '../src/core/container.mjs';
+import {cropExportSvg} from '../src/core/export-tools.mjs';
+test('Named designs survive ATLAS save and preserve current labels and membership',async()=>{
+ const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.id===s.id);
+ const base=rememberDesign(sheet,'Report');
+ const node=base.elements.find(e=>e.kind==='shape');
+ const oldX=node.geometry.x;
+ node.geometry.x+=112;
+ copy.entities.find(f=>f.id===node.fact.id).label='Updated name';
+ const newer=rememberDesign(base,'Slides');
+ newer.elements.push({...structuredClone(node),id:'new_card'});
+ copy.sheets[copy.sheets.indexOf(sheet)]=newer;
+ const {project}=await decodeProject(await encodeProject(copy));
+ const current=project.sheets.find(x=>x.id===s.id);
+ const report=recallDesign(current,0);
+ assert.equal(report.elements.find(e=>e.id===node.id).geometry.x,oldX);
+ assert.deepEqual(report.elements.at(-1),newer.elements.at(-1));
+ assert.equal(recallDesign(report,1).elements.find(e=>e.id===node.id).geometry.x,oldX+112);
+ assert.match(renderSheet({...project,sheets:project.sheets.map(x=>x===current?report:x)},s.id,{target:'export'}).svg,/Updated name/);
+ assert.throws(()=>rememberDesign(report,'Report'));
+});
+test('Restoring a design never recreates deleted objects or replaces a photo or summary',()=>{
+ const snap=rememberDesign(s,'A');
+ const node=snap.elements.find(e=>e.kind==='shape');
+ const current={...snap,elements:[{...node,photo:{data:'new',layout:'avatar',fit:'cover'},cardDisplay:{mode:'compact',summary:'new summary'}}]};
+ const restored=recallDesign(current,0);
+ assert.equal(restored.elements.length,1);
+ assert.equal(restored.elements[0].photo.data,'new');
+ assert.equal(restored.elements[0].cardDisplay.summary,'new summary');
+});
+test('Dense layouts score a reproducible sample',()=>{
+ const dense={...graph,elements:[...nodes,...Array.from({length:720},(_,i)=>({...edges[i%edges.length],id:'dense'+i}))]};
+ const a=arrangeGraph(dense,{mode:'auto'});
+ assert.equal(a.sampleSize,360);
+ assert.deepEqual(arrangeGraph(dense,{mode:'auto'}),a);
+});
+test('Print tiles crop SVG and preserve page bounds for both orientations',()=>{
+ const rendered=renderSheet(p,s.id,{target:'export'});
+ for(const landscape of [true,false]){
+  const pages=printTiles(rendered.bounds,{mode:'tile',paper:'A5',landscape,scale:1.8,overlap:5});
+  assert.ok(pages.length>1);
+  printDocument(pages.map(page=>{
+   const svg=cropExportSvg(rendered,page.bounds),b=page.bounds;
+   assert.ok(svg.includes('viewBox="'+[b.x,b.y,b.w,b.h].join(' ')+'"'));
+   return {...page,svg};
+  }));
+ }
+});

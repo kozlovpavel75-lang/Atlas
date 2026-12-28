@@ -1,3 +1,3 @@
-ATLAS Engineering dev.50
+ATLAS Engineering dev.51
 Build request: Standard + Portable x64
-Equal gap guides, custom themes, card presets, group and legend controls, improved fixed object placement.
+Named sheet designs, dense graph scoring, ATLAS round-trip and tiled print checks.

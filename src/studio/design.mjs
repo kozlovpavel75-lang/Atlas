@@ -1,10 +1,10 @@
 import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {arrangeGraph,modes,formats,dimensions} from '../core/composition.mjs';
-import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme} from '../core/presentation.mjs';
+import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 
-export function openDesign({project,sheet,selection,measure,save}){
+export function openDesign({project,sheet,selection,measure,save,initial=sheet}){
  const d=document.createElement('dialog'),selected=new Set(selection.map(e=>e.id));
  const canArrange=['LINK','FLOW','STRUCTURE','FREE','INFO'].includes(sheet.module);
  const frame=sheet.printFrame;
@@ -40,6 +40,11 @@ export function openDesign({project,sheet,selection,measure,save}){
  </style>
  <header><b>Оформлення аркуша</b><span style="flex:1"></span><button id="designReset">Скинути зміни</button><button id="designClose">Закрити</button></header>
  <section><article>
+ <details open><summary>Варіанти цього аркуша</summary>
+ <label>Переглянути<select id="savedDesign"><option value="">Поточний вигляд</option></select></label>
+ <label>Назва<input id="variantName" maxlength="60" placeholder="Наприклад, для друку"></label>
+ <button id="saveVariant">Зберегти варіант і застосувати</button>
+ </details>
  <details open><summary>01　Компонування та аркуш</summary>
  <button id="compare">Порівняти 6 варіантів</button>
  <label>Розміщення<select id="dm"></select></label>
@@ -80,6 +85,8 @@ export function openDesign({project,sheet,selection,measure,save}){
  <footer><output></output><button id="designApply">Застосувати</button></footer>`;
  document.body.append(d);
  const $=id=>d.querySelector('#'+id),img=d.querySelector('img'),out=d.querySelector('output');
+ const original=initial;
+ for(const [i,v] of (original.designVariants??[]).entries())$('savedDesign').add(new Option(v.name,String(i+1)));
  const patch={},buttons=new Map(),layers=new Map(sheet.layers.map(l=>[l.id,l]));
  let theme='',draft,timer,url;
  const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane','group'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
@@ -286,7 +293,7 @@ export function openDesign({project,sheet,selection,measure,save}){
    const [w,h]=paper?dimensions(next.printFrame):[16,10],m=next.printFrame?.margin??0;
    if(mode!=='keep'){
     const r=arrangeGraph(next,{mode,root:selection.find(e=>e.kind==='shape')?.id,ratio:(w-2*m)/(h-2*m),gap:+$('dg').value,angle:+$('da').value,ids:$('ds').checked?selected:undefined});
-    next.elements=r.elements;notes.push(modes[r.type]);if(r.crossings!=null)notes.push('Перетини прямих ≈ '+r.crossings);
+    next.elements=r.elements;notes.push(modes[r.type]);if(r.crossings!=null)notes.push('Перетини прямих ≈ '+r.crossings+(r.sampleSize?' (вибірка '+r.sampleSize+' зв’язків)':''));
    }
    const p={...project,sheets:project.sheets.map(s=>s.id===sheet.id?next:s)};
    let result=renderSheet(p,sheet.id,{target:'export',measure});
@@ -345,8 +352,28 @@ export function openDesign({project,sheet,selection,measure,save}){
  d.oninput=()=>{clearTimeout(timer);$('designApply').disabled=true;timer=setTimeout(preview,90)};
  d.onchange=()=>{if(timer)preview()};
  d.onclose=()=>{clearTimeout(timer);clearChoices();if(url)URL.revokeObjectURL(url);d.remove()};
+ $('savedDesign').oninput=event=>event.stopPropagation();
+ $('savedDesign').onchange=event=>{
+  event.stopPropagation();
+  try{
+   const index=Number($('savedDesign').value)-1;
+   const base=index<0?original:recallDesign(original,index);
+   renderSheet({...project,sheets:project.sheets.map(s=>s.id===base.id?base:s)},base.id,{target:'export',measure,boundsOnly:true});
+   d.close();
+   const reopened=openDesign({project,sheet:base,selection:base.elements.filter(e=>selected.has(e.id)),measure,save,initial:original});
+   reopened.querySelector('#savedDesign').value=index<0?'':String(index+1);
+  }catch(e){out.textContent=e.message}
+ };
+ $('saveVariant').onclick=()=>{
+  try{
+   preview();if(!draft)return;
+   const name=$('variantName').value.trim();
+   if(!name)throw Error('Введіть назву варіанта');
+   save(rememberDesign(draft,name));d.close();
+  }catch(e){out.textContent=e.message}
+ };
  $('designClose').onclick=()=>d.close();
- $('designReset').onclick=()=>{d.close();openDesign({project,sheet,selection,measure,save})};
+ $('designReset').onclick=()=>{d.close();openDesign({project,sheet:original,selection,measure,save})};
  $('designApply').onclick=()=>{try{if(draft){save(draft);d.close()}}catch(e){out.textContent=e.message}};
- d.showModal();preview();
+ d.showModal();preview();return d;
 }

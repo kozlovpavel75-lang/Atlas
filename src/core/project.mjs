@@ -65,6 +65,7 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if(s.designVariants!==undefined&&(!Array.isArray(s.designVariants)||s.designVariants.some(v=>!v||typeof v.name!=='string'||!v.name.trim()||v.name.length>60||!Array.isArray(v.entries)||v.entries.some(e=>!e||typeof e.id!=='string'||typeof e.kind!=='string'))))fail('Invalid sheet designs');
     if(s.diagramTheme!==undefined&&!Object.hasOwn(DIAGRAM_THEMES,s.diagramTheme))fail('Invalid diagram theme');
     if(s.slideFrame!==undefined)validateSlideFrame(s.slideFrame);
     if(s.timelineSettings!==undefined){if(s.module!=='TIME')fail('Timeline settings require TIME sheet');validateTimelineSettings(s.timelineSettings);}

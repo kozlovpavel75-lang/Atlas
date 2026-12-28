@@ -149,3 +149,74 @@ export function slideLayout(f){validateSlideFrame(f);const m=f.margin,inner=f.h-
 // Deterministic grid arrangement, selected unlocked shapes only; manual edge routes stay untouched.
 export function arrangePresentationGrid(h,{revision,sheetId,ids,columns=3,gap=52}){const p=h.project,s=p.sheets.find(s=>s.id===sheetId);if(!s||revision!==p.revision||!Array.isArray(ids)||ids.length<2||ids.length>200||new Set(ids).size!==ids.length||!Number.isInteger(columns)||columns<1||columns>12||!Number.isFinite(gap)||gap<8||gap>200)fail('Invalid layout');const nodes=ids.map(id=>s.elements.find(e=>e.id===id));for(const e of nodes){const l=s.layers.find(l=>l.id===e?.layerId);if(e?.kind!=='shape'||!l?.visible||l.locked||!l.opacity||e.parentGroupId||!e.geometry)fail('Select unlocked ungrouped shapes');}const selected=new Set(ids);if(s.elements.some(e=>e.kind==='connector'&&(selected.has(e.from)||selected.has(e.to))&&e.connection?.waypoints?.length))fail('Clear manual waypoints before arranging');nodes.sort((a,b)=>a.geometry.y-b.geometry.y||a.geometry.x-b.geometry.x);const x=Math.min(...nodes.map(e=>e.geometry.x)),y=Math.min(...nodes.map(e=>e.geometry.y)),w=Math.max(...nodes.map(e=>e.geometry.w)),height=Math.max(...nodes.map(e=>e.geometry.h));return h.commit('Presentation grid',nodes.map((e,i)=>({action:'replace',collection:'elements',sheetId,id:e.id,record:{...e,geometry:{...e.geometry,x:x+(i%columns)*(w+gap)+(w-e.geometry.w)/2,y:y+Math.floor(i/columns)*(height+gap)+(height-e.geometry.h)/2}}}))); }
 
+
+// Sheet variants contain presentation fields only. Never snapshot facts or media.
+const designKeys=['style','appearance','designLocked','designCustom'];
+const sheetKeys=['diagramTheme','printFrame','backgrounds'];
+const legendKeys=['fill','stroke','ink','title','columns','position','visible'];
+const take=(item,keys)=>Object.fromEntries(keys.filter(k=>item?.[k]!==undefined).map(k=>[k,structuredClone(item[k])]));
+function overlay(current,captured,keys){
+ const copy={...current};
+ for(const k of keys)delete copy[k];
+ return Object.assign(copy,take(captured,keys));
+}
+export function rememberDesign(sheet,name){
+ name=name.trim();text(name,60);
+ const variants=sheet.designVariants??[];
+ if(variants.some(v=>v.name===name))fail('Ця назва вже зайнята. Виберіть іншу.');
+ const entries=[];
+ for(const e of sheet.elements){
+  const row={id:e.id,kind:e.kind,...take(e,designKeys)};
+  if(e.kind==='shape'){
+   row.geometry=take(e.geometry,['x','y','w','h']);
+   if(e.shape)row.shape=e.shape;
+   row.display=take(e.cardDisplay,['mode','layout','minimalShape']);
+   if(e.photo)row.photo=take(e.photo,['layout','fit']);
+  }
+  if(e.kind==='visual')row.colors=take(e.visual,['fill','color']);
+  if(e.kind==='connector'&&e.connection){
+   row.route=take(e.connection,['mode','waypoints','arrow','start','end']);
+   row.from=e.from;row.to=e.to;
+  }
+  if(e.container)row.container=take(e.container,['fill','stroke','opacity','padding','headerHeight','radius']);
+  entries.push(row);
+ }
+ const snapshot={name,entries,...take(sheet,sheetKeys)};
+ if(sheet.legendConfig)snapshot.legend=take(sheet.legendConfig,legendKeys);
+ if(sheet.slideFrame)snapshot.slideTheme=sheet.slideFrame.theme;
+ return {...sheet,designVariants:[...variants,snapshot]};
+}
+export function recallDesign(sheet,index){
+ const v=sheet.designVariants?.[index];
+ if(!v||!Array.isArray(v.entries))fail('Виберіть варіант аркуша');
+ const saved=new Map(v.entries.map(e=>[e.id,e]));
+ const layers=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
+ const frozen=new Set(sheet.elements.filter(e=>e.pinned||e.layoutPinned||layers.has(e.layerId)).map(e=>e.id));
+ for(const e of sheet.elements)if(e.kind==='connector'&&e.connection?.waypoints?.length){
+  for(const id of [e.from,e.to]){
+   if(!saved.get(e.id)?.route||layers.has(e.layerId))frozen.add(id);
+  }
+ }
+ const next=overlay(sheet,v,sheetKeys);
+ if(sheet.legendConfig&&v.legend)next.legendConfig=overlay(sheet.legendConfig,v.legend,legendKeys);
+ if(sheet.slideFrame&&v.slideTheme)next.slideFrame={...sheet.slideFrame,theme:v.slideTheme};
+ next.elements=sheet.elements.map(e=>{
+  const r=saved.get(e.id);
+  if(!r||r.kind!==e.kind||layers.has(e.layerId))return e;
+  const item=overlay(e,r,designKeys);
+  if(e.kind==='shape'){
+   if(!frozen.has(e.id))item.geometry={...e.geometry,...take(r.geometry,['x','y','w','h'])};
+   if(r.shape)item.shape=r.shape;else delete item.shape;
+   if(e.cardDisplay||r.display?.mode)item.cardDisplay=overlay({summary:'',...e.cardDisplay},r.display?.mode?r.display:{mode:'compact'},['mode','layout','minimalShape']);
+   if(e.photo&&r.photo)item.photo={...e.photo,...take(r.photo,['layout','fit'])};
+  }
+  if(e.kind==='visual')item.visual={...e.visual,...take(r.colors,['fill','color'])};
+  if(e.kind==='group'){
+   if(r.container)item.container=structuredClone(r.container);else delete item.container;
+  }
+  if(e.kind==='connector'&&r.route&&e.from===r.from&&e.to===r.to&&!frozen.has(e.from)&&!frozen.has(e.to))
+   item.connection=take(r.route,['mode','waypoints','arrow','start','end']);
+  return item;
+ });
+ return next;
+}
