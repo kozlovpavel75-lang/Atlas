@@ -34,7 +34,19 @@ export function calibratePlan(h,{revision,sheetId,a,b,meters}){const s=get(h,rev
 export function addPlanMark(h,{revision,sheetId,layerId,mark,points,label:name,thickness,flip,symbol,zone,routeColor,rotation}){const s=get(h,revision,sheetId,'PLAN');layer(s,layerId);validatePlanDrawing(mark,points);const e={id:uuid(),kind:'planMark',layerId,mark,points,label:name,...(thickness!==undefined?{thickness}:{}),...(flip!==undefined?{flip}:{}),...(symbol!==undefined?{symbol}:{}),...(zone!==undefined?{zone}:{}),...(routeColor!==undefined?{routeColor}:{}),...(rotation!==undefined?{rotation}:{}),resourceIds:[]};validatePlanAppearance(e);h.commit('PLAN mark',[insert(s,e)]);return e.id;}
 export function planMeasure(points,scale,closed=false){if(!pos(scale)||!Array.isArray(points)||points.length<2)fail('Calibrate plan first');points.forEach(point);let length=0,area=0;const n=closed?points.length:points.length-1;for(let i=0;i<n;i++){const [x,y]=points[i],[u,v]=points[(i+1)%points.length];length+=Math.hypot(u-x,v-y);const [ox,oy]=points[0];area+=(x-ox)*(v-oy)-(u-ox)*(y-oy);}return {meters:length*scale,...(closed?{squareMeters:Math.abs(area)*scale*scale/2}:{})};}
 // Deliberately small, editable Mermaid profile. Reject anything outside it.
-export function importFlow(h,{revision,sheetId,layerId,text}){const s=get(h,revision,sheetId,'FLOW');layer(s,layerId);if(typeof text!=='string'||text.length>50000)fail('Import size limit');const lines=text.trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const header=lines.shift()??'';if(!/^flowchart (TD|TB|LR)$/.test(header))fail('Expected flowchart TD, TB or LR');const nodes=new Map(),edges=[],edgeKeys=new Set();
+export function importFlow(h,{revision,sheetId,layerId,text}){const s=get(h,revision,sheetId,'FLOW');layer(s,layerId);if(typeof text!=='string'||text.length>50000)fail('Import size limit');const lines=text.trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines[0]==='@startuml'){
+    if(lines.at(-1)!=='@enduml')fail('Очікується @enduml');
+    const flow=['flowchart TD'];
+    for(const stmt of lines.slice(1,-1)){
+      if(stmt==='left to right direction'){flow[0]='flowchart LR';continue;}
+      const n=stmt.match(/^(?:rectangle|component|usecase)\s+"([^"\[\]]{1,500})"\s+as\s+([A-Za-z][A-Za-z0-9_]{0,63})$/);
+      if(n){flow.push(n[2]+'['+n[1]+']');continue;}
+      if(/^[A-Za-z]\w*\s*-->\s*[A-Za-z]\w*$/.test(stmt)){flow.push(stmt);continue;}
+      fail('Непідтримана інструкція PlantUML: '+stmt.slice(0,100));
+    }
+    lines.splice(0,lines.length,...flow);
+  }
+  const header=lines.shift()??'';if(!/^flowchart (TD|TB|LR)$/.test(header))fail('Expected flowchart TD, TB or LR');const nodes=new Map(),edges=[],edgeKeys=new Set();
   for(const line of lines){const n=line.match(/^([A-Za-z][A-Za-z0-9_]{0,63})\[([^\[\]\r\n]{1,500})\]$/),e=line.match(/^([A-Za-z][A-Za-z0-9_]{0,63})\s*-->\s*([A-Za-z][A-Za-z0-9_]{0,63})$/);if(n){if(nodes.has(n[1]))fail('Duplicate node');nodes.set(n[1],n[2]);}else if(e){const key=e[1]+'>'+e[2];if(!edgeKeys.has(key)){edgeKeys.add(key);edges.push(e.slice(1));}}else fail('Unsupported Mermaid statement: '+line.slice(0,100));}
   if(!nodes.size||nodes.size>200||edges.length>500||edges.some(([a,b])=>!nodes.has(a)||!nodes.has(b)||a===b))fail('Invalid graph or unsupported self-loop');const views=new Map(),ops=[];const degree=new Map([...nodes.keys()].map(k=>[k,0])),next=new Map([...nodes.keys()].map(k=>[k,[]])),levels=new Map([...nodes.keys()].map(k=>[k,0]));for(const [a,b] of edges){degree.set(b,degree.get(b)+1);next.get(a).push(b);}const q=[...nodes.keys()].filter(k=>degree.get(k)===0);for(let i=0;i<q.length;i++)for(const b of next.get(q[i])){levels.set(b,Math.max(levels.get(b),levels.get(q[i])+1));degree.set(b,degree.get(b)-1);if(!degree.get(b))q.push(b);}const resolved=new Set(q),lastLevel=Math.max(0,...q.map(k=>levels.get(k))),counts=new Map(),lr=header.endsWith('LR');let i=0;for(const [key,name] of nodes){const id=uuid();views.set(key,id);const level=resolved.has(key)?levels.get(key):lastLevel+1+Math.floor(i++/5),slot=counts.get(level)??0;counts.set(level,slot+1);ops.push(insert(s,{id,kind:'shape',shape:'rect',layerId,label:name,geometry:{x:100+(lr?level:slot)*240,y:100+(lr?slot:level)*130,w:190,h:75},resourceIds:[]}));}for(const [a,b] of edges)ops.push(insert(s,{id:uuid(),kind:'connector',layerId,from:views.get(a),to:views.get(b),resourceIds:[],label:''}));h.commit('FLOW import Mermaid',ops);return [...views.values()];}
 
@@ -75,3 +87,11 @@ export function openingOnWall(elements,p,{width=45,tolerance=14}={}){
  return best;
 }
 
+
+export function roomSchedule(s){
+ if(s.module!=='PLAN'||!pos(s.planScale))fail('Спочатку задайте масштаб плану');
+ const layers=new Set(s.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id));
+ const rooms=s.elements.filter(e=>e.kind==='planMark'&&e.mark==='room'&&layers.has(e.layerId)&&e.style?.opacity!==0)
+  .map((e,i)=>({name:e.label||'Кімната '+(i+1),...planMeasure(e.points,s.planScale,true)}));
+ return {rooms,area:rooms.reduce((sum,r)=>sum+r.squareMeters,0)};
+}

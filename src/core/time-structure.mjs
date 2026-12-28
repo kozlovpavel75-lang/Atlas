@@ -132,3 +132,31 @@ export function timelineDensity(rows,count=12,settings={}){
 }
 export function compareTimelinePeriods(p,s,settings=s.timelineSettings??{}){const {from,to,compareFrom,compareTo}=settings;if(!from||!to||!compareFrom||!compareTo)return null;const filters={...settings,includeUnknown:false},a=timeline(p,s,filters),b=timeline(p,s,{...filters,from:compareFrom,to:compareTo}),counts=new Map();for(const [key,items] of [['a',a],['b',b]])for(const r of items){const category=r.event.category||'Інші події',row=counts.get(category)??{category,a:0,b:0};row[key]++;counts.set(category,row);}return {a:a.length,b:b.length,rows:[...counts.values()].sort((a,b)=>a.category<b.category?-1:a.category>b.category?1:0)};}
 
+
+// Compare only the represented positions and assignments. Missing records
+// are not proof that a position is vacant.
+export function compareStaffing(p,s,from,to){
+ if(s.module!=='STRUCTURE'||![from,to].every(v=>/^\d{4}-\d{2}-\d{2}$/.test(v))||from>to)fail('Виберіть дві дати у хронологічному порядку');
+ for(const start of [from,to])dateBounds({kind:'exact',start});
+ const layers=new Set(s.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id));
+ const visible=s.elements.filter(e=>layers.has(e.layerId)&&e.style?.opacity!==0);
+ const facts=new Map(p.entities.map(f=>[f.id,f.label]));
+ const nodes=new Map(visible.filter(e=>e.fact?.kind==='entity').map(e=>[e.id,e.fact.id]));
+ const relations=new Map(p.relations.filter(r=>r.type==='structure:appointment').map(r=>[r.id,r]));
+ const positions=new Map(),ignored=new Set();
+ for(const e of visible){
+  if(e.kind!=='connector'||e.fact?.kind!=='relation')continue;
+  const r=relations.get(e.fact.id);
+  if(!r||nodes.get(e.from)!==r.from||nodes.get(e.to)!==r.to)continue;
+  if(!positions.has(r.from))positions.set(r.from,[new Set(),new Set()]);
+  if(!r.validFrom&&!r.validTo){ignored.add(r.id);continue;}
+  [from,to].forEach((date,i)=>{
+   if((!r.validFrom||r.validFrom<=date)&&(!r.validTo||r.validTo>=date))positions.get(r.from)[i].add(r.to);
+  });
+ }
+ const rows=[...positions].map(([id,[a,b]])=>({
+  name:facts.get(id),before:[...a].map(x=>facts.get(x)),after:[...b].map(x=>facts.get(x)),
+  changed:a.size!==b.size||[...a].some(x=>!b.has(x))
+ }));
+ return {rows,undated:ignored.size,filled:positions.size?rows.filter(r=>r.after.length).length:0};
+}
