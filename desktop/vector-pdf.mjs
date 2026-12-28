@@ -6,7 +6,7 @@ export function printDocument(pages) {
   let size = 0;
   const body = pages.map(page => {
     const {x, y, w, h, svg} = page ?? {};
-    if (![pw, ph, x, y, w, h].every(Number.isFinite) || pw <= 0 || ph <= 0 || pw > 2000 || ph > 2000
+    if (![pw, ph, x, y, w, h].every(Number.isFinite) || pw <= 0 || ph <= 0 || pw > 3400 || ph > 3400
       || page.pw !== pw || page.ph !== ph || x < 0 || y < 0 || w <= 0 || h <= 0
       || x+w > pw+.001 || y+h > ph+.001 || typeof svg !== 'string' || !svg.startsWith('<svg ')) {
       throw Error('Некоректна геометрія сторінки PDF');

@@ -1,3 +1,4 @@
+import {dimensions} from './composition.mjs';
 import {validateEventDetails,validateTimelineSettings} from './time-structure.mjs';
 import {validateGeo,validateGeoDrawing,validateGeoView,circleZone,GEO_WORLD,GEO_MAX_ZOOM} from './geo.mjs';
 import {validateConnection} from './routing.mjs';
@@ -102,6 +103,8 @@ export function validateProject(p) {
     }
     validateGroups(elements);
     validateFlowPlan(s,sheets);
+    if(s.printFrame!==undefined)dimensions(s.printFrame);
+    for(const e of s.elements)if(e.designLocked!==undefined&&typeof e.designLocked!=='boolean')fail('Invalid design lock');
     validateInfoFree(s);
     dependencies.set(s.id,links);
   }

@@ -1,3 +1,4 @@
+import {formats} from './composition.mjs';
 import {uuid} from './ids.mjs';
 import {resolvedLabel} from './project.mjs';
 const fail=m=>{throw Error(m);};
@@ -8,12 +9,12 @@ const box=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e6
 // Geographic sheets may span the entire projected world, far beyond node size limits.
 const exportBounds=g=>g&&[g.x,g.y,g.w,g.h].every(Number.isFinite)&&g.w>0&&g.h>0&&g.w<=1e8&&g.h<=1e8&&Math.abs(g.x)<=1e8&&Math.abs(g.y)<=1e8;
 // Explicit print scaling: 96 diagram units per nominal inch, not a survey scale.
-export function printTiles(bounds,{paper='A4',landscape=false,dpi=150,mode='fit',scale=1,overlap=0}={}){
- if(!exportBounds(bounds)||!['A4','A3'].includes(paper)||typeof landscape!=='boolean'||![96,150,300].includes(dpi)||!['fit','tile'].includes(mode)||!Number.isFinite(scale)||scale<.01||scale>10||!Number.isFinite(overlap)||overlap<0||overlap>10)fail('Invalid print options');
- let [w,h]=paper==='A4'?[210,297]:[297,420];if(landscape)[w,h]=[h,w];const pw=w*72/25.4,ph=h*72/25.4,margin=10*72/25.4,innerW=pw-2*margin,innerH=ph-2*margin;
+export function printTiles(bounds,{paper='A4',framed=false,landscape=false,dpi=150,mode='fit',scale=1,overlap=0}={}){
+ if(!exportBounds(bounds)||!Object.hasOwn(formats,paper)||!/^A[0-5]$/.test(paper)||typeof landscape!=='boolean'||![96,150,300].includes(dpi)||!['fit','tile'].includes(mode)||!Number.isFinite(scale)||scale<.01||scale>10||!Number.isFinite(overlap)||overlap<0||overlap>10)fail('Invalid print options');
+ let [w,h]=formats[paper];if(landscape)[w,h]=[h,w];const pw=w*72/25.4,ph=h*72/25.4,margin=framed&&mode==='fit'?0:10*72/25.4,innerW=pw-2*margin,innerH=ph-2*margin;
  const zoom=mode==='fit'?Math.min(innerW/bounds.w,innerH/bounds.h):scale*72/96,tileW=innerW/zoom,tileH=innerH/zoom,shared=mode==='tile'?overlap*72/25.4/zoom:0,stepX=tileW-shared,stepY=tileH-shared;
  const count=(length,tile,step)=>length<=tile?1:1+Math.ceil((length-tile)/step-1e-12),cols=mode==='fit'?1:count(bounds.w,tileW,stepX),rows=mode==='fit'?1:count(bounds.h,tileH,stepY);
- if(rows*cols>48)fail('Print limit: 48 pages; decrease scale');const pages=[];for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const b={x:bounds.x+i*stepX,y:bounds.y+j*stepY,w:Math.min(tileW,bounds.w-i*stepX),h:Math.min(tileH,bounds.h-j*stepY)};const dw=b.w*zoom,dh=b.h*zoom;pages.push({bounds:b,pw,ph,x:mode==='fit'?(pw-dw)/2:margin,y:mode==='fit'?(ph-dh)/2:margin,w:dw,h:dh,pixelWidth:Math.max(1,Math.round(dw*dpi/72)),pixelHeight:Math.max(1,Math.round(dh*dpi/72)),row:j+1,column:i+1,rows,columns:cols});}return pages;
+ if(rows*cols>48)fail('Print limit: 48 pages; decrease scale');const pages=[];for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const b={x:bounds.x+i*stepX,y:bounds.y+j*stepY,w:Math.min(tileW,bounds.w-i*stepX),h:Math.min(tileH,bounds.h-j*stepY)};const dw=b.w*zoom,dh=b.h*zoom;pages.push({bounds:b,pw,ph,x:mode==='fit'?Math.max(0,(pw-dw)/2):margin,y:mode==='fit'?Math.max(0,(ph-dh)/2):margin,w:dw,h:dh,pixelWidth:Math.max(1,Math.round(dw*dpi/72)),pixelHeight:Math.max(1,Math.round(dh*dpi/72)),row:j+1,column:i+1,rows,columns:cols});}return pages;
 }
 export function maxRasterWidth(bounds){
  if(!exportBounds(bounds))fail('Invalid raster bounds');

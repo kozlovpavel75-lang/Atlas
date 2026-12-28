@@ -1,3 +1,4 @@
+import {openDesign} from './design.mjs';
 import {executeSheetOperation,executeLayerOperation,sheetDependencies} from '../core/project-workspace.mjs';
 import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
 import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout,graphLayoutPins} from '../core/graph-layout.mjs';
@@ -64,6 +65,7 @@ function placePreset(key,p){const v=presets[key];if(!v)throw Error('Unknown pres
 function beginPreset(key){setTool('preset:'+key);status('Клацніть місце на полотні');}
 const svgNS='http://www.w3.org/2000/svg';
 const drawingSheet=()=>!['GEO','TIME'].includes(sheet().module);
+let printDefaults='';
 const schemeTheme=document.createElement('select');
 schemeTheme.id='schemeTheme';schemeTheme.setAttribute('aria-label','Тема всієї схеми');schemeTheme.title='Тема поточного аркуша • Undo скасовує зміну';
 schemeTheme.append(new Option('Тема схеми…',''));
@@ -358,6 +360,14 @@ function draw(){
   layerId=pickLayer(sheet(),layerId);sheetLayers.set(sheetId,layerId);
   const active=sheet();
   schemeTheme.value=active.diagramTheme??'';
+  const defaults=JSON.stringify([active.id,active.printFrame]);
+  if(defaults!==printDefaults&&$('ex-paper')&&$('ex-landscape')){
+    printDefaults=defaults;
+    if(/^A[0-5]$/.test(active.printFrame?.paper)){
+      $('ex-paper').value=active.printFrame.paper;
+      $('ex-landscape').checked=active.printFrame.landscape;
+    }
+  }
   const visible=visibleElementIds(active,{includeTransparent:true});selected=selected.filter(id=>visible.has(id));if(inlineId&&!selected.includes(inlineId))cancelInline();
   $('title').textContent=history.project.title;
   $('documentState').dataset.dirty=String(dirty);
@@ -1493,8 +1503,8 @@ const refreshWorkspace=mountWorkspace({
   editRelation,
   shapeTypes:drawingNames,
   cancelStylePreview:()=>drawCanvas(),
-  editShapeStyle:(e,patch,preview)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,...(current.cardDisplay?{cardDisplay:cardDisplayForShape(current.cardDisplay,patch.shape)}:{}),shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight,...(patch.cardText?.length||current.appearance?.cardText?{cardText:patch.cardText??current.appearance.cardText}:{})}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
-  editEdgeStyle:(e,patch,preview)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionMode(current,patch.mode),arrow:patch.arrow}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
+  editShapeStyle:(e,patch,preview)=>act(()=>{const current=get(e.id);if(current?.kind!=='shape'||!editable(current))return;const limits=resizeLimits(current);const record={...current,designCustom:true,...(current.cardDisplay?{cardDisplay:cardDisplayForShape(current.cardDisplay,patch.shape)}:{}),shape:patch.shape,geometry:{...current.geometry,w:Math.max(limits.minW,Math.min(limits.max,patch.w)),h:Math.max(limits.minH,Math.min(limits.max,patch.h))},style:{...current.style,fill:patch.fill,stroke:patch.stroke,ink:patch.ink,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,fontSize:patch.fontSize,fontWeight:patch.fontWeight,...(patch.cardText?.length||current.appearance?.cardText?{cardText:patch.cardText??current.appearance.cardText}:{})}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Оформлення об’єкта',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
+  editEdgeStyle:(e,patch,preview)=>act(()=>{if(!editable(e))throw Error('Шар заблоковано');const current=get(e.id);if(!current||current.kind!=='connector')return;const record={...current,designCustom:true,style:{...current.style,stroke:patch.stroke,opacity:patch.opacity},appearance:{...current.appearance,strokeWidth:patch.width,dash:patch.dash},connection:{...connectionMode(current,patch.mode),arrow:patch.arrow}};if(preview)return previewElements(v=>v.id===record.id?record:v);dirty=history.commit('Стиль зв’язку',[{action:'replace',collection:'elements',sheetId,id:e.id,record}])||dirty;refreshStyleCanvas();}),
   navigate:e=>{pick(e.id);if(e.kind==='shape'){
     if(camera.zoom<.85){const {x,y,w,h}=e.geometry;camera={zoom:1,x:ui.clientWidth/2-x-w/2,y:ui.clientHeight/2-y-h/2};drawCanvas();}
     bringIntoView(e);
@@ -1522,3 +1532,18 @@ if(native){
   }
 }else demo();
 
+
+const designButton=document.createElement('button');
+designButton.id='designStudio';
+designButton.textContent='Оформлення';
+designButton.title='Компонування, формат аркуша, теми та вибране';
+schemeTheme.before(designButton);
+designButton.onclick=()=>act(()=>{
+ finishInline();cancelGesture({resetDraft:true});
+ const owner=history,project=history.project,active=sheet();
+ openDesign({project,sheet:active,selection:chosen(),measure,save:record=>{
+  if(history!==owner||history.project!==project||sheetId!==active.id)throw Error('Аркуш змінився. Відкрийте панель знову.');
+  dirty=history.commit('Оформлення аркуша',[{action:'replace',collection:'sheets',id:sheetId,record}])||dirty;
+  draw();fit();
+ }});
+});

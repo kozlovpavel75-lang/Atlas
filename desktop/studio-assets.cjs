@@ -1,5 +1,7 @@
 // Exact URL paths only. Desktop code and file codecs are never renderer assets.
 const assets=new Set([
+  '/core/composition.mjs',
+  '/studio/design.mjs',
   '/studio/canvas-menu.mjs',
   '/studio/components-panel.mjs',
   '/studio/export-panel.mjs',

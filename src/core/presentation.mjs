@@ -23,7 +23,24 @@ export function builtinStyles(){return [
   ['studio-ink','Studio · Чорнило','#182c40','#536d83','#f7fafc',1.25],
   ['studio-jade','Studio · Нефрит','#e4f0eb','#5c8a79','#234a40',1.5],
 ].map(([key,name,fill,stroke,ink,strokeWidth])=>({id:key,name,style:{fill,stroke,ink,opacity:1},appearance:{strokeWidth}}));}
+function collection(name,ink,to,colors,width,weight,photoRadius,effect){
+ const accents=colors.split(' ').map(c=>'#'+c);
+ const fills=accents.map(c=>'#'+c.slice(1).match(/../g).map(v=>Math.round(255*.90+parseInt(v,16)*.10).toString(16)).join(''));
+ return {name,ink,from:'#ffffff',to,accents,fills,profile:{width,weight,photoRadius,effect}};
+}
 export const DIAGRAM_THEMES=Object.freeze({
+ signature:collection('ATLAS · Латунь','#282e39','#f5f1e9','95702d 293f58 926628 456d70 934d42 6d6381',1.5,700,50,'shadow'),
+ executive:collection('Дирекція','#102847','#edf1f8','193763 234872 30678c 287079 446081 73664e',1,600,4,'flat'),
+ dossier:collection('Досьє','#193432','#f2f7f3','17635e 24618c 34705a a15f26 8c485c 564575',2,700,50,'gradient'),
+ public:collection('Відомчий','#182637','#ffffff','273748 204978 3b5853 805934 584667 396788',1.4,600,0,'flat'),
+ field:collection('Топографія','#303928','#edeede','555d3b 455233 666332 775539 566363 726748',2.3,700,3,'flat'),
+ drafting:collection('Інженерний','#123856','#e9f5fc','245986 14619c 197977 475791 3d6793 2a6085',1,400,0,'flat'),
+ nordic:collection('Північ','#263c50','#eef5f7','58768c 4c7d90 428679 937059 79618e 427084',.8,600,35,'shadow'),
+ editorial:collection('Редакційний','#261e25','#fff7ed','942f2e 293e62 a44627 8f2b40 5b3761 256465',3,700,0,'flat'),
+ minimal:collection('Мінімалізм','#313942','#ffffff','71818e 577089 47766c 73634b 795979 627577',.6,400,50,'flat'),
+ corporate:collection('Корпоративний','#172960','#f3f5ff','344cac 2f52a3 117474 804976 524693 146c92',1.6,600,12,'gradient'),
+ panorama:collection('Панорама','#182541','#e8edf7','aa6c13 1f5993 00776e b95e28 833e71 5848a4',2.6,700,50,'shadow'),
+
  paper:{name:'Папір',ink:'#223b50',from:'#fffefa',to:'#ecf2f5',fills:['#ffffff','#e3eef6','#e0efe9','#f6ecd7','#ebe8f5','#e4eff0'],accents:['#496c8a','#256f9b','#277b69','#9b7134','#76648c','#398287']},
  steel:{name:'Сталь',ink:'#1b334b',from:'#f8fbff',to:'#dce7f0',fills:['#f9fcff','#dbe8f5','#dcece7','#f0e5d3','#e5e5f3','#deebef'],accents:['#446781','#315f94','#3d786c','#98733e','#686b99','#367786']},
  warm:{name:'Архів',ink:'#493d30',from:'#fffdf6',to:'#eee4d3',fills:['#fffcf5','#e9e6da','#e4ebdf','#f4e2c2','#ece1df','#e0e9e6'],accents:['#7a674e','#59748a','#537759','#a17b3e','#89667d','#52837d']},
@@ -31,7 +48,7 @@ export const DIAGRAM_THEMES=Object.freeze({
  graphite:{name:'Графіт (темна)',dark:true,ink:'#eef3f8',from:'#1e252e',to:'#131820',fills:['#27313d','#223544','#223833','#383024','#2f2a3e','#213639'],accents:['#7fb0d6','#5ec2e6','#58c4a6','#e0b05c','#a996e0','#5ec4cb']},
  blueprint:{name:'Креслення',dark:true,ink:'#eaf4ff',from:'#102840',to:'#0a1c2e',fills:['#163654','#1a4164','#153e4e','#283d54','#22365c','#144052'],accents:['#76b9f0','#59d0f2','#5fd4b8','#e6c26e','#9eb4f5','#68d6de']}
 });
-export function applyDiagramTheme(session,{revision,sheetId,themeId}){
+export function applyDiagramTheme(session,{revision,sheetId,themeId,scope,colorsOnly=false,keepCustom=false}){
  if(session.project.revision!==revision)fail('Stale project revision');
  const p=session.project,s=p.sheets.find(v=>v.id===sheetId),t=DIAGRAM_THEMES[themeId];
  if(!s||!t)fail('Unknown diagram theme');
@@ -42,6 +59,7 @@ export function applyDiagramTheme(session,{revision,sheetId,themeId}){
  const groupKey=e=>e.style?.stroke??e.style?.fill??(e.fact?.kind==='entity'?entities.get(e.fact.id)?.category:undefined);
  for(const e of s.elements)if(e.kind==='shape'||e.kind==='geo')slot(groupKey(e));
  const elements=s.elements.map(e=>{
+  if(e.designLocked||scope&&!scope.has(e.id)||keepCustom&&e.designCustom)return e;
   const f=e.fact?.kind==='relation'?relations.get(e.fact.id):e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;
   const n=slot(groupKey(e)),uncertain=['hypothesis','disputed','unverified'].includes(f?.confidence);
   const accent=uncertain?(themeId==='mono'?'#333333':t.dark?'#e07868':'#a24e3f'):t.accents[n];
@@ -56,11 +74,22 @@ export function applyDiagramTheme(session,{revision,sheetId,themeId}){
    if(record.appearance.gradient)record.appearance.gradient={...record.appearance.gradient,from:t.fills[n],to:t.fills[0]};
    for(const key of ['halo','shadow'])if(record.appearance[key])record.appearance[key]={...record.appearance[key],color:key==='halo'?accent:t.ink};
   }
+  if(t.profile&&!colorsOnly&&['shape','connector'].includes(e.kind)){
+   const {width,weight,photoRadius,effect}=t.profile;
+   const a=record.appearance={...record.appearance,strokeWidth:width,fontWeight:weight};
+   if(e.kind==='shape'){
+    a.photoRadius=photoRadius;
+    delete a.shadow;delete a.gradient;
+    if(effect==='shadow')a.shadow={color:t.ink,opacity:.17,radius:8,dx:1,dy:4};
+    if(effect==='gradient')a.gradient={from:'#ffffff',to:t.fills[n],angle:90};
+   }else{a.labelBackground=t.from;a.labelInk=t.ink;}
+  }
   if(e.container)record.container={...e.container,fill:t.fills[n],stroke:accent};
   if(e.kind==='visual')record.visual={...e.visual,color:accent,fill:t.fills[n]};
   if(e.kind==='component')record.border=t.accents[0];
   return record;
  });
+ if(scope)return session.commit('Стиль вибраного',[{action:'replace',collection:'sheets',id:s.id,record:{...s,elements}}]);
  const background={kind:'gradient',color:t.from,gradient:{from:t.from,to:t.to,angle:32}};
  const slideTheme=t.dark?'ink':themeId==='warm'?'brass':themeId==='steel'?'steel':'paper';
  return session.commit('Тема всієї схеми',[{action:'replace',collection:'sheets',id:s.id,record:{...s,elements,diagramTheme:themeId,...(s.legendConfig?{legendConfig:{...s.legendConfig,rows:s.legendConfig.rows.map(r=>({...r,color:t.accents[slot(r.color)]}))}}:{}),backgrounds:{screen:background,export:structuredClone(background)},...(s.slideFrame?{slideFrame:{...s.slideFrame,theme:slideTheme}}:{})}}]);

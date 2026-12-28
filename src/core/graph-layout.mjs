@@ -3,7 +3,7 @@
 // automatic layout, even when their connector is currently hidden.
 export function graphLayoutPins(sheet,graph){
  const locked=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
- const pins=new Set([...graph.nodes.values()].filter(e=>e.layoutPinned||e.parentGroupId!==undefined||locked.has(e.layerId)).map(e=>e.id));
+ const pins=new Set([...graph.nodes.values()].filter(e=>e.pinned||e.layoutPinned||e.parentGroupId!==undefined||locked.has(e.layerId)).map(e=>e.id));
  for(const e of sheet.elements)if(e.kind==='connector'&&e.connection?.waypoints?.length&&['manual','curve','orthogonal'].includes(e.connection.mode)){
    if(graph.nodes.has(e.from))pins.add(e.from);if(graph.nodes.has(e.to))pins.add(e.to);
  }

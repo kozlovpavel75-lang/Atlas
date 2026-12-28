@@ -1,0 +1,88 @@
+import {buildGraph} from './graph-intelligence.mjs';
+import {graphLayoutPins,clusterLayout,radialLayout,layeredLayout,forceLayout} from './graph-layout.mjs';
+export const formats={A5:[148,210],A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189],'16:9':[180,320],'16:10':[200,320],'4:3':[240,320]};
+export const modes={keep:'Поточне',auto:'Автоматично',circle:'Коло',ellipse:'Еліпс',star:'Центр і коло',radial:'Кільця',tree:'Ієрархія ↓',side:'Ієрархія →',layered:'За відстанню',cluster:'Спільноти',force:'Органічне',grid:'Сітка',line:'Рядок',column:'Стовпець'};
+export function dimensions(f){
+ if(!f||!Object.hasOwn(formats,f.paper)||typeof f.landscape!=='boolean'||!Number.isFinite(f.margin)||f.margin<0||f.margin>50)throw Error('Перевірте формат і поля (0–50 мм)');
+ const [a,b]=formats[f.paper];return f.landscape?[b,a]:[a,b];
+}
+export function frameBounds(area,f){
+ const [w,h]=dimensions(f),k=Math.max((area.w+48)/(w-2*f.margin),(area.h+48)/(h-2*f.margin));
+ return {x:area.x+(area.w-w*k)/2,y:area.y+(area.h-h*k)/2,w:w*k,h:h*k};
+}
+const center=b=>[b.x+b.w/2,b.y+b.h/2];
+function hierarchy(g,ids,gap,side){
+ const next=new Map(ids.map(id=>[id,new Set()])),degree=new Map(ids.map(id=>[id,0]));
+ for(const {from,to} of g.edges.values())if(next.has(from)&&next.has(to)&&!next.get(from).has(to)){
+  next.get(from).add(to);degree.set(to,degree.get(to)+1);
+ }
+ const pending=new Set(ids),out=new Map(),rows=[];
+ while(pending.size){
+  let row=[...pending].filter(id=>degree.get(id)===0);
+  if(!row.length)row=[[...pending].sort((a,b)=>degree.get(a)-degree.get(b))[0]];
+  for(const id of row){pending.delete(id);for(const child of next.get(id))degree.set(child,degree.get(child)-1);}
+  rows.push(row);
+ }
+ const size=id=>g.nodes.get(id).geometry,u=side?'h':'w',v=side?'w':'h';
+ let y=0;
+ for(const row of rows){
+  const avg=id=>{const near=[...g.adjacency.get(id)].filter(k=>out.has(k));return near.reduce((sum,k)=>sum+out.get(k)[side?'y':'x']+size(k)[u]/2,0)/(near.length||1)};
+  const ranks=new Map(row.map(id=>[id,avg(id)]));row.sort((a,b)=>ranks.get(a)-ranks.get(b));
+  const height=Math.max(...row.map(id=>size(id)[v]));
+  let x=-(row.reduce((s,id)=>s+size(id)[u]+gap,0)-gap)/2;
+  for(const id of row){const b=size(id),dy=y+(height-b[v])/2;out.set(id,side?{x:dy,y:x}:{x,y:dy});x+=b[u]+gap;}
+  y+=height+gap*1.7;
+ }
+ return out;
+}
+export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
+ const g=buildGraph(sheet,{includeCollapsed:true}),pins=graphLayoutPins(sheet,g);
+ if(g.nodes.size>500)throw Error('Компонування доступне до 500 карток');
+ for(const [id,e] of g.nodes)if(e.pinned||(ids&&!ids.has(id)))pins.add(id);
+ const moving=[...g.nodes.keys()].filter(id=>!pins.has(id)),n=moving.length;
+ if(!n)throw Error('Немає вільних карток. Перевірте групи, закріплення й ручні маршрути.');
+ if(!moving.includes(root))root=moving.reduce((a,b)=>g.adjacency.get(a).size>=g.adjacency.get(b).size?a:b);
+ const box=id=>g.nodes.get(id).geometry,W=Math.max(...moving.map(id=>box(id).w))+gap,H=Math.max(...moving.map(id=>box(id).h))+gap;
+ const fixed=[...pins].map(box);
+ for(const e of sheet.elements)if(['visual','rasterImage','component'].includes(e.kind)&&e.geometry?.w)fixed.push(e.geometry);
+ function solve(type){
+  let p=new Map();
+  const place=(id,x,y)=>p.set(id,{x:x-box(id).w/2,y:y-box(id).h/2});
+  if(['circle','ellipse','star'].includes(type)){
+   const ring=moving.filter(id=>type!=='star'||id!==root),m=ring.length;
+   if(type==='star')place(root,0,0);
+   const points=ring.map((id,i)=>{const t=i*2*Math.PI/m-Math.PI/2+angle*Math.PI/180;return [id,Math.cos(t)*(type==='circle'?1:ratio),Math.sin(t)]});
+   let radius=0;
+   const all=type==='star'?[...points,[root,0,0]]:points;
+   for(let i=0;i<all.length;i++)for(let j=0;j<i;j++){
+    const [a,x,y]=all[i],[b,u,v]=all[j];
+    radius=Math.max(radius,Math.min(((box(a).w+box(b).w)/2+gap)/Math.abs(x-u),((box(a).h+box(b).h)/2+gap)/Math.abs(y-v)));
+   }
+   for(const [id,x,y] of points)place(id,x*radius,y*radius);
+  }else if(['tree','side'].includes(type))p=hierarchy(g,moving,gap,type==='side');
+  else if(['grid','line','column'].includes(type)){
+   const cols=type==='column'?1:type==='line'?n:Math.max(1,Math.round(Math.sqrt(n*ratio*H/W)));
+   moving.forEach((id,i)=>place(id,(i%cols-(Math.min(cols,n-Math.floor(i/cols)*cols)-1)/2)*W,Math.floor(i/cols)*H));
+  }else{
+   const fn={layered:layeredLayout,cluster:clusterLayout,radial:radialLayout,force:forceLayout}[type];
+   p=fn(g,{pinned:pins,root,gap,levelGap:gap*2}).positions;
+  }
+  const rects=moving.map(id=>({...box(id),...p.get(id)}));
+  const left=Math.min(...rects.map(b=>b.x)),top=Math.min(...rects.map(b=>b.y));
+  const dx=(fixed.length?Math.max(...fixed.map(b=>b.x+b.w))+gap:0)-left,dy=-top;
+  for(const b of rects){b.x+=dx;b.y+=dy;}
+  const boxes=new Map([...pins].map(id=>[id,box(id)]));
+  moving.forEach((id,i)=>boxes.set(id,rects[i]));
+  const all=[...rects,...fixed],w=Math.max(...all.map(b=>b.x+b.w))-Math.min(...all.map(b=>b.x)),h=Math.max(...all.map(b=>b.y+b.h))-Math.min(...all.map(b=>b.y));
+  const segments=[...g.edges.values()].map(e=>[center(boxes.get(e.from)),center(boxes.get(e.to))]);
+  const orient=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x);
+  let crossings=0;
+  if(segments.length<=600)for(let i=0;i<segments.length;i++)for(let j=0;j<i;j++){
+   const [a,b]=segments[i],[c,d]=segments[j];
+   if(orient(a,b,c)*orient(a,b,d)<0&&orient(c,d,a)*orient(c,d,b)<0)crossings++;
+  }
+  return {type,boxes,score:Math.max(w/ratio,h)*(1+crossings/Math.max(1,segments.length)),crossings:segments.length<=600?crossings:null};
+ }
+ const best=mode==='auto'?['tree','side','grid','ellipse','star','layered'].map(solve).sort((a,b)=>a.score-b.score)[0]:solve(mode);
+ return {type:best.type,crossings:best.crossings,elements:sheet.elements.map(e=>best.boxes.has(e.id)&&!pins.has(e.id)?{...e,geometry:best.boxes.get(e.id)}:e)};
+}

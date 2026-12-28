@@ -1,3 +1,4 @@
+import {frameBounds} from './composition.mjs';
 import {renderMedia,pngForExport} from './media.mjs';
 import {renderVisual,visualWarnings} from './info-free-render.mjs';
 import {extraBox,renderExtra,planOrder,renderPlanCaption} from './flow-plan-render.mjs';
@@ -23,15 +24,15 @@ const kind=e=>e.shape??e.legacy?.kind??'rect';
 const center=g=>({x:g.x+g.w/2,y:g.y+g.h/2});
 function box(g,extra={}){return `<rect${attrs({x:g.x,y:g.y,width:g.w,height:g.h,...extra})}/>`;}
 function label(x,y,text,extra={}){return `<text${attrs({x,y,'font-family':'Segoe UI, Arial, sans-serif','font-size':14,...extra})}>${esc(text)}</text>`;}
-function connectionLabel(points,text,confidence,score,{measure,viewport,obstacles,register,warnings,id}){
+function connectionLabel(points,text,confidence,score,{measure,viewport,obstacles,register,warnings,id,paint={}}){
  if(!text)return '';
- const metric=fontMeasure(measure,12,600),fit=boundedText(text,176,metric,8),lines=fit.lines;
+ const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),fit=boundedText(text,176,metric,8),lines=fit.lines;
  if(fit.overflow)warnings.push('Connector label truncated: '+id);
  const badge=certaintyBadge[confidence],short0={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence],short=short0?(short0+(Number.isFinite(score)?' · '+score.toFixed(2):'')):'';
- const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(194,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*15+8,total=h+(badge&&short?17:0);
+ const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(194,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?17:0);
  const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles});if(!position)return '';
  const {x,y}=position;register(position);
- return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+15+i*15,line,{'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#233b51'})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
+ return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51'})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
 }
 function shape(g,k,a){
  if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
@@ -88,7 +89,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  if(photo){
   const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:bannerHeight}:{x:b.x+padding,y,w:size,h:size};
   const clip=id+'-portrait';
-  if(avatar||banner)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:9})+'</clipPath>');
+  if(avatar||banner)defs.push('<clipPath id="'+clip+'">'+box(p,{rx:avatar&&e.appearance?.photoRadius!=null?p.w*e.appearance.photoRadius/100:9})+'</clipPath>');
   out+=`<image${attrs({x:p.x,y:p.y,width:p.w,height:p.h,href:editor?photo.data:pngForExport(photo.data),
    preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',
    ...(avatar||banner?{'clip-path':'url(#'+clip+')'}:{}),'pointer-events':'none'})}/>`;
@@ -247,7 +248,8 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   function registerCaption(b){for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
-  const g=viewport??(sheet.page&&target==='export'?{x:0,y:0,...sheet.page}:{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)});if(!validViewport(g))throw Error('Invalid viewport');
+  const frame=sheet.printFrame&&!sheet.slideFrame?frameBounds(exportArea,sheet.printFrame):null;
+  const g=viewport??frame??(sheet.page&&target==='export'?{x:0,y:0,...sheet.page}:{x:area.x-80,y:area.y-80,w:Math.max(600,area.w+160),h:Math.max(400,area.h+160)});if(!validViewport(g))throw Error('Invalid viewport');
   if(boundsOnly)return {bounds:g,warnings};
   const bg=backgroundPaint('aatlas',sheet.backgrounds,target);defs.push(bg.defs);
   let seq=0;const next=()=>`aatlas-${++seq}`;const editor=target==='screen';
@@ -260,6 +262,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const disjoint=(left,top,right,bottom)=>right+100<g.x||left-100>g.x+g.w||bottom+100<g.y||top-100>g.y+g.h;
   const groupDepth=e=>{let n=0;while(e.parentGroupId){n++;e=items.get(e.parentGroupId);}return n;};
   const selectAttrs=e=>editor?{'data-element':e.id,'data-kind':e.kind}:{};
+  if(frame&&editor)parts.push(box(frame,{fill:'none',stroke:'#7990a2','stroke-dasharray':'9 5','pointer-events':'none'}));
   if(sheet.page)parts.push(box({x:0,y:0,...sheet.page},{fill:'none',stroke:editor?'#8da5b7':'none'}));
   // LINK uses a global foreground pass so a later edge layer cannot obscure names.
   const cardLayers=[];
@@ -313,7 +316,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const arrowAt=(p,angle,neighbor)=>`<path d="M 0 0 L -10 -4 L -10 4 Z"${attrs({fill:stroke,transform:`translate(${p.x} ${p.y}) rotate(${angle}) scale(${Math.max(.15,Math.min(3,Math.max(.75,edgeWidth/2.2),Math.hypot(neighbor.x-p.x,neighbor.y-p.y)/10))})`})}/>`;
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:captionObstacles,register:registerCaption,warnings,id:e.id})}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:captionObstacles,register:registerCaption,warnings,id:e.id,paint:e.appearance})}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
@@ -363,7 +366,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const fit=boundedText(String(getLabel(e)).slice(0,10000),width,fontMeasure(measure,fontSize,fontWeight),cap);
       if(fit.overflow)warnings.push('Text overflow: '+e.id);
       const visibleLines=fit.lines,clip=pid+'-clip';defs.push(`<clipPath id="${clip}">${shape(b,k==='text'?'rect':k,{})}</clipPath>`);
-      let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:left,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
+      let image='';if(photo){const data=editor?photo.data:pngForExport(photo.data);const g=avatar?{x:left,y:b.y+(b.h-size)/2,w:size,h:size}:b;const photoClip=pid+'-photo';if(avatar)defs.push(`<clipPath id="${photoClip}">${box(g,{rx:e.appearance?.photoRadius!=null?size*e.appearance.photoRadius/100:Math.min(8,size/5)})}</clipPath>`);image=`<image${attrs({x:g.x,y:g.y,width:g.w,height:g.h,href:data,preserveAspectRatio:photo.fit==='cover'?'xMidYMid slice':'xMidYMid meet',...(avatar?{'clip-path':'url(#'+photoClip+')'}:{}),'pointer-events':'none'})}/>`;if(!avatar)image+=box(b,{fill:'#000000',opacity:.48,'pointer-events':'none'});}
       const title=k==='image'?'[Зображення]':null,ink=photo&&!avatar?'#ffffff':safeColor(e.style?.ink,'#172d3f');
       const contour=k==='text'&&!photo?(sheet.module==='LINK'
         ?{stroke:contrastOutline(ink),'stroke-width':Math.min(4,fontSize*.18),'stroke-linejoin':'round','paint-order':'stroke fill'}

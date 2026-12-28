@@ -6,7 +6,9 @@ function color(v){if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Inval
 function gradient(g){fields(g,['from','to','angle']);color(g.from);color(g.to);n(g.angle,0,360);}
 function effect(e,shadow){fields(e,shadow?['color','opacity','radius','dx','dy']:['color','opacity','radius']);color(e.color);n(e.opacity,0,1);n(e.radius,0,80);if(shadow){n(e.dx,-100,100);n(e.dy,-100,100);}}
 export function validateAppearance(a){
-  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight','cardText']);
+  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight','cardText','photoRadius','labelBackground','labelInk']);
+  if(a.photoRadius!==undefined)n(a.photoRadius,0,50);
+  for(const k of ['labelBackground','labelInk'])if(a[k]!==undefined)color(a[k]);
   if(a.cardText!==undefined){
     if(!Array.isArray(a.cardText)||a.cardText.length>105)fail('Invalid card typography');
     const seen=new Set();
