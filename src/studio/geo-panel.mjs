@@ -1,9 +1,11 @@
+import {createProject} from '../core/project.mjs';
+import {ProjectHistory} from '../core/history.mjs';
 import {importGeoResponse} from '../core/geo-import.mjs';
 import {setBasemap} from '../core/geo-basemap.mjs';
 import {routeByLines,sectorZone,visibleKml,bearing,distanceMeters,parseCoordinate,circleZone,addGeo,parseGeoJSON,exportGeoJSON,geoMeasure,nearby} from '../core/geo.mjs';
 export function mountGeoPanel(api){const panel=document.createElement('section');panel.hidden=true;panel.innerHTML=`<section id="geo-quick"><div class="chart-summary"><strong>Підкладка</strong><small id="geo-map-state"></small></div><div class="row"><button id="geo-overview" >Огляд</button><button id="geo-grid">Сітка</button></div></section><button id="geo-pin" class="primary full">Поставити точку на карті</button><details id="geo-coordinates"><summary>Додати за координатами</summary><p class="hint">Широта, довгота. Для маршруту — одна пара на рядок.</p><input id="geo-name" class="full" placeholder="Назва"><textarea id="geo-coords" style="width:100%;height:90px" placeholder="50.25, 26.5&#10;Одна пара на рядок"></textarea><select id="geo-kind" class="full"><option value="Point">Точки (пакет)</option><option value="LineString">Ручний маршрут</option><option value="Polygon">Полігон</option><option value="circle">Радіусна зона</option></select><label class="field"><span>Радіус (м)</span><input id="geo-radius" type="number" min="1" max="1000000" value="1000"></label><details><summary>Сектор</summary><label>Азимут від півночі, ° <input type="number" id="geo-az" min="0" max="360" value="0"></label><label>Кут, ° <input type="number" id="geo-span" min="1" max="360" value="60"></label><button id="geo-sector" class="full">Додати сектор за радіусом</button></details>
 <details><summary>Маршрут по лініях</summary><p class="hint">Введіть початок і кінець вище. Видимі лінії двосторонні, з’єднуються у спільних вершинах. Правила руху не враховуються.</p><label>Допуск прив’язки, м <input id="geo-snap" type="number" value="100" min="0" max="10000"></label><button id="geo-network" class="full">Знайти найкоротший шлях</button></details>
-<button id="geo-add" class="full">Додати геометрію</button></details><details id="geo-analysis"><summary>Вимірювання та імпорт</summary><input class="full" id="geo-find" type="search" placeholder="Назва видимої точки"><div id="geo-hits"></div><button id="geo-measure" class="full">Виміряти вибране</button><button id="geo-near" class="full">Точки в радіусі</button><details><summary>GeoJSON і KML</summary><button id="geo-kml" class="full">Експортувати KML</button><textarea id="geo-json" style="width:100%;height:100px" placeholder="FeatureCollection WGS84"></textarea><p class="hint">Імпорт: точки, лінії, полігони без отворів. Зберігаються назви та координати, інші властивості не імпортуються.</p><button id="geo-import" class="full">Імпортувати</button><button id="geo-export" class="full">Експортувати видимі</button></details></details><pre id="geo-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#geo-'+id),result=$('result'),coords=()=>$('coords').value.split(/\r?\n/).filter(s=>s.trim()).map(parseCoordinate);const run=fn=>async()=>{try{await fn();}catch(e){result.textContent=e.message;}};
+<button id="geo-add" class="full">Додати геометрію</button></details><details id="geo-analysis"><summary>Вимірювання та імпорт</summary><input class="full" id="geo-find" type="search" placeholder="Назва видимої точки"><div id="geo-hits"></div><button id="geo-animate" class="full">Показати рух по лінії</button><button id="geo-measure" class="full">Виміряти вибране</button><button id="geo-near" class="full">Точки в радіусі</button><details><summary>GeoJSON і KML</summary><button id="geo-kml" class="full">Експортувати KML</button><textarea id="geo-json" style="width:100%;height:100px" placeholder="FeatureCollection WGS84"></textarea><p class="hint">Імпорт: точки, лінії, полігони без отворів. Зберігаються назви та координати, інші властивості не імпортуються.</p><button id="geo-import" class="full">Імпортувати</button><button id="geo-export" class="full">Експортувати видимі</button></details></details><pre id="geo-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#geo-'+id),result=$('result'),coords=()=>$('coords').value.split(/\r?\n/).filter(s=>s.trim()).map(parseCoordinate);const run=fn=>async()=>{try{await fn();}catch(e){result.textContent=e.message;}};
   function add(features,fit=true){const h=api.history(),ids=addGeo(h,{revision:h.project.revision,sheetId:api.sheet().id,layerId:api.layerId(),features});api.changed(ids);if(fit)api.fit();result.textContent='Додано: '+ids.length;}
   $('pin').onclick=api.pin;
   function changeOverview(visible){api.setMapMode(visible?'overview':'grid');}
@@ -38,6 +40,32 @@ export function mountGeoPanel(api){const panel=document.createElement('section')
    if(window.atlasStudio)result.textContent=await window.atlasStudio.exportSvg(new TextEncoder().encode(text),'atlas.kml')?'KML збережено':'Скасовано';
    else $('json').value=text;
   });
+  let routeFrame=0;
+  function stopRoute(){
+   cancelAnimationFrame(routeFrame);routeFrame=0;
+   document.getElementById('atlas-route-playhead')?.remove();$('animate').textContent='Показати рух по лінії';
+  }
+  $('animate').onclick=run(()=>{
+   if(routeFrame){stopRoute();return;}
+   const lines=api.selection().filter(e=>e.kind==='geo'&&e.geometry.type==='LineString');
+   if(lines.length!==1)throw Error('Виберіть одну лінію');
+   const points=lines[0].geometry.coordinates,dist=[0],s=api.sheet();
+   for(let i=1;i<points.length;i++)dist.push(dist[i-1]+distanceMeters(points[i-1],points[i]));
+   const total=dist.at(-1);if(!total)throw Error('Нульова довжина');
+   const dot=document.createElement('span');dot.id='atlas-route-playhead';dot.style.cssText='position:fixed;pointer-events:none;z-index:16;width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid white;background:#e44a2b;box-shadow:0 0 0 6px #ec5d3538,0 1px 5px #163a52';
+   document.body.append(dot);$('animate').textContent='Зупинити рух';
+   const start=performance.now();let i=1;
+   function tick(now){
+    if(api.sheet()!==s||!api.selection().includes(lines[0])){stopRoute();return;}
+    const d=Math.min(1,(now-start)/12000)*total;
+    while(i<points.length-1&&dist[i]<d)i++;
+    const t=(d-dist[i-1])/(dist[i]-dist[i-1]||1);
+    const p=points[i-1].map((v,k)=>v+(points[i][k]-v)*t);
+    const {x,y,inside}=api.toScreen(p);dot.hidden=!inside;dot.style.left=x+'px';dot.style.top=y+'px';
+    if(d>=total)stopRoute();else routeFrame=requestAnimationFrame(tick);
+   }
+   routeFrame=requestAnimationFrame(tick);
+  });
   $('measure').onclick=run(()=>{
    const gs=api.selection().filter(e=>e.kind==='geo').map(e=>e.geometry);
    if(!gs.length)throw Error('Виберіть геометрію');
@@ -56,6 +84,64 @@ export function mountGeoPanel(api){const panel=document.createElement('section')
   function commit(b,refit=false){const h=api.history();setBasemap(h,{revision:h.project.revision,sheetId:api.sheet().id,basemap:b});api.changed([]);if(refit)api.fit();result.textContent='Підкладку оновлено';}
   f('apply').onclick=run(async()=>{const file=f('file').files[0];if(!file||file.size>2*1024*1024)throw Error('Виберіть PNG до 2 МБ');const h=api.history(),projectId=h.project.id,revision=h.project.revision,sheetId=api.sheet().id;const [west,north]=parseCoordinate(f('nw').value),[east,south]=parseCoordinate(f('se').value),attribution=f('credit').value.trim(),opacity=Number(f('opacity').value);const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Не вдалося прочитати PNG'));r.readAsDataURL(file);});if(api.history().project.id!==projectId||api.history().project.revision!==revision||api.sheet().id!==sheetId)throw Error('Проєкт змінився');const image=new Image();image.src=data;await image.decode();if(api.history()!==h||h.project.revision!==revision||api.sheet().id!==sheetId)throw Error('Проєкт змінився');commit({data,west,north,east,south,attribution,opacity,visible:true},true);f('file').value='';});
   f('toggle').onclick=run(()=>{const b=api.sheet().basemap;if(b)commit({...b,visible:!b.visible});});f('update').onclick=run(()=>{const b=api.sheet().basemap;if(b)commit({...b,opacity:Number(f('opacity').value)});});f('remove').onclick=run(()=>commit(null));
+  const pack=document.createElement('details');
+  pack.innerHTML='<summary>Пакет офлайн-карти</summary><p class="hint">Власний PNG з межами, атрибуція та видимі об’єкти. Онлайн-тайли не копіюються.</p><button id="geo-savepack" class="full">Зберегти пакет</button><input id="geo-readpack" class="full" type="file" accept=".json"><button id="geo-loadpack" class="full">Додати як нову карту</button>';
+  panel.append(pack);
+  $('savepack').onclick=run(async()=>{
+   const p=api.history().project,s=api.sheet();
+   if(!window.atlasStudio)throw Error('Потрібен ATLAS Desktop');
+   if(!confirm('Передати видимі координати, назви, метадані об’єктів і всю видиму власну підкладку разом з її метаданими?'))return;
+   const features=exportGeoJSON(p,s);
+   if(features.features.length>1000||JSON.stringify(features).length>8000000)throw Error('Розділіть карту на частини');
+   const data=new TextEncoder().encode(JSON.stringify({version:'atlas-map-1',features,...(s.basemap?.visible?{basemap:s.basemap}:{})}));
+   if(data.length>16000000)throw Error('Пакет перевищує 16 МБ');
+   if(await window.atlasStudio.exportSvg(data,'atlas-map.json'))result.textContent='Пакет збережено';
+  });
+  $('loadpack').onclick=run(async()=>{
+   const file=$('readpack').files[0],h=api.history(),p=h.project;
+   if(!file||file.size>16000000)throw Error('Виберіть пакет карти до 16 МБ');
+   const raw=JSON.parse(await file.text());
+   if(raw.version!=='atlas-map-1'||raw.features?.type!=='FeatureCollection'||!Array.isArray(raw.features.features))throw Error('Невідомий пакет');
+   const temp=new ProjectHistory(createProject('Офлайн-карта','GEO')),s=temp.project.sheets[0];
+   if(raw.basemap)setBasemap(temp,{revision:0,sheetId:s.id,basemap:raw.basemap});
+   if(raw.features.features.length){
+    const imported=importGeoResponse(JSON.stringify(raw.features),'GeoJSON');
+    if(imported.features.length!==raw.features.features.length)throw Error('Частину геометрії неможливо прочитати');
+    addGeo(temp,{revision:temp.project.revision,sheetId:s.id,layerId:s.layers[0].id,features:imported.features});
+   }
+   if(api.history()!==h||p!==h.project)throw Error('Проєкт змінився');
+   const record={...temp.project.sheets[0],name:'Офлайн-карта',geoOnline:false};
+   if(!confirm('Додати окремий аркуш із '+record.elements.length+' об’єктами?'))return;
+   h.commit('Офлайн-карта',[{action:'insert',collection:'sheets',record}]);$('readpack').value='';api.openSheet(record.id);
+  });
+  const clients=document.createElement('details');
+  clients.innerHTML='<summary>Адреси й автомобільні маршрути</summary><p class="hint">Зовнішні сервіси · © OpenStreetMap contributors. Не вводьте конфіденційні дані. Запит потребує окремого підтвердження.</p><input class="full" id="geo-address" placeholder="Місто, вулиця, будинок" maxlength="240"><button class="full" id="geo-geocode">Знайти адресу · Nominatim</button><p class="hint">Для OSRM введіть 2–12 точок у полі координат, по одній на рядок.</p><button class="full" id="geo-driving">Прокласти маршрут · OSRM</button><div id="geo-candidates"></div>';
+  $('coordinates').after(clients);
+  let geoEpoch=0;
+  async function lookup(kind,value){
+   if(!window.atlasStudio?.queryGeo)throw Error('Потрібен ATLAS Desktop');
+   if(api.onlineState()==='protected')throw Error('Захищений проєкт');
+   const p=api.history().project,s=api.sheet(),epoch=++geoEpoch;
+   const current=()=>epoch===geoEpoch&&api.history().project===p&&api.sheet()===s;
+   const list=$('candidates');list.replaceChildren();result.textContent='Запит до '+kind;
+   const text=await window.atlasStudio.queryGeo(kind,value);
+   if(!current())return;
+   if(!text){result.textContent='Скасовано';return;}
+   const {features,warnings}=importGeoResponse(text,kind);
+   result.textContent=features.length?'Виберіть результат для додавання. © OpenStreetMap contributors':'Немає результатів. '+warnings.slice(0,2).join(' ');
+   for(const f of features){
+    const button=document.createElement('button');button.className='full';button.style.whiteSpace='normal';
+    button.textContent=kind==='OSRM'?'Додати маршрут · '+length(geoMeasure(f.geometry).lengthMeters):f.label;
+    button.onclick=run(()=>{
+     if(!current())throw Error('Повторіть пошук для поточного аркуша');
+     add([f],kind==='OSRM');if(kind==='Nominatim')api.gotoMap(f.geometry.coordinates,16);
+     list.replaceChildren();
+    });
+    list.append(button);
+   }
+  }
+  $('geocode').onclick=run(()=>lookup('Nominatim',$('address').value));
+  $('driving').onclick=run(()=>lookup('OSRM',coords()));
   const osm=document.createElement('details');
   osm.innerHTML=`<summary>Онлайн-карта · OpenStreetMap</summary>
     <p class="hint">Карта автоматично завантажує видимі тайли. Для переходу до ділянки можна ввести координати.</p>
@@ -86,7 +172,7 @@ export function mountGeoPanel(api){const panel=document.createElement('section')
   let syncedSheet='',syncedMap=null;
   let searchProject;
   function sync(){
-    if(searchProject!==api.history().project||syncedSheet!==api.sheet().id){searchProject=api.history().project;$('hits').replaceChildren();$('find').value='';}
+    if(searchProject!==api.history().project||syncedSheet!==api.sheet().id){searchProject=api.history().project;geoEpoch++;$('candidates').replaceChildren();$('hits').replaceChildren();$('find').value='';}
     const sheet=api.sheet();panel.hidden=sheet.module!=='GEO';
     if(panel.hidden)return;
     if(syncedSheet!==sheet.id||syncedMap!==sheet.basemap){if(syncedSheet!==sheet.id)o('center').value='';syncedSheet=sheet.id;syncedMap=sheet.basemap;if(sheet.basemap){const b=sheet.basemap;f('opacity').value=String(b.opacity);f('nw').value=b.north+', '+b.west;f('se').value=b.south+', '+b.east;f('credit').value=b.attribution;}else{f('opacity').value='0.8';f('nw').value=f('se').value=f('credit').value='';}}

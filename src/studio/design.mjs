@@ -61,7 +61,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Зберегти ручні зміни<input type="checkbox" id="keep" checked></label>
  <div class="themes"></div></details>
  <details id="ownTheme"><summary>Мої теми · на цьому комп’ютері</summary>
- <label>Збережені<select id="libraryTheme"><option value="">Виберіть тему…</option></select></label>
+ <button type="button" id="exportPresets">Експортувати теми</button><label>Імпортувати теми<input type="file" id="importPresets" accept=".json"></label><label>Збережені<select id="libraryTheme"><option value="">Виберіть тему…</option></select></label>
  <label>Власні параметри<input id="ownActive" type="checkbox"></label>
  <label>Текст<input type="color" id="ownInk" value="#192f48"></label>
  <label>Фон<input type="color" id="ownPaper" value="#ffffff"></label>
@@ -149,6 +149,31 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const item=presets[Number(library.value)-1];if(!item)return;
   for(const [k,id] of Object.entries(controls))$(id).value=item.paint[k];
   $('ownActive').checked=true;theme=item.base;$('ownName').value=item.name;
+ };
+ $('exportPresets').onclick=async()=>{
+  try{
+   if(!presets.length||!window.atlasStudio)throw Error('Потрібні збережені теми та ATLAS Desktop');
+   const data=new TextEncoder().encode(JSON.stringify({version:1,themes:presets},null,2));
+   if(await window.atlasStudio.exportSvg(data,'atlas-themes.json'))out.textContent='Теми експортовано';
+  }catch(e){out.textContent=e.message;}
+ };
+ $('importPresets').onchange=async()=>{
+  try{
+   const file=$('importPresets').files[0];
+   if(!file||file.size>512000||!canWrite)throw Error('Оберіть пакет до 500 КіБ');
+   const {version,themes}=JSON.parse(await file.text());
+   if(version!==1||!Array.isArray(themes)||!themes.length||themes.length>100)throw Error('Невідомий формат пакета');
+   const names=new Set(presets.map(t=>t.name)),fresh=[];
+   for(const {base,name,paint} of themes){
+    if(typeof name!=='string'||!name.trim()||name.length>50||!Object.hasOwn(DIAGRAM_THEMES,base))throw Error('Некоректна тема');
+    personalTheme(base,paint);
+    if(!names.has(name)){fresh.push({base,name,paint});names.add(name);}
+   }
+   if(!fresh.length)throw Error('Усі теми вже є в бібліотеці');
+   if(!d.isConnected||!confirm('Додати нові теми до локальної бібліотеки ('+fresh.length+')?'))return;
+   localStorage.setItem(storageKey,JSON.stringify([...presets,...fresh]));fresh.forEach(addPreset);
+   out.textContent='Додано тем — '+fresh.length;
+  }catch(e){out.textContent=e.message;}finally{$('importPresets').value='';}
  };
  $('savePalette').onclick=()=>{
   try{

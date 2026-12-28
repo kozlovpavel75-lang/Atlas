@@ -94,6 +94,7 @@ export function collectSheets(project,sheetId){
   records.sheets.push(s);
   for(const e of s.elements){
    if(e.kind==='component'&&e.mode==='live')wanted.sheets.add(e.sheetId);
+   if(e.jumpSheetId&&sheets.has(e.jumpSheetId))wanted.sheets.add(e.jumpSheetId);
    if(e.process?.targetSheetId)wanted.sheets.add(e.process.targetSheetId);
    if(e.fact)wanted[kinds[e.fact.kind]].add(e.fact.id);
    refs(e);
@@ -137,6 +138,7 @@ export function pasteSheets(h,records,revision){
    refs(e);
    if(e.fact)e.fact.id=ids[kinds[e.fact.kind]].get(e.fact.id);
    if(e.kind==='component'&&e.mode==='live')e.sheetId=ids.sheets.get(e.sheetId);
+   if(e.jumpSheetId){if(ids.sheets.has(e.jumpSheetId))e.jumpSheetId=ids.sheets.get(e.jumpSheetId);else delete e.jumpSheetId;}
    if(e.process?.targetSheetId)e.process.targetSheetId=ids.sheets.get(e.process.targetSheetId);
   }
  }

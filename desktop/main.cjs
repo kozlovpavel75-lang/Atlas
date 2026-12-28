@@ -8,7 +8,7 @@ const origin = 'atlas://studio'
 const dist = path.resolve(__dirname, '../dist')
 const editorBridge = () => import('../src/core/editor-bridge.mjs')
 const exportLimit = 100 * 1024 * 1024
-const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.kml', '.docx', '.pptx', '.xlsx', '.csv', '.json', '.atlas-template', '.jpg', '.graphml', '.drawio'])
+const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.kml', '.gif', '.mp4', '.docx', '.pptx', '.xlsx', '.csv', '.json', '.atlas-template', '.jpg', '.graphml', '.drawio'])
 let window
 const printDocuments=new Map()
 // The separately staged engineering package uses the new studio by default.
@@ -72,6 +72,52 @@ function getOsmSession(){
   })
   return osmSession
 }
+// Fixed providers only, no cookies, no redirects and no background requests.
+ipcMain.handle('atlas:open-page',async(event,value)=>{
+  authorizeNext(event);
+  if(studioFiles?.protectedProject||typeof value!=='string'||value.length>2048)throw Error('Перехід недоступний');
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.username||u.password)throw Error('Дозволено лише HTTPS без логіна й пароля');
+  const answer=await dialog.showMessageBox(window,{type:'question',buttons:['Скасувати','Відкрити в браузері'],defaultId:0,cancelId:0,message:'Відкрити '+u.hostname+'?',detail:u.href});
+  authorizeNext(event);
+  if(answer.response===1&&!studioFiles?.protectedProject)await require('electron').shell.openExternal(u.href);
+});
+const geoCache=new Map();
+let geoRequestBusy=false,lastGeoRequest=0;
+ipcMain.handle('atlas:geo:query',async(event,kind,value)=>{
+  authorizeNext(event);
+  if(studioFiles?.protectedProject)throw Error('Для захищеного проєкту мережеві запити вимкнені');
+  if(geoRequestBusy)throw Error('Попередній запит ще виконується');
+  let url,summary;
+  if(kind==='Nominatim'&&typeof value==='string'&&value.trim().length>=3&&value.length<=240&&!/[\x00-\x1f]/.test(value)){
+    url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=uk&q='+encodeURIComponent(value.trim());
+    summary=value.trim();
+  }else if(kind==='OSRM'&&Array.isArray(value)&&value.length>=2&&value.length<=12&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85)){
+    summary=value.map(p=>p.map(c=>c.toFixed(6)).join(',')).join(';');
+    url='https://router.project-osrm.org/route/v1/driving/'+summary+'?overview=simplified&geometries=geojson&steps=false';
+  }else throw Error('Перевірте назву або координати');
+  if(geoCache.has(url))return geoCache.get(url);
+  geoRequestBusy=true;
+  try{
+    const reply=await dialog.showMessageBox(window,{type:'warning',buttons:['Скасувати','Надіслати один запит'],defaultId:0,cancelId:0,message:'Передати дані до '+new URL(url).hostname+'?',detail:summary+'\nНе передавайте службову або приватну інформацію.'});
+    if(reply.response!==1)return null;
+    authorizeNext(event);
+    if(studioFiles?.protectedProject)throw Error('Захищений проєкт');
+    if(Date.now()-lastGeoRequest<1200)throw Error('Зачекайте дві секунди');
+    lastGeoRequest=Date.now();
+    const response=await fetch(url,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json','User-Agent':'ATLAS-Engineering/1.0 (+https://github.com/kozlovpavel75-lang/Atlas)'}});
+    if(!response.ok)throw Error('Сервіс повернув HTTP '+response.status);
+    let size=0;const chunks=[];
+    for await(const part of response.body){
+      if((size+=part.byteLength)>2000000)throw Error('Відповідь завелика');
+      chunks.push(part);
+    }
+    const text=Buffer.concat(chunks).toString('utf8');
+    JSON.parse(text);
+    if(geoCache.size>=16)geoCache.delete(geoCache.keys().next().value);
+    geoCache.set(url,text);return text;
+  }finally{geoRequestBusy=false;}
+});
 ipcMain.handle('atlas:osm:view',async(event,tile)=>{
   authorizeNext(event)
   if(osmDialogBusy)throw Error('OSM request already in progress')
@@ -107,7 +153,7 @@ ipcMain.handle('atlas:osm:clear-cache',async event=>{
   authorizeNext(event)
   if(osmDialogBusy)throw Error('OSM request already in progress')
   osmDialogBusy=true
-  try{await getOsmSession().clearCache();return true}finally{osmDialogBusy=false}
+  try{geoCache.clear();await getOsmSession().clearCache();return true}finally{osmDialogBusy=false}
 })
 async function nativeFileAction(event,action) {
   authorizeNext(event)

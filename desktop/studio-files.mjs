@@ -41,6 +41,7 @@ export class StudioFiles {
     if(existing&&password!==undefined)throw Error('Password changes require a separate migration');
     return {existing,project,history,key:existing?existing.password:password};
   }
+  get protectedProject(){return this.#active?.password!==undefined;}
   get filename(){return this.#active?.filename??null;}
   async checkpoint(root,request,{allowDraft=false}={}){return this.#run(async()=>{
     const {existing,project,history,key}=this.#capture(request);

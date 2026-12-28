@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('atlasStudio', Object.freeze({
   recover: password => ipcRenderer.invoke('atlas:next:recover',password),
   clear: () => ipcRenderer.invoke('atlas:next:clear'),
   importDocument: language => ipcRenderer.invoke('atlas:next:document',language),
+  openPage: url => ipcRenderer.invoke('atlas:open-page',url),
+  queryGeo: (kind,value) => ipcRenderer.invoke('atlas:geo:query',kind,value),
   viewOsm: tile => ipcRenderer.invoke('atlas:osm:view',tile),
   visibleOsm: tiles => ipcRenderer.invoke('atlas:osm:visible',tiles),
   clearOsmCache: () => ipcRenderer.invoke('atlas:osm:clear-cache'),

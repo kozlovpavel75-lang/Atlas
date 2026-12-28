@@ -212,6 +212,12 @@ try {
   match(pdf, /\/Type \/Font/);
   doesNotMatch(pdf, /\/Subtype \/Image|\/EmbeddedFiles/);
   check('vector PDF contains font objects and no page raster or embedded documents');
+  const controls=['#loupeToggle','#rv-split','#show-gif','#show-mp4','#geo-network','#geo-loadpack','#geo-animate','#ts-staff','#fp-rooms','#ex-scan','#parser-columns','#compareFacts'];
+  for(const id of controls)equal(await window.locator(id).count(),1,id);
+  await window.locator('#loupeToggle').click();
+  equal(await window.locator('#loupeToggle').getAttribute('aria-pressed'),'true');
+  await window.locator('#loupeToggle').click();
+  check('dev.52 module controls and magnifier toggle');
   const beforeTheme=await window.locator('#canvas').innerHTML();
   await window.locator('#schemeTheme').selectOption('warm');
   equal(await window.locator('#schemeTheme').inputValue(),'warm');
