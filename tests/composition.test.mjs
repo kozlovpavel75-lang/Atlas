@@ -46,3 +46,13 @@ test('Every theme renders, locked design preserved',()=>{
   assert.match(renderSheet(h.project,s.id,{target:'export'}).svg,/^<svg/);
  }
 });
+test('Long Ukrainian label and avatar survive theme preview and export',()=>{
+ const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.id===s.id);
+ const node=sheet.elements.find(e=>e.kind==='shape');
+ copy.entities.find(e=>e.id===node.fact.id).label='Департамент інформаційно-аналітичного забезпечення міжнародних транспортних перевезень';
+ node.photo={layout:'avatar',fit:'cover',data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='};
+ const h=new ProjectHistory(copy);
+ applyDiagramTheme(h,{revision:h.project.revision,sheetId:s.id,themeId:'signature'});
+ const {svg}=renderSheet(h.project,s.id,{target:'export'});
+ assert.match(svg,/Департамент/);assert.match(svg,/data:image\/png;base64/);
+});

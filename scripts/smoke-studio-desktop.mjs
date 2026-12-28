@@ -219,6 +219,15 @@ try {
   await window.locator('#undo').click();
   equal(await window.locator('#schemeTheme').inputValue(),'');
   check('whole-sheet theme updates from one selector and undo restores it');
+  await window.locator('#designStudio').click();
+  await window.locator('#df').selectOption('A3');
+  await window.locator('#dm').selectOption('circle');
+  await window.locator('#atlasDesign [data-theme="signature"]').click();
+  await window.waitForFunction(()=>document.querySelector('#atlasDesign img')?.naturalWidth>0&&!document.querySelector('#designApply').disabled);
+  equal(await window.locator('#schemeTheme').inputValue(),'');
+  await window.locator('#designClose').click();
+  equal(await window.locator('#schemeTheme').inputValue(),'');
+  check('Design preview renders a fitted circle and cancels without changing the sheet');
   // Export tiled vector PDF and verify the actual number of printed pages.
   const printDetails=window.locator('#ex-mode').locator('xpath=ancestor::details[1]');
   if(!await printDetails.evaluate(e=>e.open))await printDetails.locator('summary').click();

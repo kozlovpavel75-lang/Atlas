@@ -1,3 +1,4 @@
 ATLAS Engineering dev.48
 Build request: Standard + Portable x64
 Design preview, bulk paint, theme gallery, graph layouts and fitted sheet frames.
+Verify the design preview in Electron and photo export with long labels.

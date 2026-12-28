@@ -39,7 +39,7 @@ export function openDesign({project,sheet,selection,measure,save}){
  <label>Початковий кут °<input id="da" type="number" min="-360" max="360" value="0"></label>
  <label>Рухати лише вибрані<input type="checkbox" id="ds"></label>
  <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
- <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option></select></label>
+ <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
  <label>Поля, мм<input type="number" id="dp" min="0" max="50" value="10"></label>
  </details>
  <details open><summary>02　Стиль і палітра</summary>
@@ -149,12 +149,18 @@ export function openDesign({project,sheet,selection,measure,save}){
     next.elements=r.elements;notes.push(modes[r.type]);if(r.crossings!=null)notes.push('Перетини прямих ≈ '+r.crossings);
    }
    const p={...project,sheets:project.sheets.map(s=>s.id===sheet.id?next:s)};
-   const result=renderSheet(p,sheet.id,{target:'export',measure});
+   let result=renderSheet(p,sheet.id,{target:'export',measure});
+   if(paper&&$('do').value==='auto'){
+    const alt={...next,printFrame:{...next.printFrame,landscape:true}};
+    const wide=renderSheet({...p,sheets:p.sheets.map(s=>s===next?alt:s)},sheet.id,{target:'export',measure});
+    if(wide.bounds.w*wide.bounds.h<result.bounds.w*result.bounds.h){next=alt;result=wide;}
+    notes.push(next.printFrame.landscape?'Альбомна':'Книжкова');
+   }
    if(url)URL.revokeObjectURL(url);
    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
    if(/^A/.test(paper)){
     const sizes=next.elements.filter(e=>e.kind==='shape').map(e=>e.appearance?.fontSize??14);
-    if(sizes.length){const pt=Math.min(...sizes)*w*72/25.4/result.bounds.w;notes.push('Заголовки ≈ '+pt.toFixed(1)+' pt'+(pt<8?' · дрібний друк!':''));}
+    if(sizes.length){const pt=Math.min(...sizes)*dimensions(next.printFrame)[0]*72/25.4/result.bounds.w;notes.push('Заголовки ≈ '+pt.toFixed(1)+' pt'+(pt<8?' · дрібний друк!':''));}
    }
    if(result.warnings.length)notes.push(result.warnings[0]);
    out.textContent=notes.join('  ·  ')||'Перегляд без зміни проєкту';
@@ -162,7 +168,7 @@ export function openDesign({project,sheet,selection,measure,save}){
   }catch(error){out.textContent=error.message;img.removeAttribute('src');}
  }
  d.oninput=()=>{clearTimeout(timer);$('designApply').disabled=true;timer=setTimeout(preview,90)};
- d.onchange=()=>preview();
+ d.onchange=()=>{if(timer)preview()};
  d.onclose=()=>{clearTimeout(timer);if(url)URL.revokeObjectURL(url);d.remove()};
  $('designClose').onclick=()=>d.close();
  $('designReset').onclick=()=>{d.close();openDesign({project,sheet,selection,measure,save})};
