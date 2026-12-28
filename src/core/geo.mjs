@@ -104,3 +104,89 @@ export function updateGeo(h,{revision,sheetId,id,geometry,label,style,geoDraw}){
  ops.push({action:'replace',collection:'elements',sheetId,id,record:next});return h.commit('Edit GEO drawing',ops);
 }
 
+
+export function sectorZone(center,radius,azimuth,span){
+ projectGeo(center);
+ if(!Number.isFinite(radius)||radius<=0||radius>1e6||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(span)||span<=0||span>360)fail('Перевірте радіус, азимут і кут сектора');
+ if(span===360)return circleZone(center,radius);
+ const a=center[1]*D,l=center[0]*D,r=radius/R,steps=Math.ceil(span/2),ring=[[...center]];
+ for(let i=0;i<=steps;i++){
+  const t=(azimuth-span/2+span*i/steps)*D;
+  const p=Math.asin(Math.sin(a)*Math.cos(r)+Math.cos(a)*Math.sin(r)*Math.cos(t));
+  const q=l+Math.atan2(Math.sin(t)*Math.sin(r)*Math.cos(a),Math.cos(r)-Math.sin(a)*Math.sin(p));
+  ring.push([((q/D+540)%360)-180,p/D]);
+ }
+ ring.push([...center]);return validateGeo({type:'Polygon',coordinates:[ring]});
+}
+
+// An undirected network of explicit vertices only. A geometric intersection
+// without a common vertex might be a bridge, so it is never auto-connected.
+export function routeByLines(lines,start,end,tolerance=100){
+ projectGeo(start);projectGeo(end);
+ if(!Number.isFinite(tolerance)||tolerance<0||tolerance>10000)fail('Перевірте допустиму відстань');
+ const nodes=new Map();let total=0;
+ for(const g of lines){
+  if(g.type!=='LineString')continue;
+  const points=validateGeo(g).coordinates;
+  if((total+=points.length)>100000)fail('Оберіть мережу до 100 000 вершин');
+  let previous;
+  for(const p of points){
+   const key=p.join(',');
+   if(!nodes.has(key))nodes.set(key,{p,edges:[],distance:Infinity});
+   const node=nodes.get(key);
+   if(previous&&node!==previous){
+    const d=distanceMeters(previous.p,node.p);previous.edges.push([node,d]);node.edges.push([previous,d]);
+   }
+   previous=node;
+  }
+ }
+ function nearest(p){
+  let found,meters=Infinity;
+  for(const n of nodes.values()){const d=distanceMeters(p,n.p);if(d<meters){found=n;meters=d;}}
+  if(!found||meters>tolerance)fail('Немає вершини мережі в межах допуску');
+  return [found,meters];
+ }
+ const [a,first]=nearest(start),[b,last]=nearest(end);
+ if(a===b)fail('Початок і кінець збігаються');
+ const heap=[];
+ function push(n){
+  let i=heap.length;
+  while(i>0){const parent=(i-1)>>1;if(heap[parent].d<=n.distance)break;heap[i]=heap[parent];i=parent;}
+  heap[i]={n,d:n.distance};
+ }
+ function pop(){
+  const item=heap[0],tail=heap.pop();
+  if(heap.length){
+   let i=0;
+   while(i*2+1<heap.length){
+    let j=i*2+1;if(j+1<heap.length&&heap[j+1].d<heap[j].d)j++;
+    if(heap[j].d>=tail.d)break;
+    heap[i]=heap[j];i=j;
+   }
+   heap[i]=tail;
+  }
+  return item;
+ }
+ a.distance=0;push(a);
+ while(heap.length){
+  const {n,d}=pop();if(d!==n.distance)continue;if(n===b)break;
+  for(const [next,cost] of n.edges)if(d+cost<next.distance){
+   next.distance=d+cost;next.previous=n;push(next);
+  }
+ }
+ if(!Number.isFinite(b.distance))fail('Точки належать різним частинам мережі');
+ const coordinates=[];
+ for(let n=b;n;n=n.previous)coordinates.push([...n.p]);
+ return {geometry:validateGeo({type:'LineString',coordinates:coordinates.reverse()}),meters:b.distance,offsets:[first,last]};
+}
+
+export function visibleKml(project,sheet){
+ const xml=s=>String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const rows=exportGeoJSON(project,sheet).features.map(({geometry:g,properties})=>{
+  const points=g.type==='Point'?[g.coordinates]:g.type==='Polygon'?g.coordinates[0]:g.coordinates;
+  const coords='<coordinates>'+points.map(p=>p.join(',')).join(' ')+'</coordinates>';
+  const content=g.type==='Polygon'?'<outerBoundaryIs><LinearRing>'+coords+'</LinearRing></outerBoundaryIs>':coords;
+  return '<Placemark><name>'+xml(properties.name)+'</name><'+g.type+'>'+content+'</'+g.type+'></Placemark>';
+ });
+ return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'+rows.join('')+'</Document></kml>';
+}
