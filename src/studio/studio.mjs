@@ -856,7 +856,7 @@ function previewElements(update){
 function gestureDelta(g,event){const end=point(event);return {x:end.x-g.start.x,y:end.y-g.start.y};}
 function resizeAt(g,event){return frameResize(g.element,gestureDelta(g,event),{aspect:event.shiftKey,grid:$('grid').checked&&!event.altKey?20:0});}
 function dragAt(g,event){return dragGeometry(g.movingBoxes,g.stationary,gestureDelta(g,event),{
-  limit:1e7,deltaLimits:g.limits,zoom:camera.zoom,grid:$('grid').checked&&!event.altKey?20:0,guides:$('guides').checked&&!event.altKey,
+  limit:1e7,spacing:true,deltaLimits:g.limits,zoom:camera.zoom,grid:$('grid').checked&&!event.altKey?20:0,guides:$('guides').checked&&!event.altKey,
 });}
 resizeHandle.title='Змінити розмір · Shift — пропорції · Alt — без сітки';
 resizeHandle.addEventListener('pointerdown',event=>{
@@ -937,6 +937,20 @@ ui.addEventListener('pointermove',event=>{
     previewElements(e=>records.get(e.id)??e);
     const v=ui.firstElementChild.viewBox.baseVal;
     for(const guide of guides){
+      if(guide.type==='spacing'){
+        const horizontal=guide.axis==='x',t=guide.cross,z=camera.zoom;
+        const add=(name,props)=>{
+          const el=document.createElementNS(svgNS,name);
+          for(const [k,val] of Object.entries(props))el.setAttribute(k,val);
+          el.setAttribute('pointer-events','none');ui.firstElementChild.append(el);return el;
+        };
+        for(const [a,b] of guide.ranges){
+          const pt=(x,y)=>horizontal?x+' '+y:y+' '+x,mid=(a+b)/2;
+          add('path',{d:'M '+pt(a,t)+' L '+pt(b,t)+' M '+pt(a,t-5/z)+' L '+pt(a,t+5/z)+' M '+pt(b,t-5/z)+' L '+pt(b,t+5/z),stroke:'#007579','stroke-width':1.6/z});
+          add('text',{x:horizontal?mid:t+7/z,y:horizontal?t-6/z:mid,'font-size':12/z,'font-weight':700,'text-anchor':horizontal?'middle':'start',fill:'#005459',stroke:'white','stroke-width':3/z,'paint-order':'stroke'}).textContent=String(Math.round((b-a)*10)/10);
+        }
+        continue;
+      }
       const line=document.createElementNS(svgNS,'line');
       const points=guide.axis==='x'?{x1:guide.position,x2:guide.position,y1:v.y,y2:v.y+v.height}:{y1:guide.position,y2:guide.position,x1:v.x,x2:v.x+v.width};
       for(const [key,value] of Object.entries(points))line.setAttribute(key,value);

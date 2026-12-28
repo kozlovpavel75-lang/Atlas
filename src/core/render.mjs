@@ -364,19 +364,24 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
         continue;
       }
+      const band=e.appearance?.stripe??'none',side=band==='left'||band==='right';
+      const thick=Math.min(7,b.w*.045,b.h*.065);
+      const stripe=band==='none'?'':box({x:b.x+(band==='right'?b.w-thick:0),y:b.y+(band==='bottom'?b.h-thick:0),w:side?thick:b.w,h:side?b.h:thick},{fill:safeColor(e.style?.stroke,'#345871'),'pointer-events':'none'});
       const paint=shapePaint(pid,style,e.appearance??{},b);defs.push(paint.defs);
       if(e.cardDisplay?.mode==='detailed'&&DETAILED_CARD_SHAPES.includes(k)&&b.w>=230&&b.h>=140){
         const clip=pid+'-detail';
         const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
         defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
         const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs,warnings);
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}</g></g>`);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}${stripe}</g></g>`);
         continue;
       }
       if(e.cardDisplay?.mode==='detailed')warnings.push('Card detailed layout unavailable: '+e.id);
       if(e.cardDisplay?.mode==='minimal')warnings.push('Card minimal layout unavailable: '+e.id);
       const photo=e.photo,{avatar,size,shift,left,width,height}=compactCardLayout(e,b);
-      const fontSize=e.appearance?.fontSize??14,fontWeight=e.appearance?.fontWeight??600,lineHeight=fontSize*1.28;
+      const fontSize=e.appearance?.fontSize??14,fontWeight=e.appearance?.fontWeight??600,lineHeight=fontSize*(e.appearance?.lineSpacing??1.28);
+      const align=e.appearance?.textAlign&&e.appearance.textAlign!=='auto'?e.appearance.textAlign:avatar?'start':'middle';
+      const textX=left+shift+width*(align==='middle'?.5:align==='end'?1:0);
       const cap=Math.max(0,Math.floor(height/lineHeight));
       const fit=boundedText(String(getLabel(e)).slice(0,10000),width,fontMeasure(measure,fontSize,fontWeight),cap);
       if(fit.overflow)warnings.push('Text overflow: '+e.id);
@@ -386,7 +391,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const contour=k==='text'&&!photo?(sheet.module==='LINK'
         ?{stroke:contrastOutline(ink),'stroke-width':Math.min(4,fontSize*.18),'stroke-linejoin':'round','paint-order':'stroke fill'}
         :textContour(ink,sheet.backgrounds,target,fontSize)):{};
-      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${(title?[title]:visibleLines).map((s,i,all)=>label(avatar?left+shift:b.x+b.w/2,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':avatar?'start':'middle',fill:ink,'font-weight':fontWeight,'font-size':fontSize,...contour})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${stripe}${(title?[title]:visibleLines).map((s,i,all)=>label(textX,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':align,fill:ink,'font-weight':fontWeight,'font-size':fontSize,...contour})).join('')}</g></g>`);
     }
     if(sheet.module==='LINK'&&layer.length>cardStart)
       cardLayers.push('<g opacity="'+opacity(l.opacity)+'">'+layer.splice(cardStart).join('')+'</g>');
@@ -402,7 +407,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   }
   for(const cards of cardLayers)parts.push(cards);
   if(sheet.module==='PLAN')for(const e of sheet.elements.filter(e=>shown(e)&&e.kind==='planMark'&&e.mark==='room'))parts.push('<g opacity="'+opacity(layers.get(e.layerId).opacity)+'">'+renderPlanCaption(e,sheet,editor)+'</g>');
-  if(legend.length){const rows=legend.slice(0,200);parts.push(`<g>${box({...lp,w:legendW,h:legendH},{rx:7,fill:'#ffffff',stroke:'#94a7b7'})}${label(lp.x+12,lp.y+23,'Легенда',{'font-weight':700,fill:'#142b40'})}${rows.map((r,i)=>{const x=lp.x+248*Math.floor(i/legendRowsPerCol),y=lp.y+43+(i%legendRowsPerCol)*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');const icon=r.symbol==='line'||r.symbol==='connector'||r.label==='connector'?`<path d="M ${x+11} ${y-5} h 15" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`:r.symbol==='pin'?`<circle cx="${x+18}" cy="${y-6}" r="5" fill="${c}" stroke="#718187"/>`:box({x:x+12,y:y-11,w:12,h:12},{rx:2,fill:c,stroke:'#a1afb8'});return icon+label(x+32,y,r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
+  if(legend.length){const rows=legend.slice(0,200),look=sheet.legendConfig;parts.push(`<g>${box({...lp,w:legendW,h:legendH},{rx:7,fill:look.fill??'#ffffff',stroke:look.stroke??'#94a7b7'})}${label(lp.x+12,lp.y+23,look.title??'Легенда',{'font-weight':700,fill:look.ink??'#142b40'})}${rows.map((r,i)=>{const x=lp.x+248*Math.floor(i/legendRowsPerCol),y=lp.y+43+(i%legendRowsPerCol)*22,c=safeColor(r.color??(r.dimension==='color'?r.label:undefined),'#6d879c');const icon=r.symbol==='line'||r.symbol==='connector'||r.label==='connector'?`<path d="M ${x+11} ${y-5} h 15" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`:r.symbol==='pin'?`<circle cx="${x+18}" cy="${y-6}" r="5" fill="${c}" stroke="#718187"/>`:box({x:x+12,y:y-11,w:12,h:12},{rx:2,fill:c,stroke:'#a1afb8'});return icon+label(x+32,y,r.label.slice(0,26)+(r.count!==undefined?' · '+r.count:''),{'font-size':12,fill:look.ink??'#223b50'});}).join('')}</g>`);if(legend.length>200)warnings.push('Legend truncated');}
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
   if(editor&&edgeHandles.length)parts.push('<g data-editor="true">'+edgeHandles.join('')+'</g>');
   const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};

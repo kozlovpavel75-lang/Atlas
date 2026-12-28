@@ -12,13 +12,13 @@ export function cardDisplayForShape(display,shape){
 }
 export function compactCardLayout(e,b=e.geometry){
  const fraction=shapeTextFraction(e.shape??e.legacy?.kind??'rect'),innerW=b.w*fraction,innerH=b.h*fraction;
- const pad=Math.min(10,innerW*.08,innerH*.08),availableW=Math.max(1,innerW-2*pad);
+ const pad=e.appearance?.inset==null?Math.min(10,innerW*.08,innerH*.08):Math.min(e.appearance.inset,innerW*.4,innerH*.4),availableW=Math.max(1,innerW-2*pad);
  const avatar=e.photo?.layout==='avatar',size=avatar?Math.max(0,Math.min(innerH-2*pad,availableW*.35,112)):0;
  const shift=avatar?size+Math.min(10,availableW*.08):0;
  return {avatar,size,shift,left:b.x+(b.w-innerW)/2+pad,width:Math.max(1,availableW-shift),height:Math.max(0,innerH-2*pad)};
 }
 export function fitCompactTitle(e,title,measure){
- const b={...e.geometry},fontSize=e.appearance?.fontSize??14,lineHeight=fontSize*1.28,metric=fontMeasure(measure,fontSize,e.appearance?.fontWeight??600);
+ const b={...e.geometry},fontSize=e.appearance?.fontSize??14,lineHeight=fontSize*(e.appearance?.lineSpacing??1.28),metric=fontMeasure(measure,fontSize,e.appearance?.fontWeight??600);
  const maxW=Math.max(b.w,600),maxH=Math.max(b.h,10000);
  // Use the exact same photo/text reservation as rendering. Grow width first,
  // then height, and re-evaluate because a taller photo may reduce text width.
@@ -72,4 +72,28 @@ export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,pro
  validateObjectDetails(next,s);
  ops.push({action:'replace',collection:'elements',sheetId,id,record:next});
  return h.commit('Object card',ops);
+}
+
+
+export function cardFormat(e,patch){
+ const r={...e},g={...e.geometry};
+ if(patch.card){
+  const [mode,layout]=patch.card.split('.');
+  const minimal=mode==='minimal';
+  const old=e.cardDisplay??{summary:''};
+  r.cardDisplay={...old,mode,...(minimal?{minimalShape:layout}:mode==='detailed'?{layout}:{})};
+  if(mode!=='compact'&&!DETAILED_CARD_SHAPES.includes(e.shape??e.legacy?.kind??'rect'))r.shape='round';
+  if(mode==='detailed'){g.w=Math.max(g.w,280);g.h=Math.max(g.h,layout==='banner'?240:175);}
+  if(minimal){g.w=Math.max(g.w,110);g.h=Math.max(g.h,135);}
+ }
+ if(patch.cardShape){
+  r.shape=patch.cardShape;
+  if(r.cardDisplay)r.cardDisplay=cardDisplayForShape(r.cardDisplay,r.shape);
+ }
+ for(const k of ['w','h'])if(k in patch){
+  const min=r.cardDisplay?.mode==='detailed'?(k==='w'?230:140):20;
+  if(!Number.isFinite(patch[k])||patch[k]<min||patch[k]>10000)throw Error('Розмір картки від '+min+' до 10000');
+  g[k]=patch[k];
+ }
+ return {...r,geometry:g};
 }

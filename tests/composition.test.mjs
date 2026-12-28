@@ -77,3 +77,56 @@ test('Specialized canvas paint reaches exported SVG',()=>{
   assert.match(renderSheet(copy,sheet.id,{target:'export'}).svg,/#af2492/,module);
  }
 });
+import {dragGeometry} from '../src/core/drag.mjs';
+import {cardFormat} from '../src/core/object-card.mjs';
+test('Spacing matches both internal and trailing intervals without changing the selection',()=>{
+ const b=x=>({x,y:10,w:100,h:44});
+ const move=(x,fixed,opts={})=>dragGeometry([b(0)],fixed.map(b),{x,y:0},{spacing:true,...opts});
+ const mid=move(124,[0,240]);
+ assert.equal(mid.delta.x,120);
+ assert.deepEqual(mid.guides.find(g=>g.type==='spacing').ranges,[[100,120],[220,240]]);
+ assert.equal(move(236,[0,120]).delta.x,240);
+ assert.equal(move(236,[0,120],{guides:false}).delta.x,236);
+ assert.equal(move(236,[0,120],{zoom:2}).delta.x,236);
+ assert.equal(move(236,[0,120],{limit:238}).delta.x,236);
+});
+test('Batch portrait and dossier formats preserve source records and use the correct SVG renderer',()=>{
+ const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.id===s.id),i=sheet.elements.findIndex(e=>e.kind==='shape'),first=sheet.elements[i];
+ for(const card of ['minimal.circle','minimal.square','detailed.banner','detailed.minimal','detailed.standard','compact']){
+  const record=cardFormat(first,{card});
+  record.appearance={stripe:'left',textAlign:'end',inset:12,lineSpacing:1.5};
+  sheet.elements[i]=record;
+  assert.deepEqual(record.fact,first.fact);
+  const {svg}=renderSheet(copy,s.id,{target:'export'});
+  assert.ok(svg.includes('data-card-view="'+card.split('.')[0]+'"'));
+  if(card==='compact')assert.ok(svg.includes('text-anchor="end"'));
+ }
+ assert.throws(()=>cardFormat(first,{card:'detailed.banner',w:110}));
+});
+test('Manual legend colors and escaped title appear in export',()=>{
+ const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.id===s.id);
+ sheet.legendConfig={mode:'manual',visible:true,pinned:false,position:{x:100,y:10},scope:'sheet',ids:[],dimensions:['color'],rows:[{label:'Group',symbol:'rect',color:'#406080'}],title:'A & B',ink:'#317467',stroke:'#762363',fill:'#f8f8ed'};
+ const {svg}=renderSheet(copy,s.id,{target:'export'});
+ assert.match(svg,/A &amp; B/);assert.match(svg,/#317467/);
+});
+test('Fixed boxes remain stable and new rows can be placed below them on portrait paper',()=>{
+ const g=structuredClone(graph);
+ g.elements[0].layoutPinned=true;g.elements[0].geometry.w=2200;
+ const out=arrangeGraph(g,{mode:'grid',ratio:.68});
+ assert.deepEqual(out.elements[0],g.elements[0]);
+ assert.ok(out.elements.slice(1,24).every(e=>e.geometry.y>=g.elements[0].geometry.h||e.geometry.y+e.geometry.h<=0));
+});
+test('Custom palettes store only paint, support scoped application and undo',()=>{
+ const h=new ProjectHistory(p),node=s.elements.find(e=>e.kind==='shape');
+ const custom={ink:'#011122',background:'#ffffff',accent:'#bc1256',width:3.5,radius:45,effect:'shadow'};
+ const cmd={sheetId:s.id,themeId:'signature',scope:new Set([node.id]),custom};
+ applyDiagramTheme(h,{revision:h.project.revision,...cmd});
+ const record=h.project.sheets.find(x=>x.id===s.id);
+ const changed=record.elements.find(e=>e.id===node.id);
+ assert.equal(changed.style.ink,custom.ink);
+ assert.equal(changed.appearance.strokeWidth,3.5);
+ assert.equal(changed.appearance.photoRadius,45);
+ assert.deepEqual(record.elements.filter(e=>e.id!==node.id),s.elements.filter(e=>e.id!==node.id));
+ h.undo();assert.deepEqual(h.project.sheets.find(x=>x.id===s.id),s);
+ assert.throws(()=>applyDiagramTheme(h,{...cmd,revision:h.project.revision,custom:{...custom,unknown:1}}));
+});

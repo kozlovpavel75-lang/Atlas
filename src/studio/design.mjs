@@ -1,5 +1,7 @@
+import {cardFormat} from '../core/object-card.mjs';
+import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {arrangeGraph,modes,formats,dimensions} from '../core/composition.mjs';
-import {applyDiagramTheme,DIAGRAM_THEMES} from '../core/presentation.mjs';
+import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme} from '../core/presentation.mjs';
 import {renderSheet} from '../core/render.mjs';
 
 export function openDesign({project,sheet,selection,measure,save}){
@@ -53,15 +55,34 @@ export function openDesign({project,sheet,selection,measure,save}){
  <label>Лише кольори<input type="checkbox" id="colors"></label>
  <label>Зберегти ручні зміни<input type="checkbox" id="keep" checked></label>
  <div class="themes"></div></details>
+ <details id="ownTheme"><summary>Мої теми · на цьому комп’ютері</summary>
+ <label>Збережені<select id="libraryTheme"><option value="">Виберіть тему…</option></select></label>
+ <label>Власні параметри<input id="ownActive" type="checkbox"></label>
+ <label>Текст<input type="color" id="ownInk" value="#192f48"></label>
+ <label>Фон<input type="color" id="ownPaper" value="#ffffff"></label>
+ <label>Основний акцент<input type="color" id="ownColor" value="#236579"></label>
+ <label>Товщина ліній<input type="number" id="ownWidth" min="0" max="30" step=".1" value="1.5"></label>
+ <label>Заокруглення фото, %<input type="number" id="ownRadius" min="0" max="50" value="50"></label>
+ <label>Ефекти<select id="ownEffect"><option value="flat">Без ефектів</option><option value="shadow">Тінь</option><option value="gradient">Градієнт</option></select></label>
+ <label>Назва<input id="ownName" maxlength="50"></label>
+ <button id="savePalette">Зберегти тему</button>
+ </details>
  <details id="individual"><summary>03　Деталі вибраного (${selected.size})</summary>
  <div id="fields"></div></details>
+ <details id="legendEdit"><summary>04　Легенда</summary>
+ <label>Назва<input id="legendName" maxlength="28"></label>
+ <label>Стовпці<input id="legendCols" type="number" min="1" max="4"></label>
+ <label>Заливка<input type="color" id="legendFill"></label>
+ <label>Рамка<input type="color" id="legendStroke"></label>
+ <label>Написи<input type="color" id="legendInk"></label>
+ </details>
  </article><figure><img alt="Попередній перегляд аркуша"></figure><div id="choices" hidden></div></section>
  <footer><output></output><button id="designApply">Застосувати</button></footer>`;
  document.body.append(d);
  const $=id=>d.querySelector('#'+id),img=d.querySelector('img'),out=d.querySelector('output');
  const patch={},buttons=new Map(),layers=new Map(sheet.layers.map(l=>[l.id,l]));
  let theme='',draft,timer,url;
- const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
+ const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane','group'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
  const first=targets[0];
  for(const [id,name] of Object.entries(modes))$('dm').add(new Option(name,id));
  for(const key of Object.keys(formats))$('df').add(new Option(key,key));
@@ -69,6 +90,12 @@ export function openDesign({project,sheet,selection,measure,save}){
  $('ds').disabled=!selected.size;
  if(!canArrange)d.querySelector('details').hidden=true;
  for(const id of ['df','do','dp'])$(id).disabled=!!(sheet.slideFrame||sheet.page);
+ const legend=sheet.legendConfig,legendPatch={};
+ $('legendEdit').hidden=!legend?.visible;
+ if(legend?.visible)for(const [id,key,fallback] of [['Name','title','Легенда'],['Cols','columns',1],['Fill','fill','#ffffff'],['Stroke','stroke','#94a7b7'],['Ink','ink','#142b40']]){
+  const el=$('legend'+id);el.value=legend[key]??fallback;
+  el.oninput=()=>{legendPatch[key]=key==='columns'?el.valueAsNumber:el.value||fallback};
+ }
  const themes=d.querySelector('.themes');
  let hoverTimer,hoverUrl;
  function endHover(){
@@ -95,10 +122,39 @@ export function openDesign({project,sheet,selection,measure,save}){
    },220);
   };
   b.onpointerleave=endHover;
-  b.onclick=()=>{theme=id;preview()};
+  b.onclick=()=>{$('ownActive').checked=false;theme=id;preview()};
  }
  themeButton('','Як є',['#dbe3ea','#a3b5c5']);
  for(const [id,t] of Object.entries(DIAGRAM_THEMES))themeButton(id,t.name,t.accents);
+ const storageKey='atlas.personalThemes.v1';
+ const controls={ink:'ownInk',accent:'ownColor',background:'ownPaper',width:'ownWidth',radius:'ownRadius',effect:'ownEffect'};
+ const readOwn=()=>Object.fromEntries(Object.entries(controls).map(([k,id])=>[k,['radius','width'].includes(k)?$(id).valueAsNumber:$(id).value]));
+ const library=$('libraryTheme'),presets=[];
+ function addPreset(entry){
+  personalTheme(entry.base,entry.paint);
+  if(typeof entry.name!=='string'||entry.name.length>50||!entry.name.trim())throw Error('Назва теми');
+  presets.push(entry);library.add(new Option(entry.name,String(presets.length)));
+ }
+ let canWrite=true;
+ try{for(const entry of JSON.parse(localStorage.getItem(storageKey)??'[]'))addPreset(entry)}catch{canWrite=false}
+ for(const id of Object.values(controls))$(id).oninput=()=>{$('ownActive').checked=true;library.value=''};
+ library.oninput=()=>{
+  const item=presets[Number(library.value)-1];if(!item)return;
+  for(const [k,id] of Object.entries(controls))$(id).value=item.paint[k];
+  $('ownActive').checked=true;theme=item.base;$('ownName').value=item.name;
+ };
+ $('savePalette').onclick=()=>{
+  try{
+   if(!canWrite)throw Error('Сховище тем недоступне');
+   const entry={base:theme||'signature',paint:readOwn(),name:$('ownName').value.trim()};
+   if(!entry.name)throw Error('Введіть назву теми');
+   if(presets.some(p=>p.name===entry.name))throw Error('Така назва вже є. Введіть іншу.');
+   personalTheme(entry.base,entry.paint);
+   localStorage.setItem(storageKey,JSON.stringify([...presets,entry]));
+   addPreset(entry);library.value=String(presets.length);library.oninput();preview();
+   if(draft)out.textContent='Тему збережено на цьому комп’ютері';
+  }catch(e){out.textContent=e.message}
+ };
  if(!first)$('fields').textContent='Виберіть елементи на доступному шарі та відкрийте панель знову.';
  else{
   const field=(key,name,type,value,options)=>{
@@ -115,6 +171,15 @@ export function openDesign({project,sheet,selection,measure,save}){
   field('lock','Захист від зміни теми','checkbox',first.designLocked);
   field('stroke','Контур / лінія / акцент','color',s.stroke??'#315b71');
   if(targets.some(e=>['geo','visual','flowLane'].includes(e.kind)||['marker','room','wall'].includes(e.mark)))field('areaFill','Заливка області','color',s.fill??first.visual?.fill??'#daeaf2');
+  const group=targets.find(e=>e.kind==='group');
+  if(group){
+   const c=group.container??{};
+   field('groupFill','Заливка групи','color',c.fill??'#edf3f7');
+   field('groupAlpha','Видимість фону, %','number',(c.opacity??.35)*100);
+   field('padding','Поля групи · 0–200','number',c.padding??12);
+   field('headerHeight','Заголовок · 0–100','number',c.headerHeight??0);
+   field('radius','Заокруглення · 0–80','number',c.radius??8);
+  }
   if(targets.some(e=>['shape','connector'].includes(e.kind))){
   field('strokeWidth','Товщина · 0–30','number',a.strokeWidth??2);
   field('dash','Штрих','select',a.dash??'solid',{solid:'Суцільний',dash:'Штриховий',dot:'Крапки'});
@@ -123,6 +188,15 @@ export function openDesign({project,sheet,selection,measure,save}){
   field('fontWeight','Насиченість','select',a.fontWeight??600,{400:'Звичайний',600:'Напівжирний',700:'Жирний'});
   }
   if(targets.some(e=>e.kind==='shape')){
+   const current=targets.find(e=>e.kind==='shape');
+   field('card','Вигляд картки','select','',{'':'Як є',compact:'Звичайна','minimal.circle':'Круглий портрет','minimal.square':'Квадратний портрет','detailed.standard':'Досьє','detailed.banner':'Досьє з банером','detailed.minimal':'Текстове досьє'});
+   field('cardShape','Фігура','select','',{'':'Як є',...SHAPE_NAMES});
+   field('w','Ширина','number',current.geometry.w);
+   field('h','Висота','number',current.geometry.h);
+   field('stripe','Кольорова смуга','select',a.stripe??'none',{none:'Без смуги',left:'Ліворуч',right:'Праворуч',top:'Зверху',bottom:'Знизу'});
+   field('textAlign','Текст звичайної картки','select',a.textAlign??'auto',{auto:'Автоматично',start:'Ліворуч',middle:'По центру',end:'Праворуч'});
+   field('lineSpacing','Міжрядковий інтервал · 1–2,5','number',a.lineSpacing??1.28);
+   field('inset','Поля тексту · 0–48','number',a.inset??10);
    field('fill','Заливка','color',s.fill??'#ffffff');field('ink','Текст','color',s.ink??'#203549');
    field('effect','Ефект','select','',{ '':'Як є',flat:'Без ефектів',shadow:'Тінь',gradient:'Градієнт',halo:'Ореол'});
    field('photoRadius','Заокруглення фото, % · 0–50','number',a.photoRadius??10);
@@ -148,7 +222,18 @@ export function openDesign({project,sheet,selection,measure,save}){
  function customize(e){
   if(!targetIds.has(e.id)||!Object.keys(patch).length)return e;
   const shape=e.kind==='shape',style={...e.style},a={...e.appearance};
-  const r={...e};
+  const r=shape?cardFormat(e,patch):{...e};
+  if(e.kind==='group'){
+   if('lock' in patch)r.designLocked=patch.lock;
+   if(['stroke','groupFill','groupAlpha','padding','headerHeight','radius'].some(key=>key in patch)){
+    const c={fill:'#edf3f7',stroke:'#829bad',opacity:.35,padding:12,headerHeight:0,radius:8,...e.container};
+    for(const key of ['stroke','padding','headerHeight','radius'])if(key in patch)c[key]=patch[key];
+    if(patch.groupFill)c.fill=patch.groupFill;
+    if('groupAlpha' in patch)c.opacity=patch.groupAlpha/100;
+    r.container=c;r.designCustom=true;
+   }
+   return r;
+  }
   if(!shape&&e.kind!=='connector'){
    if('lock' in patch)r.designLocked=patch.lock;
    if(!patch.stroke&&!patch.areaFill)return r;
@@ -170,7 +255,7 @@ export function openDesign({project,sheet,selection,measure,save}){
   if(Object.keys(patch).some(k=>k!=='lock'))r.designCustom=true;
   for(const k of ['stroke',...(shape?['fill','ink']:[])])if(k in patch)style[k]=patch[k];
   if('opacity' in patch){if(!(patch.opacity>=0&&patch.opacity<=100))throw Error('Видимість 0–100%');style.opacity=patch.opacity/100;}
-  for(const k of ['strokeWidth','dash','fontSize',...(shape?['photoRadius','photoZoom','photoX','photoY']:['tipStart','tipEnd','tipSize','bendRadius','labelBackground','labelInk'])])if(k in patch)a[k]=patch[k];
+  for(const k of ['strokeWidth','dash','fontSize',...(shape?['textAlign','stripe','inset','lineSpacing','photoRadius','photoZoom','photoX','photoY']:['tipStart','tipEnd','tipSize','bendRadius','labelBackground','labelInk'])])if(k in patch)a[k]=patch[k];
   if(patch.fontWeight)a.fontWeight=Number(patch.fontWeight);
   if(!shape&&patch.arrow)r.connection={mode:'auto',waypoints:[],...e.connection,arrow:patch.arrow};
   if(shape&&e.photo)r.photo={...e.photo,layout:patch.photo??e.photo.layout,fit:patch.fit??e.photo.fit};
@@ -184,14 +269,17 @@ export function openDesign({project,sheet,selection,measure,save}){
   return r;
  }
  function compose(mode,look=theme){
+   const custom=arguments.length===1&&$('ownActive').checked?readOwn():undefined;
+   if(custom&&!look)look='signature';
    let next=sheet;
    if(look){
     const scope=$('scope').value;
     const ids=scope==='sheet'?undefined:scope==='selection'?selected:new Set(sheet.elements.filter(e=>e.kind===scope).map(e=>e.id));
     if(ids&&!ids.size)throw Error('Немає відповідних елементів');
-    applyDiagramTheme({project,commit:(_,ops)=>{next=ops[0].record}},{revision:project.revision,sheetId:sheet.id,themeId:look,scope:ids,colorsOnly:$('colors').checked,keepCustom:$('keep').checked});
+    applyDiagramTheme({project,commit:(_,ops)=>{next=ops[0].record}},{revision:project.revision,sheetId:sheet.id,themeId:look,custom,scope:ids,colorsOnly:$('colors').checked,keepCustom:$('keep').checked});
    }
    next={...next,elements:next.elements.map(customize)};
+   if(next.legendConfig&&Object.keys(legendPatch).length)next.legendConfig={...next.legendConfig,...legendPatch};
    const paper=$('df').value,notes=[];
    if(paper)next.printFrame={paper,landscape:$('do').value==='wide',margin:$('dp').valueAsNumber};
    else delete next.printFrame;
