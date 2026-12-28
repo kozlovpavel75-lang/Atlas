@@ -2,7 +2,7 @@ import {uuid} from './ids.mjs';
 const fail=m=>{throw Error(m);};
 const kinds=['wall','room','dimension','callout','door','window','furniture','stairs','column','route','marker'];
 export const PLAN_NAMES=Object.freeze({wall:'Стіна',room:'Кімната',door:'Двері',window:'Вікно',dimension:'Розмір',callout:'Виноска',furniture:'Меблі',stairs:'Сходи',column:'Колона',route:'Маршрут',marker:'Позначка'});
-export const PLAN_SYMBOLS=Object.freeze({generic:'Меблі',desk:'Робоче місце',meeting:'Переговорний стіл',sofa:'Диван',cabinet:'Шафа',plant:'Рослина',server:'Стелаж / сервер',bed:'Ліжко',chair:'Крісло',sink:'Мийка',toilet:'Санвузол',counter:'Стійка',rack:'Стелаж',appliance:'Техніка'});
+export const PLAN_SYMBOLS=Object.freeze({generic:'Меблі',monitor:'Монітор',printer:'Принтер',projector:'Проєктор',screen:'Екран',ups:'ДБЖ',board:'Дошка',desk:'Робоче місце',meeting:'Переговорний стіл',sofa:'Диван',cabinet:'Шафа',plant:'Рослина',server:'Стелаж / сервер',bed:'Ліжко',chair:'Крісло',sink:'Мийка',toilet:'Санвузол',counter:'Стійка',rack:'Стелаж',appliance:'Техніка'});
 export const PLAN_ZONES=Object.freeze({neutral:['Нейтральна','#e9f0f2'],admin:['Адміністративна','#f4ead2'],work:['Робоча','#e4eee0'],storage:['Складська','#dceaf4'],technical:['Технічна','#e9e0f1'],public:['Громадська','#f4e1dc']});
 function validatePlanAppearance(e){if(e.rotation!==undefined&&(e.mark!=='furniture'||!Number.isFinite(e.rotation)||Math.abs(e.rotation)>360))fail('Invalid furniture rotation');if(e.symbol!==undefined&&(e.mark!=='furniture'||!Object.hasOwn(PLAN_SYMBOLS,e.symbol)))fail('Invalid furniture symbol');if(e.zone!==undefined&&(e.mark!=='room'||!Object.hasOwn(PLAN_ZONES,e.zone)))fail('Invalid room zone');if(e.routeColor!==undefined&&(e.mark!=='route'||typeof e.routeColor!=='string'||!/^#[0-9a-f]{6}$/i.test(e.routeColor)))fail('Invalid route color');}
 const point=p=>{if(!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n)||Math.abs(n)>1e6))fail('Invalid plan point');return p;};
@@ -94,4 +94,69 @@ export function roomSchedule(s){
  const rooms=s.elements.filter(e=>e.kind==='planMark'&&e.mark==='room'&&layers.has(e.layerId)&&e.style?.opacity!==0)
   .map((e,i)=>({name:e.label||'Кімната '+(i+1),...planMeasure(e.points,s.planScale,true)}));
  return {rooms,area:rooms.reduce((sum,r)=>sum+r.squareMeters,0)};
+}
+
+// Import a single process as graphics. Never evaluate expressions or scripts.
+export function bpmnGraph(text,parse){
+ if(typeof text!=='string'||text.length>2000000||/<!DOCTYPE|<!ENTITY/i.test(text))fail('Непідтримуваний документ BPMN');
+ const doc=parse(text),model='http://www.omg.org/spec/BPMN/20100524/MODEL';
+ if(doc.querySelector('parsererror')||doc.documentElement.namespaceURI!==model||doc.documentElement.localName!=='definitions')fail('Очікується BPMN 2.0 XML');
+ const processes=doc.getElementsByTagNameNS(model,'process');
+ if(processes.length!==1)fail('Виберіть файл з одним процесом');
+ const bounds=new Map();
+ for(const shape of doc.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/DI','BPMNShape')){
+  const b=shape.getElementsByTagNameNS('http://www.omg.org/spec/DD/20100524/DC','Bounds')[0];if(!b)continue;
+  const [x,y,w,h]=['x','y','width','height'].map(k=>Number(b.getAttribute(k)));
+  if([x,y,w,h].every(Number.isFinite)&&w>0&&h>0)bounds.set(shape.getAttribute('bpmnElement'),{x,y,w,h});
+ }
+ const nodes=[],edges=[],ids=new Set(),omitted=new Set();
+ for(const item of processes[0].children){
+  if(item.namespaceURI!==model)continue;
+  const kind=item.localName,id=item.getAttribute('id'),name=item.getAttribute('name')??'';
+  if(kind==='sequenceFlow'){
+   edges.push({from:item.getAttribute('sourceRef'),to:item.getAttribute('targetRef'),label:name,directed:true});continue;
+  }
+  let shape;
+  if(['startEvent','endEvent','intermediateCatchEvent','intermediateThrowEvent'].includes(kind))shape='ellipse';
+  else if(['exclusiveGateway','inclusiveGateway','parallelGateway','complexGateway','eventBasedGateway'].includes(kind))shape='diamond';
+  else if(['task','userTask','serviceTask','sendTask','receiveTask','scriptTask','manualTask','businessRuleTask','callActivity','subProcess'].includes(kind))shape='round';
+  else{omitted.add(kind);continue;}
+  if(kind==='subProcess')omitted.add('вміст підпроцесу');
+  if(!id||ids.has(id))fail('Відсутній або повторений ID BPMN');
+  ids.add(id);nodes.push({id,label:name||kind,shape,role:kind==='startEvent'?'start':kind==='endEvent'?'end':shape==='diamond'?'decision':kind==='subProcess'?'subprocess':'step',geometry:bounds.get(id)});
+ }
+ if(!nodes.length||nodes.length+edges.length>2000||edges.some(e=>!ids.has(e.from)||!ids.has(e.to)))fail('Перевірте кількість блоків і кінці переходів BPMN');
+ if(nodes.some(n=>!n.geometry))nodes.forEach((n,i)=>{n.geometry={x:60+i%5*230,y:50+Math.floor(i/5)*140,w:175,h:86};});
+ return {nodes,edges,omitted:[...omitted]};
+}
+
+export function projectPlan(s,{iso=false,height=2.8}={}){
+ const layers=new Set(s.layers.filter(l=>l.visible&&l.opacity>0).map(l=>l.id));
+ const marks=s.elements.filter(e=>e.kind==='planMark'&&layers.has(e.layerId)&&e.style?.opacity!==0);
+ if(!marks.length)fail('Немає видимих елементів плану');
+ if(iso&&(!pos(s.planScale)||!Number.isFinite(height)||height<=0||height>50))fail('Задайте масштаб плану і висоту стін до 50 м');
+ const k=s.planScale??1,items=[];
+ const xyz=([a,b],z=0)=>iso?[(a-b)*k*Math.sqrt(3)/2,(a+b)*k/2-z]:[a*k,b*k];
+ for(const e of marks){
+  if(!['room','wall','door','window','furniture','stairs','column','route'].includes(e.mark))continue;
+  let points=e.points;
+  if(['column','furniture','stairs'].includes(e.mark)&&points.length===2){
+   const [[x,y],[u,v]]=points;
+   points=[[x,y],[u,y],[u,v],[x,v]];
+   if(e.rotation){const a=e.rotation*Math.PI/180,c=Math.cos(a),r=Math.sin(a),cx=(x+u)/2,cy=(y+v)/2;
+    points=points.map(([i,j])=>[cx+(i-cx)*c-(j-cy)*r,cy+(i-cx)*r+(j-cy)*c]);}
+  }
+  const closed=['room','column','stairs','furniture'].includes(e.mark),base=points.map(p=>xyz(p));
+  const top=iso?({column:height,wall:height,door:height*.74,window:height*.78,furniture:.85,stairs:.35}[e.mark]??0):0;
+  if(top){
+   const upper=points.map(p=>xyz(p,top));
+   for(let j=0;j<points.length-(closed?0:1);j++){
+    const n=(j+1)%points.length;
+    items.push({kind:e.mark,points:[base[j],base[n],upper[n],upper[j]],closed:true,depth:Math.max(base[j][1],base[n][1])});
+   }
+   if(closed)items.push({kind:e.mark,points:upper,closed:true,depth:Math.max(...base.map(p=>p[1]))+.01});
+  }else items.push({kind:e.mark,points:base,closed,depth:e.mark==='room'?-Infinity:Math.max(...base.map(p=>p[1]))});
+ }
+ if(!items.length)fail('Виберіть план із кімнатами або стінами');
+ return items.sort((a,b)=>a.depth-b.depth);
 }

@@ -55,7 +55,7 @@ export function drawio(p,id){const g=editableGraph(p,id);return '<?xml version="
 // GraphML DOM is supplied by a local XML parser. Flat graph and scalar keys only.
 export function readGraphML(text,parse){if(typeof text!=='string'||text.length>2000000||/<\s*!(?:DOCTYPE|ENTITY)/i.test(text))fail('Unsafe or oversized XML');const doc=parse(text),root=doc.documentElement,ns='http://graphml.graphdrawing.org/xmlns';if(root?.localName!=='graphml'||root.namespaceURI!==ns||doc.querySelector('parsererror'))fail('Invalid GraphML');const children=(e,allowed)=>{const a=Array.from(e.children);if(a.some(c=>c.namespaceURI!==ns||!allowed.includes(c.localName)))fail('Unsupported GraphML construct');return a;};const top=children(root,['key','graph']),graphs=top.filter(e=>e.localName==='graph');if(graphs.length!==1)fail('Expected one flat graph');const keys=new Map();for(const k of top.filter(e=>e.localName==='key')){children(k,[]);const id=k.getAttribute('id'),name=k.getAttribute('attr.name'),scope=k.getAttribute('for')??'all';if(!id||keys.has(id)||!['label','shape','x','y','w','h'].includes(name)||!['all','node','edge'].includes(scope)||scope==='edge'&&name!=='label')fail('Unsupported GraphML key');keys.set(id,{name,scope});}const graph=graphs[0],direction=graph.getAttribute('edgedefault');if(!['directed','undirected'].includes(direction))fail('Invalid edge default');const all=children(graph,['node','edge']);if(all.length>2000)fail('Graph size limit');function data(e){const out=new Map();for(const d of children(e,['data'])){children(d,[]);const k=keys.get(d.getAttribute('key'));if(!k||k.scope!=='all'&&k.scope!==e.localName||e.localName==='edge'&&k.name!=='label'||out.has(k.name)||d.textContent.length>1000)fail('Invalid GraphML data');out.set(k.name,d.textContent);}return out;}
  const nodes=[],ids=new Set(),edges=[];for(const n of all.filter(e=>e.localName==='node')){const id=n.getAttribute('id'),d=data(n),i=nodes.length;if(!id||id.length>128||ids.has(id))fail('Invalid node ID');ids.add(id);const v=k=>d.has(k)?(d.get(k).trim()===''?NaN:Number(d.get(k))):({x:60+i%5*220,y:60+Math.floor(i/5)*130,w:180,h:80}[k]);const geometry={x:v('x'),y:v('y'),w:v('w'),h:v('h')},shape=d.get('shape')??'rect';if(!box(geometry)||!shapes.includes(shape))fail('Invalid graph geometry');nodes.push({id,label:d.get('label')??id,shape,geometry});}for(const e of all.filter(e=>e.localName==='edge')){const from=e.getAttribute('source'),to=e.getAttribute('target'),d=data(e),dir=e.getAttribute('directed');if(!ids.has(from)||!ids.has(to)||dir!==null&&!['true','false'].includes(dir))fail('Invalid graph edge');edges.push({from,to,label:d.get('label')??'',directed:dir===null?direction==='directed':dir==='true'});}return {nodes,edges};}
-export function insertGraph(h,{revision,graph,picture=false}){if(h.project.revision!==revision||!Array.isArray(graph?.nodes)||!Array.isArray(graph?.edges)||graph.nodes.length+graph.edges.length>2000)fail('Invalid graph or stale revision');const layerId=uuid(),ids=new Map();const nodes=graph.nodes.map(n=>{if(!n||typeof n.id!=='string'||!n.id||n.id.length>128||ids.has(n.id)||typeof n.label!=='string'||n.label.length>1000||!box(n.geometry)||!shapes.includes(n.shape))fail('Invalid graph node');const id=uuid();ids.set(n.id,id);const {x,y,w,h}=n.geometry;return {id,kind:'shape',layerId,label:n.label,shape:n.shape,geometry:{x,y,w,h},resourceIds:[]};});const edges=graph.edges.map(e=>{if(!e||!ids.has(e.from)||!ids.has(e.to)||typeof e.label!=='string'||e.label.length>1000||typeof e.directed!=='boolean')fail('Invalid graph edge');return {id:uuid(),kind:'connector',layerId,from:ids.get(e.from),to:ids.get(e.to),label:e.label,legacy:{arrow:e.directed},resourceIds:[]};});const s={id:uuid(),module:'FLOW',name:picture?'Схема із зображення':'Імпорт GraphML',layers:[{id:layerId,name:'Граф',visible:true,locked:false,opacity:1}],elements:[...nodes,...edges]};h.commit(picture?'Схема із зображення':'GraphML import',[{action:'insert',collection:'sheets',record:s}]);return s.id;}
+export function insertGraph(h,{revision,graph,picture=false,bpmn=false}){if(h.project.revision!==revision||!Array.isArray(graph?.nodes)||!Array.isArray(graph?.edges)||graph.nodes.length+graph.edges.length>2000)fail('Invalid graph or stale revision');const layerId=uuid(),ids=new Map();const nodes=graph.nodes.map(n=>{if(!n||typeof n.id!=='string'||!n.id||n.id.length>128||ids.has(n.id)||typeof n.label!=='string'||n.label.length>1000||!box(n.geometry)||!shapes.includes(n.shape))fail('Invalid graph node');const id=uuid();ids.set(n.id,id);const {x,y,w,h}=n.geometry;return {id,kind:'shape',layerId,label:n.label,shape:n.shape,...(bpmn?{process:{role:n.role,assignee:'',description:''}}:{}),geometry:{x,y,w,h},resourceIds:[]};});const edges=graph.edges.map(e=>{if(!e||!ids.has(e.from)||!ids.has(e.to)||typeof e.label!=='string'||e.label.length>1000||typeof e.directed!=='boolean')fail('Invalid graph edge');return {id:uuid(),kind:'connector',layerId,from:ids.get(e.from),to:ids.get(e.to),label:e.label,legacy:{arrow:e.directed},resourceIds:[]};});const s={id:uuid(),module:'FLOW',name:bpmn?'Процес BPMN':picture?'Схема із зображення':'Імпорт GraphML',layers:[{id:layerId,name:'Граф',visible:true,locked:false,opacity:1}],elements:[...nodes,...edges]};h.commit(bpmn?'Імпорт BPMN':picture?'Схема із зображення':'GraphML import',[{action:'insert',collection:'sheets',record:s}]);return s.id;}
 
 
 // Store-only ZIP for small, local Open XML packages. No external files,
@@ -150,7 +150,7 @@ export function labelTable(format,labels){
  });
 }
 
-// Lightweight line detector for high-contrast, axis-aligned diagrams.
+// Local contour and line detection for high-contrast diagrams.
 // Output is a proposal only. No automatic interpretation of arrow direction.
 export function detectDiagram(width,height,rgba){
  if(![width,height].every(x=>Number.isInteger(x)&&x>0&&x<=2048)||rgba?.length!==4*width*height)fail('Некоректний розмір зображення');
@@ -191,7 +191,38 @@ export function detectDiagram(width,height,rgba){
   }
   if(boxes.length>150)fail('Оберіть фрагмент до 150 блоків');
  }
- const nodes=boxes.map((geometry,i)=>({id:'b'+i,geometry,shape:'rect',label:'Блок '+(i+1)})),edges=[];
+ // Enclosed background regions recover sloping and curved borders.
+ // Classify using horizontal spans so lettering inside does not shrink the area.
+ const seen=new Uint8Array(mask.length),q=new Int32Array(mask.length);
+ const left=new Int32Array(height),right=new Int32Array(height);
+ for(let start=0;start<mask.length;start++){
+  if(mask[start]||seen[start])continue;
+  let front=0,tail=1,x0=width,x1=0,y0=height,y1=-1;
+  q[0]=start;seen[start]=1;
+  const visit=n=>{if(!mask[n]&&!seen[n]){seen[n]=1;q[tail++]=n;}};
+  while(front<tail){
+   const i=q[front++],x=i%width,y=(i/width)|0;
+   if(y>y1){left[y]=width;right[y]=-1;y1=y;}
+   left[y]=Math.min(left[y],x);right[y]=Math.max(right[y],x);
+   x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);
+   if(x)visit(i-1);if(x+1<width)visit(i+1);if(y)visit(i-width);if(y+1<height)visit(i+width);
+  }
+  const w=x1-x0+1,h=y1-y0+1;
+  if(!x0||!y0||x1===width-1||y1===height-1||w<24||h<15||tail<w*h*.21||w>h*16||h>w*6)continue;
+  if(boxes.some(b=>Math.abs(b.x+b.w/2-x0-w/2)<6&&Math.abs(b.y+b.h/2-y0-h/2)<6&&Math.abs(b.w-w)<16&&Math.abs(b.h-h)<16))continue;
+  let area=0,error=0;
+  for(let y=y0;y<=y1;y++){
+   area+=right[y]-left[y]+1;
+   error+=Math.abs(left[y]+right[y]-x0-x1);
+  }
+  const coverage=area/(w*h);
+  if(coverage<.39||error>w*h*.23)continue;
+  const shape=coverage<.64?'diamond':coverage<.875?'ellipse':coverage<.966?'round':'rect';
+  boxes.push({x:x0-1,y:y0-1,w:w+2,h:h+2,shape});
+  if(boxes.length>150)fail('Оберіть фрагмент до 150 блоків');
+ }
+ const nodes=boxes.map(({shape='rect',...geometry},i)=>({id:'b'+i,geometry,shape,label:'Блок '+(i+1)})),edges=[];
+
  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
   const a=boxes[i],b=boxes[j];
   for(const horizontal of [true,false]){
@@ -206,5 +237,61 @@ export function detectDiagram(width,height,rgba){
    }
   }
  }
+ // Remove the interiors and outlines, then trace connected ink between ports.
+ // A branch touching three or more blocks is ambiguous and requires manual review.
+ const owners=new Uint16Array(mask.length);
+ let touched=0;
+ for(const [index,b] of boxes.entries()){
+  const x0=Math.max(0,b.x-6),x1=Math.min(width,b.x+b.w+6),y0=Math.max(0,b.y-6),y1=Math.min(height,b.y+b.h+6);
+  if((touched+=(x1-x0)*(y1-y0))>24000000)fail('Забагато вкладених контурів');
+  for(let y=y0;y<y1;y++){
+   owners.fill(index+1,y*width+x0,y*width+x1);
+   if(y>=b.y-3&&y<b.y+b.h+3)mask.fill(0,y*width+Math.max(0,b.x-3),y*width+Math.min(width,b.x+b.w+3));
+  }
+ }
+ const pairs=new Set(edges.map(e=>e.from+'>'+e.to));
+ for(let start=0;start<mask.length;start++){
+  if(!mask[start])continue;
+  let n=1;q[0]=start;mask[start]=0;
+  const ends=new Set();
+  for(let j=0;j<n;j++){
+   const i=q[j],x=i%width,y=Math.floor(i/width);
+   if(owners[i])ends.add(owners[i]-1);
+   for(let v=Math.max(0,y-1);v<=Math.min(height-1,y+1);v++)for(let u=Math.max(0,x-1);u<=Math.min(width-1,x+1);u++){
+    const o=v*width+u;if(mask[o]){mask[o]=0;q[n++]=o;}
+   }
+  }
+  if(n<5||ends.size!==2)continue;
+  const [a,b]=[...ends].sort((a,b)=>a-b),from=nodes[a].id,to=nodes[b].id,key=from+'>'+to;
+  if(!pairs.has(key)){pairs.add(key);edges.push({from,to,label:'',directed:false});}
+ }
  return {nodes,edges};
+}
+
+// Tesseract TSV words are assigned only when their centre is inside a
+// candidate. The smallest containing box wins for nested diagrams.
+export function matchDiagramWords(nodes,tsv){
+ const matches=nodes.map(()=>[]);
+ if(typeof tsv!=='string'||tsv.length>2e6||nodes.length>150)fail('Перевищено обсяг OCR');
+ for(const line of tsv.split(/\r?\n/)){
+  const fields=line.split('\t');
+  if(fields[0]!=='5'||fields.length!==12||!fields[11].trim())continue;
+  const [x,y,w,h,confidence]=fields.slice(6,11).map(Number);
+  if(![x,y,w,h,confidence].every(Number.isFinite)||w<=0||h<=0||confidence<30)continue;
+  let index=-1,area=Infinity;
+  nodes.forEach(({geometry:g},i)=>{
+   const u=(x+w/2-g.x)/g.w,v=(y+h/2-g.y)/g.h;
+   if(u>0&&u<1&&v>0&&v<1&&g.w*g.h<area){index=i;area=g.w*g.h;}
+  });
+  if(index>=0)matches[index].push({x,y,h,text:fields[11].trim(),confidence});
+ }
+ return matches.map(words=>{
+  if(!words.length)return null;
+  const lines=[];
+  for(const word of words.sort((a,b)=>a.y-b.y)){
+   const last=lines.at(-1);
+   if(last&&word.y-last[0].y<Math.max(last[0].h,word.h)*.5)last.push(word);else lines.push([word]);
+  }
+  return {text:lines.map(row=>row.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ')).join(' ').slice(0,500),uncertain:words.some(w=>w.confidence<75)};
+ });
 }

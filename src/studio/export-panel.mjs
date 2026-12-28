@@ -1,6 +1,6 @@
 import {renderSheet} from '../core/render.mjs';
 import {preflight} from '../core/review.mjs';
-import {detectDiagram,officePicture,labelTable,printTiles,rasterSize,rasterPdf,graphML,drawio,readGraphML,insertGraph,cropExportSvg,maxRasterWidth,editableGraph} from '../core/export-tools.mjs';
+import {matchDiagramWords,detectDiagram,officePicture,labelTable,printTiles,rasterSize,rasterPdf,graphML,drawio,readGraphML,insertGraph,cropExportSvg,maxRasterWidth,editableGraph} from '../core/export-tools.mjs';
 import {parseDatabasePackage,insertDatabasePackage} from '../core/package-import.mjs';
 async function logoToPng(dataUrl){
  if(typeof dataUrl!=='string'||!dataUrl.startsWith('data:image/'))return undefined;
@@ -36,7 +36,7 @@ export function exportMapSnapshots(api,format,enabled,preview,ids){
  if(!['GraphML','Draw.io'].includes(format))ids.forEach(visit);
  return snapshots;
 }
-export function mountExport(api){const panel=document.createElement('details');panel.innerHTML=`<summary>Експорт та друк</summary><p class="hint">SVG — векторний. PNG/JPG — растрові. PDF — векторні сторінки з полями 10 мм. Вбудовані зображення й частина ефектів залишаються растровими. Доступний окремий растровий режим. Для PNG/JPG, SVG та PDF з OSM зберігається видима ділянка карти. Draw.io/GraphML — тільки прості редаговані блоки й стрілки без оформлення, джерел, груп і карток.</p><select id="ex-format" class="full"><option>SVG</option><option>PNG</option><option>JPG</option><option value="PDF-вектор">PDF · векторний</option><option value="PDF">PDF · растровий</option><option>GraphML</option><option>Draw.io</option><option value="PPTX">PowerPoint · зображення</option><option value="DOCX">Word · зображення</option><option value="XLSX">Excel · підписи</option><option value="CSV">CSV · підписи</option><option value="JSON">JSON · підписи</option></select><label>Ширина PNG/JPG та Office (px)<input id="ex-width" type="number" value="2400" min="100" max="8192" class="full"></label><label><input id="ex-osm" type="checkbox" checked> Карти з OSM · остання переглянута ділянка</label><details><summary>PDF · параметри друку</summary><select id="ex-paper" class="full"><option>A4</option><option>A3</option><option>A5</option><option>A2</option><option>A1</option><option>A0</option></select><label><input type="checkbox" id="ex-landscape"> Альбомна</label><select id="ex-dpi" class="full"><option>96</option><option selected>150</option><option>300</option></select><select id="ex-mode" class="full"><option value="fit">Один аркуш на сторінку</option><option value="tile">Розбити на сторінки</option></select><label>Масштаб плиток (96 од. = 1 дюйм)<input id="ex-scale" type="number" min="0.01" max="10" step="0.1" value="1" class="full"></label><label>Перекриття плиток (мм)<input id="ex-overlap" type="number" min="0" max="10" step="1" value="0" class="full"></label><label><input type="checkbox" id="ex-all"> Всі аркуші проєкту</label></details><button id="ex-preview" class="full">Розрахувати розмір / сторінки</button><button id="ex-save" class="full">Експортувати</button><details><summary>Імпорт пакета бази (JSON)</summary><p class="hint">Імпорт об’єктів (entities), фото/логотипів та зв’язків (relationships) із зовнішньої бази на новий аркуш LINK.</p><input id="ex-db-file" type="file" accept=".json,application/json" class="full"><button id="ex-db-import" class="full">Імпортувати пакет JSON</button></details><details><summary>GraphML · імпорт</summary><p class="hint">Один плоский граф, скалярні ключі label, shape, x/y/w/h. Інші конструкції відхиляються. Дані імпортуються як графіка, не підтверджені факти.</p><input id="ex-file" type="file" accept=".graphml,.xml" class="full"><button id="ex-import" class="full">Відкрити GraphML</button></details><details><summary>Схема із зображення</summary><p class="hint">Прямокутники на світлому тлі та прямі горизонтальні або вертикальні лінії. Назви й напрямки задайте вручну.</p><input class="full" type="file" id="ex-picture" accept="image/png,image/jpeg"><button id="ex-scan" class="full">Розпізнати блоки</button></details><pre id="ex-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#ex-'+id),v=id=>$(id).value,result=$('result');let busy=false;const run=f=>async()=>{if(busy)return;busy=true;result.textContent='Зачекайте…';const controls=[...panel.querySelectorAll('button,input,select,textarea')].map(b=>[b,b.disabled]);for(const [b] of controls)b.disabled=true;try{await f();}catch(e){result.textContent=e.message;}finally{busy=false;for(const [b,disabled] of controls)b.disabled=disabled;}};
+export function mountExport(api){const panel=document.createElement('details');panel.innerHTML=`<summary>Експорт та друк</summary><p class="hint">SVG — векторний. PNG/JPG — растрові. PDF — векторні сторінки з полями 10 мм. Вбудовані зображення й частина ефектів залишаються растровими. Доступний окремий растровий режим. Для PNG/JPG, SVG та PDF з OSM зберігається видима ділянка карти. Draw.io/GraphML — тільки прості редаговані блоки й стрілки без оформлення, джерел, груп і карток.</p><select id="ex-format" class="full"><option>SVG</option><option>PNG</option><option>JPG</option><option value="PDF-вектор">PDF · векторний</option><option value="PDF">PDF · растровий</option><option>GraphML</option><option>Draw.io</option><option value="PPTX">PowerPoint · зображення</option><option value="DOCX">Word · зображення</option><option value="XLSX">Excel · підписи</option><option value="CSV">CSV · підписи</option><option value="JSON">JSON · підписи</option></select><label>Ширина PNG/JPG та Office (px)<input id="ex-width" type="number" value="2400" min="100" max="8192" class="full"></label><label><input id="ex-osm" type="checkbox" checked> Карти з OSM · остання переглянута ділянка</label><details><summary>PDF · параметри друку</summary><select id="ex-paper" class="full"><option>A4</option><option>A3</option><option>A5</option><option>A2</option><option>A1</option><option>A0</option></select><label><input type="checkbox" id="ex-landscape"> Альбомна</label><select id="ex-dpi" class="full"><option>96</option><option selected>150</option><option>300</option></select><select id="ex-mode" class="full"><option value="fit">Один аркуш на сторінку</option><option value="tile">Розбити на сторінки</option></select><label>Масштаб плиток (96 од. = 1 дюйм)<input id="ex-scale" type="number" min="0.01" max="10" step="0.1" value="1" class="full"></label><label>Перекриття плиток (мм)<input id="ex-overlap" type="number" min="0" max="10" step="1" value="0" class="full"></label><label><input type="checkbox" id="ex-all"> Всі аркуші проєкту</label></details><button id="ex-preview" class="full">Розрахувати розмір / сторінки</button><button id="ex-save" class="full">Експортувати</button><details><summary>Імпорт пакета бази (JSON)</summary><p class="hint">Імпорт об’єктів (entities), фото/логотипів та зв’язків (relationships) із зовнішньої бази на новий аркуш LINK.</p><input id="ex-db-file" type="file" accept=".json,application/json" class="full"><button id="ex-db-import" class="full">Імпортувати пакет JSON</button></details><details><summary>GraphML · імпорт</summary><p class="hint">Один плоский граф, скалярні ключі label, shape, x/y/w/h. Інші конструкції відхиляються. Дані імпортуються як графіка, не підтверджені факти.</p><input id="ex-file" type="file" accept=".graphml,.xml" class="full"><button id="ex-import" class="full">Відкрити GraphML</button></details><details><summary>Схема із зображення</summary><p class="hint">Темні контури на світлому тлі. Перевірте форми блоків і з’єднання. Назви й напрямки задайте вручну.</p><input class="full" type="file" id="ex-picture" accept="image/png,image/jpeg"><button id="ex-scan" class="full">Розпізнати блоки</button></details><pre id="ex-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#ex-'+id),v=id=>$(id).value,result=$('result');let busy=false;const run=f=>async()=>{if(busy)return;busy=true;result.textContent='Зачекайте…';const controls=[...panel.querySelectorAll('button,input,select,textarea')].map(b=>[b,b.disabled]);for(const [b] of controls)b.disabled=true;try{await f();}catch(e){result.textContent=e.message;}finally{busy=false;for(const [b,disabled] of controls)b.disabled=disabled;}};
  const options=()=>({paper:v('paper'),landscape:$('landscape').checked,dpi:Number(v('dpi')),mode:v('mode'),scale:Number(v('scale')),overlap:Number(v('overlap'))});
  const isPdf=format=>format.startsWith('PDF');
  function plan({preview=false}={}){
@@ -103,35 +103,95 @@ export function mountExport(api){const panel=document.createElement('details');p
    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
    ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
   }finally{bitmap.close();}
+  const clean=document.createElement('canvas');clean.width=canvas.width;clean.height=canvas.height;
+  clean.getContext('2d').drawImage(canvas,0,0);
   const graph=detectDiagram(canvas.width,canvas.height,ctx.getImageData(0,0,canvas.width,canvas.height).data);
-  if(!graph.nodes.length)throw Error('Прямокутні контури не знайдено. Потрібні темні рамки на світлому тлі.');
+
   if(api.history()!==h||h.project.revision!==revision)throw Error('Проєкт змінився');
   const modal=document.createElement('dialog');
   modal.style.cssText='max-width:92vw;width:950px;max-height:90vh;overflow:auto';
-  modal.innerHTML='<h2>Перевірте блоки й лінії</h2><p>Зніміть позначки із зайвих блоків і замініть умовні назви. Для кожної лінії виберіть напрям або пропустіть її.</p>';
+  modal.innerHTML='<h2>Перевірте блоки й лінії</h2><p>Обведіть пропущені блоки мишею. Зніміть позначки із зайвих блоків і замініть умовні назви. Для кожної лінії виберіть напрям або пропустіть її.</p>';
   const grid=document.createElement('div'),fields=document.createElement('div');
   grid.style.cssText='display:grid;grid-template-columns:58% 42%;gap:6px;align-items:start';
   fields.style.cssText='max-height:54vh;overflow:auto';canvas.style.width='100%';
   grid.append(canvas,fields);modal.append(grid);
-  const controls=graph.nodes.map(({geometry:g,label},i)=>{
-   ctx.strokeStyle='#008878';ctx.lineWidth=3;ctx.strokeRect(g.x,g.y,g.w,g.h);
-   ctx.fillStyle='#008878';ctx.fillRect(g.x,g.y,32,19);ctx.fillStyle='white';ctx.font='bold 14px sans-serif';ctx.fillText(String(i+1),g.x+3,g.y+14);
-   const row=document.createElement('label'),check=document.createElement('input'),input=document.createElement('input');
-   row.style.display='block';check.type='checkbox';check.checked=true;input.value=label;input.maxLength=500;input.style.width='65%';
-   row.append(check,' '+(i+1)+' ',input);fields.append(row);return {check,input};
-  });
-  const links=graph.edges.map(e=>{
+  const manual=document.createElement('div'),fieldsByEnd=[];
+  manual.style.cssText='display:flex;gap:6px;align-items:center;margin-top:8px';
+  const createLink=document.createElement('button');createLink.textContent='Додати лінію';
+  for(const name of ['Від','До']){
+   const select=document.createElement('select');select.setAttribute('aria-label',name);
+   fieldsByEnd.push(select);manual.append(name,select);
+  }
+  manual.append(createLink);modal.append(manual);
+  const links=[];
+  function appendLink(e){
    const select=document.createElement('select'),a=Number(e.from.slice(1))+1,b=Number(e.to.slice(1))+1;
    for(const [text,value] of [['Пропустити '+a+' — '+b,'skip'],[a+' — '+b,'line'],[a+' → '+b,'forward'],[b+' → '+a,'reverse']])select.add(new Option(text,value));
-   select.className='full';fields.append(select);return select;
-  });
+   select.className='full';fields.append(select);links.push(select);
+  }
+  const controls=[];
+  function appendBlock({geometry:g,label,shape}){
+   const i=controls.length;
+   ctx.strokeStyle='#008878';ctx.lineWidth=2;ctx.strokeRect(g.x,g.y,g.w,g.h);
+   ctx.fillStyle='#008878';ctx.fillRect(g.x,g.y,32,19);ctx.fillStyle='white';ctx.font='bold 14px sans-serif';ctx.fillText(String(i+1),g.x+3,g.y+14);
+   const row=document.createElement('div'),check=document.createElement('input'),input=document.createElement('input'),kind=document.createElement('select');
+   for(const [key,name] of [['rect','Блок'],['round','Крок'],['ellipse','Овал'],['diamond','Умова'],['text','Текст']])kind.add(new Option(name,key));
+   kind.value=shape;check.type='checkbox';check.checked=true;input.value=label;input.maxLength=500;input.style.width='48%';
+   row.append(check,' '+(i+1)+' ',input,kind);fields.insertBefore(row,links[0]??null);
+   controls.push({check,input,kind});
+   fieldsByEnd.forEach(select=>select.add(new Option(String(i+1),'b'+i)));
+  }
+  graph.nodes.forEach(appendBlock);graph.edges.forEach(appendLink);
+  createLink.onclick=()=>{
+   const [from,to]=fieldsByEnd.map(s=>s.value);
+   if(!from||!to||from===to||links.length>=1800)return;
+   const e={from,to,label:'',directed:false};graph.edges.push(e);appendLink(e);
+   links.at(-1).value='forward';links.at(-1).scrollIntoView({block:'nearest'});
+  };
+  canvas.style.touchAction='none';canvas.style.cursor='crosshair';let origin;
+  function location(e){
+   const r=canvas.getBoundingClientRect();
+   return [Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*canvas.width),Math.round(Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))*canvas.height)];
+  }
+  canvas.onpointerdown=e=>{origin=location(e);canvas.setPointerCapture(e.pointerId);};
+  canvas.onpointercancel=()=>{origin=null;};
+  canvas.onpointerup=e=>{
+   if(!origin||controls.length>=150)return;
+   const [a,b]=origin,[c,d]=location(e);origin=null;
+   const geometry={x:Math.min(a,c),y:Math.min(b,d),w:Math.abs(c-a),h:Math.abs(d-b)};
+   if(geometry.w<10||geometry.h<10)return;
+   const node={id:'b'+controls.length,label:'Блок '+(controls.length+1),shape:'rect',geometry};
+   graph.nodes.push(node);appendBlock(node);controls.at(-1).input.select();
+  };
   const apply=document.createElement('button'),cancel=document.createElement('button'),message=document.createElement('p');
+  const readLabels=document.createElement('button'),language=document.createElement('select');
+  for(const lang of ['ukr+rus+eng','ukr','eng','rus'])language.add(new Option(lang,lang));
+  readLabels.textContent='Прочитати підписи · OCR';
+  readLabels.disabled=!window.atlasStudio?.diagramWords;
+  modal.append(language,readLabels);
+  readLabels.onclick=async()=>{
+   readLabels.disabled=true;apply.disabled=true;message.textContent='Розпізнавання підписів на цьому комп’ютері…';
+   try{
+    const blob=await new Promise(resolve=>clean.toBlob(resolve,'image/png'));
+    const tsv=await window.atlasStudio.diagramWords(new Uint8Array(await blob.arrayBuffer()),language.value);
+    if(!modal.isConnected)return;
+    const matches=matchDiagramWords(graph.nodes,tsv);let count=0;
+    matches.forEach((match,i)=>{
+     const input=controls[i].input;
+     if(!match||input.value!==graph.nodes[i].label)return;
+     input.value=match.text;count++;
+     if(match.uncertain){input.style.outline='2px solid #d7801c';input.title='Перевірте неточне розпізнавання';}
+    });
+    message.textContent='Заповнено підписів — '+count+'. Перевірте текст перед вставкою. Помаранчева рамка вказує на низьку впевненість.';
+   }catch(e){message.textContent='OCR недоступне. Перевірте Tesseract і вибрані мовні пакети або введіть назви вручну.';}
+   finally{readLabels.disabled=false;apply.disabled=false;}
+  };
   apply.textContent='Створити аркуш';cancel.textContent='Скасувати';modal.append(message,apply,cancel);
   cancel.onclick=()=>modal.close();modal.onclose=()=>modal.remove();
   apply.onclick=()=>{
    try{
     if(api.history()!==h||h.project.revision!==revision)throw Error('Проєкт змінився');
-    const nodes=graph.nodes.flatMap((n,i)=>controls[i].check.checked?[{...n,label:controls[i].input.value.trim()||n.label}]:[]);
+    const nodes=graph.nodes.flatMap((n,i)=>controls[i].check.checked?[{...n,shape:controls[i].kind.value,label:controls[i].input.value.trim()||n.label}]:[]);
     if(!nodes.length)throw Error('Виберіть хоча б один блок');
     const ids=new Set(nodes.map(n=>n.id));
     const edges=graph.edges.flatMap((e,i)=>{

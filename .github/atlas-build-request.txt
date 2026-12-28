@@ -1,3 +1,3 @@
-ATLAS Engineering dev.52
+ATLAS Engineering dev.53
 Standard + Portable x64
-Integrated large-sheet, analytics, mapping, specialist canvas, import and export changes.
+BPMN, analytics, spatial plan review, document backdrops, contour detection and optional OCR.

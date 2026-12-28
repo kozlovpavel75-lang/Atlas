@@ -160,3 +160,18 @@ export function compareStaffing(p,s,from,to){
  }));
  return {rows,undated:ignored.size,filled:positions.size?rows.filter(r=>r.after.length).length:0};
 }
+
+// Intervals refer to coverage in the supplied records, not inactivity.
+export function timelineGaps(rows,minDays=1){
+ if(!Number.isFinite(minDays)||minDays<0)fail('Задайте невід’ємну кількість днів');
+ const ordered=rows.filter(r=>r.bounds).sort((a,b)=>a.bounds[0]-b.bounds[0]);
+ const result=[];let last;
+ for(const row of ordered){
+  if(last){
+   const start=last.bounds[1]+1,end=row.bounds[0]-1,duration=end-start+1;
+   if(duration>0&&duration>=minDays*86400000)result.push({start,end,days:duration/86400000,from:last.event.label,to:row.event.label});
+  }
+  if(!last||last.bounds[1]<row.bounds[1])last=row;
+ }
+ return result;
+}

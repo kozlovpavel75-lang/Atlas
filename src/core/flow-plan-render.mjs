@@ -7,6 +7,12 @@ function furnitureSymbol(symbol,x,y,w,h){
  const rect=(a,b,c,d,rx=3,fill='#eeeae0')=>`<rect x="${a}" y="${b}" width="${c}" height="${d}" rx="${rx}" fill="${fill}" stroke="#718187" stroke-width="1.5"/>`;
  const ellipse=(cx,cy,rx,ry,fill='#e3ded1')=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="#718187" stroke-width="1.5"/>`;
  let body='';switch(symbol){
+ case 'monitor':body=rect(32,64,36,23,3)+rect(8,29,84,38,5,'#405663')+rect(13,34,74,25,2,'#b4d7e1');break;
+ case 'printer':body=rect(21,3,58,87,1,'#fff')+rect(8,21,84,58,6,'#bbc8ce')+rect(22,56,56,41,1,'#fff')+ellipse(76,34,4,4,'#26887a');break;
+ case 'projector':body=rect(8,18,84,60,8)+ellipse(68,77,14,9,'#5e8294')+rect(17,30,27,6)+rect(17,44,27,6);break;
+ case 'screen':body=rect(3,30,94,34,2,'#405364')+rect(8,34,84,22,1,'#daf0fa')+rect(36,65,28,8);break;
+ case 'ups':body=rect(20,4,60,92,5,'#677f8a')+rect(30,14,40,22,2,'#b5dfd0')+rect(30,55,40,4)+rect(30,68,40,4)+rect(30,81,40,4);break;
+ case 'board':body=rect(4,16,92,65,3,'#fff')+rect(14,79,72,5)+rect(19,72,17,5,1,'#29887b');break;
  case 'desk':body=rect(8,5,84,62)+rect(26,13,48,12,2,'#c5d3d9')+rect(35,29,30,6,1,'#c5d3d9')+rect(37,70,26,24,8)+rect(33,88,34,7,3);break;
  case 'meeting':body=rect(18,20,64,60,14);for(const a of [26,50,74])body+=rect(a-8,2,16,15,5)+rect(a-8,83,16,15,5);body+=rect(1,40,14,20,5)+rect(85,40,14,20,5);break;
  case 'sofa':body=rect(3,14,94,72,8,'#ddd8cb')+rect(12,20,76,15,4)+rect(5,35,11,45,5)+rect(84,35,11,45,5)+rect(16,36,33,43,5)+rect(51,36,33,43,5);break;

@@ -212,12 +212,12 @@ try {
   match(pdf, /\/Type \/Font/);
   doesNotMatch(pdf, /\/Subtype \/Image|\/EmbeddedFiles/);
   check('vector PDF contains font objects and no page raster or embedded documents');
-  const controls=['#loupeToggle','#rv-split','#show-gif','#show-mp4','#geo-network','#geo-loadpack','#geo-animate','#ts-staff','#fp-rooms','#ex-scan','#parser-columns','#compareFacts'];
+  const controls=['#loupeToggle','#rv-split','#show-gif','#show-mp4','#geo-network','#geo-loadpack','#geo-animate','#ts-staff','#ts-gaps','#fp-rooms','#fp-views','#fp-bpmn','#ex-scan','#parser-columns','#compareFacts'];
   for(const id of controls)equal(await window.locator(id).count(),1,id);
   await window.locator('#loupeToggle').click();
   equal(await window.locator('#loupeToggle').getAttribute('aria-pressed'),'true');
   await window.locator('#loupeToggle').click();
-  check('dev.52 module controls and magnifier toggle');
+  check('dev.53 module controls and magnifier toggle');
   const beforeTheme=await window.locator('#canvas').innerHTML();
   await window.locator('#schemeTheme').selectOption('warm');
   equal(await window.locator('#schemeTheme').inputValue(),'warm');
@@ -415,7 +415,7 @@ try {
   await window.locator('[data-pick-module="INFO"]').click();
   await window.locator('#infoQuickChart').click();
   await window.locator('.chart-picker[open]').waitFor();
-  equal(await window.locator('.chart-picker button[data-chart-type]:visible').count(),6);
+  equal(await window.locator('.chart-picker button[data-chart-type]:visible').count(),8);
   await window.keyboard.press('Escape');
   await window.locator('.chart-picker').waitFor({state:'hidden'});
   check('module-specific chart picker opens directly from the canvas');

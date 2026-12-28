@@ -178,6 +178,28 @@ ipcMain.handle('atlas:next:save',(event,request,saveAs)=>nativeFileAction(event,
   if(result.canceled||!result.filePath)return null
   return files.save(result.filePath,request,{draftRoot:draftRecoveryRoot()})
 }))
+ipcMain.handle('atlas:plan:page',(event,data,page)=>nativeFileAction(event,async()=>{
+  if(!(data instanceof Uint8Array)||data.length>6*1024*1024||!Number.isInteger(page)||page<1||page>500)throw Error('Перевірте PDF та номер сторінки');
+  const bytes=Buffer.from(data);
+  if(bytes.subarray(0,5).toString()!=='%PDF-')throw Error('Очікується файл PDF');
+  const {toolPaths,runLocal}=await import('./document-import.mjs');
+  const tools=toolPaths(process.platform,app.isPackaged?path.dirname(process.execPath):path.resolve(__dirname,'..'));
+  if(!tools.raster)throw Error('Для PDF потрібен Poppler');
+  const n=String(page);
+  try{return await runLocal(tools.raster,['-f',n,'-l',n,'-scale-to','2200','-singlefile','-png','-'],bytes,{timeout:30000,maxBytes:6*1024*1024});}
+  catch{throw Error('Не вдалося прочитати сторінку. Перевірте Poppler, PDF та номер сторінки.');}
+}));
+ipcMain.handle('atlas:diagram:words',(event,data,language)=>nativeFileAction(event,async()=>{
+  if(!['ukr','eng','rus','ukr+rus+eng'].includes(language)||!(data instanceof Uint8Array)||data.length<33||data.length>18*1024*1024)throw Error('Некоректне зображення');
+  const bytes=Buffer.from(data);
+  if(bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.toString('ascii',12,16)!=='IHDR'||[16,20].some(i=>!bytes.readUInt32BE(i)||bytes.readUInt32BE(i)>2048))throw Error('Потрібен PNG до 2048 × 2048');
+  const {toolPaths,runLocal}=await import('./document-import.mjs');
+  const tools=toolPaths(process.platform,app.isPackaged?path.dirname(process.execPath):path.resolve(__dirname,'..'));
+  if(!tools.ocr)throw Error('Для підписів потрібен локальний Tesseract');
+  const args=['stdin','stdout','-l',language,'--psm','11',...(tools.tessdata?['--tessdata-dir',tools.tessdata]:[]),'-c','tessedit_create_tsv=1'];
+  const output=await runLocal(tools.ocr,args,bytes,{timeout:30000,maxBytes:2000000});
+  return new TextDecoder().decode(output);
+}));
 ipcMain.handle('atlas:next:document',(event,language)=>nativeFileAction(event,async ()=>{
   if(!['eng','ukr','rus','ukr+rus+eng'].includes(language))throw Error('Invalid OCR language')
   const result=await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'DOCX / PDF / OCR',extensions:['docx','pdf','png','jpg','jpeg']}]})

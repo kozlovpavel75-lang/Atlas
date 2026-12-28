@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('atlasStudio', Object.freeze({
   checkpoint: request => ipcRenderer.invoke('atlas:next:checkpoint',request),
   recover: password => ipcRenderer.invoke('atlas:next:recover',password),
   clear: () => ipcRenderer.invoke('atlas:next:clear'),
+  renderPlanPage: (data,page) => ipcRenderer.invoke('atlas:plan:page',data,page),
+  diagramWords: (data,language) => ipcRenderer.invoke('atlas:diagram:words',data,language),
   importDocument: language => ipcRenderer.invoke('atlas:next:document',language),
   openPage: url => ipcRenderer.invoke('atlas:open-page',url),
   queryGeo: (kind,value) => ipcRenderer.invoke('atlas:geo:query',kind,value),
