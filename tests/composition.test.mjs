@@ -56,3 +56,24 @@ test('Long Ukrainian label and avatar survive theme preview and export',()=>{
  const {svg}=renderSheet(h.project,s.id,{target:'export'});
  assert.match(svg,/Департамент/);assert.match(svg,/data:image\/png;base64/);
 });
+test('Connector tips, radius and label paint render on both surfaces',()=>{
+ const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.id===s.id);
+ const edge=sheet.elements.find(e=>e.kind==='connector');
+ edge.connection={mode:'manual',waypoints:[{x:360,y:330}],arrow:'both'};
+ edge.appearance={tipStart:'diamond',tipEnd:'chevron',tipSize:160,bendRadius:12,labelInk:'#651172'};
+ for(const target of ['screen','export']){
+  const {svg}=renderSheet(copy,s.id,{target});
+  assert.match(svg,/M 0 0 L -6 -4 L -12 0/);
+  assert.match(svg,/M -9 -5 L 0 0 L -9 5/);
+  assert.match(svg,/ Q /);
+ }
+ edge.appearance.tipStart='invalid';
+ assert.throws(()=>renderSheet(copy,s.id),/Invalid connector tip/);
+});
+test('Specialized canvas paint reaches exported SVG',()=>{
+ for(const [module,kind] of [['PLAN','planMark'],['FLOW','flowLane'],['TIME','time'],['GEO','geo']]){
+  const copy=structuredClone(p),sheet=copy.sheets.find(x=>x.module===module),e=sheet.elements.find(x=>x.kind===kind);
+  e.style={...e.style,stroke:'#af2492',fill:'#af2492',opacity:1};
+  assert.match(renderSheet(copy,sheet.id,{target:'export'}).svg,/#af2492/,module);
+ }
+});

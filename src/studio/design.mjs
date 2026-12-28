@@ -29,11 +29,17 @@ export function openDesign({project,sheet,selection,measure,save}){
  #atlasDesign .themes i{display:block;height:8px;border-radius:3px;margin-bottom:4px}
  #atlasDesign figure{margin:0;background:#dfe6ec;display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;padding:18px}
  #atlasDesign img{width:100%;height:100%;min-height:0;object-fit:contain;filter:drop-shadow(0 3px 6px #1e34431f)}
+ #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
+ #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
+ #atlasDesign #choices button{max-width:100%;display:grid;grid-template-rows:150px auto;gap:6px;text-align:left}
+ #atlasDesign #choices img{filter:none}
+ #atlasDesign [hidden]{display:none!important}
  #atlasDesign output{flex:1;font-size:13px}
  </style>
  <header><b>Оформлення аркуша</b><span style="flex:1"></span><button id="designReset">Скинути зміни</button><button id="designClose">Закрити</button></header>
  <section><article>
  <details open><summary>01　Компонування та аркуш</summary>
+ <button id="compare">Порівняти 6 варіантів</button>
  <label>Розміщення<select id="dm"></select></label>
  <label>Інтервал<select id="dg"><option value="24">Щільний</option><option value="48" selected>Звичайний</option><option value="88">Вільний</option></select></label>
  <label>Початковий кут °<input id="da" type="number" min="-360" max="360" value="0"></label>
@@ -49,13 +55,13 @@ export function openDesign({project,sheet,selection,measure,save}){
  <div class="themes"></div></details>
  <details id="individual"><summary>03　Деталі вибраного (${selected.size})</summary>
  <div id="fields"></div></details>
- </article><figure><img alt="Попередній перегляд аркуша"></figure></section>
+ </article><figure><img alt="Попередній перегляд аркуша"></figure><div id="choices" hidden></div></section>
  <footer><output></output><button id="designApply">Застосувати</button></footer>`;
  document.body.append(d);
  const $=id=>d.querySelector('#'+id),img=d.querySelector('img'),out=d.querySelector('output');
  const patch={},buttons=new Map(),layers=new Map(sheet.layers.map(l=>[l.id,l]));
  let theme='',draft,timer,url;
- const targets=selection.filter(e=>['shape','connector'].includes(e.kind)&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
+ const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
  const first=targets[0];
  for(const [id,name] of Object.entries(modes))$('dm').add(new Option(name,id));
  for(const key of Object.keys(formats))$('df').add(new Option(key,key));
@@ -64,15 +70,36 @@ export function openDesign({project,sheet,selection,measure,save}){
  if(!canArrange)d.querySelector('details').hidden=true;
  for(const id of ['df','do','dp'])$(id).disabled=!!(sheet.slideFrame||sheet.page);
  const themes=d.querySelector('.themes');
+ let hoverTimer,hoverUrl;
+ function endHover(){
+  clearTimeout(hoverTimer);
+  if(hoverUrl){
+   URL.revokeObjectURL(hoverUrl);hoverUrl=null;
+   if(url&&draft)img.src=url;else img.removeAttribute('src');
+  }
+ }
  function themeButton(id,name,colors){
   const b=document.createElement('button'),stripe=document.createElement('i');
   stripe.style.background='linear-gradient(90deg,'+colors.map((c,i)=>c+' '+i*100/colors.length+'% '+(i+1)*100/colors.length+'%').join(',')+')';
   b.append(stripe,name);b.dataset.theme=id;themes.append(b);buttons.set(id,b);
+  b.onpointerenter=event=>{
+   if(event.pointerType!=='mouse'||id===theme||!choices.hidden||!draft)return;
+   endHover();
+   hoverTimer=setTimeout(()=>{
+    if(!d.open||!choices.hidden)return;
+    try{
+     const {result}=compose($('dm').value,id);
+     hoverUrl=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));
+     img.src=hoverUrl;
+    }catch{endHover()}
+   },220);
+  };
+  b.onpointerleave=endHover;
   b.onclick=()=>{theme=id;preview()};
  }
  themeButton('','Як є',['#dbe3ea','#a3b5c5']);
  for(const [id,t] of Object.entries(DIAGRAM_THEMES))themeButton(id,t.name,t.accents);
- if(!first)$('fields').textContent='Виберіть картки або лінії на доступному шарі та відкрийте панель знову.';
+ if(!first)$('fields').textContent='Виберіть елементи на доступному шарі та відкрийте панель знову.';
  else{
   const field=(key,name,type,value,options)=>{
    const label=document.createElement('label'),el=document.createElement(type==='select'?'select':'input');
@@ -86,21 +113,32 @@ export function openDesign({project,sheet,selection,measure,save}){
   };
   const a=first.appearance??{},s=first.style??{};
   field('lock','Захист від зміни теми','checkbox',first.designLocked);
-  field('stroke','Контур / лінія','color',s.stroke??'#315b71');
+  field('stroke','Контур / лінія / акцент','color',s.stroke??'#315b71');
+  if(targets.some(e=>['geo','visual','flowLane'].includes(e.kind)||['marker','room','wall'].includes(e.mark)))field('areaFill','Заливка області','color',s.fill??first.visual?.fill??'#daeaf2');
+  if(targets.some(e=>['shape','connector'].includes(e.kind))){
   field('strokeWidth','Товщина · 0–30','number',a.strokeWidth??2);
   field('dash','Штрих','select',a.dash??'solid',{solid:'Суцільний',dash:'Штриховий',dot:'Крапки'});
   field('opacity','Видимість, %','number',(s.opacity??1)*100);
   field('fontSize','Розмір тексту · 8–96','number',a.fontSize??(first.kind==='shape'?14:12));
   field('fontWeight','Насиченість','select',a.fontWeight??600,{400:'Звичайний',600:'Напівжирний',700:'Жирний'});
+  }
   if(targets.some(e=>e.kind==='shape')){
    field('fill','Заливка','color',s.fill??'#ffffff');field('ink','Текст','color',s.ink??'#203549');
    field('effect','Ефект','select','',{ '':'Як є',flat:'Без ефектів',shadow:'Тінь',gradient:'Градієнт',halo:'Ореол'});
    field('photoRadius','Заокруглення фото, % · 0–50','number',a.photoRadius??10);
+   field('photoZoom','Збільшення фото · 100–400%','number',a.photoZoom??100);
+   field('photoX','Фокус по горизонталі · 0–100','number',a.photoX??50);
+   field('photoY','Фокус по вертикалі · 0–100','number',a.photoY??50);
    field('photo','Розміщення фото','select',first.photo?.layout??'avatar',{avatar:'Портрет',background:'Тло'});
    field('fit','Масштаб фото','select',first.photo?.fit??'cover',{cover:'Заповнити',contain:'Вписати'});
   }
   if(targets.some(e=>e.kind==='connector')){
    field('arrow','Стрілки','select',first.connection?.arrow??'end',{none:'Без стрілок',start:'Початок',end:'Кінець',both:'Обидва кінці'});
+   const tips={triangle:'Трикутник',chevron:'Відкритий',diamond:'Ромб',disc:'Коло',bar:'Риска',hollow:'Контурний'};
+   field('tipStart','Форма на початку','select',a.tipStart??'triangle',tips);
+   field('tipEnd','Форма в кінці','select',a.tipEnd??'triangle',tips);
+   field('tipSize','Розмір стрілок · 50–300%','number',a.tipSize??100);
+   field('bendRadius','Радіус вигинів · 0–150','number',a.bendRadius??0);
    field('labelBackground','Фон підпису','color',a.labelBackground??'#ffffff');
    field('labelInk','Текст підпису','color',a.labelInk??'#233b51');
   }
@@ -110,12 +148,29 @@ export function openDesign({project,sheet,selection,measure,save}){
  function customize(e){
   if(!targetIds.has(e.id)||!Object.keys(patch).length)return e;
   const shape=e.kind==='shape',style={...e.style},a={...e.appearance};
-  const r={...e,style,appearance:a};
+  const r={...e};
+  if(!shape&&e.kind!=='connector'){
+   if('lock' in patch)r.designLocked=patch.lock;
+   if(!patch.stroke&&!patch.areaFill)return r;
+   r.designCustom=true;
+   if(e.kind==='visual'){
+    r.visual={...e.visual};
+    if(patch.stroke)r.visual.color=patch.stroke;
+    if(patch.areaFill)r.visual.fill=patch.areaFill;
+   }else{
+    if(patch.stroke)style.stroke=patch.stroke;
+    if(patch.areaFill&&e.kind!=='time')style.fill=patch.areaFill;
+    if(e.kind==='geo'){style.fill??='#5fa8b5';style.stroke??='#24566c';style.opacity??=1;}
+    r.style=style;
+   }
+   return r;
+  }
+  r.style=style;r.appearance=a;
   if('lock' in patch)r.designLocked=patch.lock;
   if(Object.keys(patch).some(k=>k!=='lock'))r.designCustom=true;
   for(const k of ['stroke',...(shape?['fill','ink']:[])])if(k in patch)style[k]=patch[k];
   if('opacity' in patch){if(!(patch.opacity>=0&&patch.opacity<=100))throw Error('Видимість 0–100%');style.opacity=patch.opacity/100;}
-  for(const k of ['strokeWidth','dash','fontSize',...(shape?['photoRadius']:['labelBackground','labelInk'])])if(k in patch)a[k]=patch[k];
+  for(const k of ['strokeWidth','dash','fontSize',...(shape?['photoRadius','photoZoom','photoX','photoY']:['tipStart','tipEnd','tipSize','bendRadius','labelBackground','labelInk'])])if(k in patch)a[k]=patch[k];
   if(patch.fontWeight)a.fontWeight=Number(patch.fontWeight);
   if(!shape&&patch.arrow)r.connection={mode:'auto',waypoints:[],...e.connection,arrow:patch.arrow};
   if(shape&&e.photo)r.photo={...e.photo,layout:patch.photo??e.photo.layout,fit:patch.fit??e.photo.fit};
@@ -128,19 +183,16 @@ export function openDesign({project,sheet,selection,measure,save}){
   }
   return r;
  }
- function preview(){
-  clearTimeout(timer);draft=null;$('designApply').disabled=true;
-  try{
-   for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(theme===id));
+ function compose(mode,look=theme){
    let next=sheet;
-   if(theme){
+   if(look){
     const scope=$('scope').value;
     const ids=scope==='sheet'?undefined:scope==='selection'?selected:new Set(sheet.elements.filter(e=>e.kind===scope).map(e=>e.id));
     if(ids&&!ids.size)throw Error('Немає відповідних елементів');
-    applyDiagramTheme({project,commit:(_,ops)=>{next=ops[0].record}},{revision:project.revision,sheetId:sheet.id,themeId:theme,scope:ids,colorsOnly:$('colors').checked,keepCustom:$('keep').checked});
+    applyDiagramTheme({project,commit:(_,ops)=>{next=ops[0].record}},{revision:project.revision,sheetId:sheet.id,themeId:look,scope:ids,colorsOnly:$('colors').checked,keepCustom:$('keep').checked});
    }
    next={...next,elements:next.elements.map(customize)};
-   const mode=$('dm').value,paper=$('df').value,notes=[];
+   const paper=$('df').value,notes=[];
    if(paper)next.printFrame={paper,landscape:$('do').value==='wide',margin:$('dp').valueAsNumber};
    else delete next.printFrame;
    const [w,h]=paper?dimensions(next.printFrame):[16,10],m=next.printFrame?.margin??0;
@@ -156,6 +208,41 @@ export function openDesign({project,sheet,selection,measure,save}){
     if(wide.bounds.w*wide.bounds.h<result.bounds.w*result.bounds.h){next=alt;result=wide;}
     notes.push(next.printFrame.landscape?'Альбомна':'Книжкова');
    }
+   return {next,result,notes,paper};
+ }
+ const choices=$('choices'),figure=d.querySelector('figure'),urls=[];
+ let generation=0;
+ function clearChoices(){
+  endHover();generation++;choices.hidden=true;figure.hidden=false;choices.replaceChildren();
+  for(const src of urls)URL.revokeObjectURL(src);
+  urls.length=0;$('compare').textContent='Порівняти 6 варіантів';
+ }
+ $('compare').onclick=async()=>{
+  if(!choices.hidden){preview();return;}
+  clearTimeout(timer);clearChoices();
+  const epoch=generation;
+  draft=null;$('designApply').disabled=true;choices.hidden=false;figure.hidden=true;
+  $('compare').textContent='Повернутися до перегляду';
+  out.textContent='Виберіть мініатюру для перегляду у великому форматі';
+  for(const mode of ['circle','star','tree','side','ellipse','grid']){
+   await new Promise(resolve=>setTimeout(resolve,15));
+   if(epoch!==generation||!d.open)return;
+   const b=document.createElement('button');b.dataset.layout=mode;
+   try{
+    const {result,notes}=compose(mode),thumb=document.createElement('img');
+    const src=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));
+    urls.push(src);thumb.src=src;thumb.alt=modes[mode];
+    b.append(thumb,notes.join(' · '));
+    b.onclick=()=>{$('dm').value=mode;preview()};
+   }catch(error){b.disabled=true;b.textContent=error.message}
+   choices.append(b);
+  }
+ };
+ function preview(){
+  clearTimeout(timer);clearChoices();draft=null;$('designApply').disabled=true;
+  try{
+   for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(theme===id));
+   const {next,result,notes,paper}=compose($('dm').value);
    if(url)URL.revokeObjectURL(url);
    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
    if(/^A/.test(paper)){
@@ -169,7 +256,7 @@ export function openDesign({project,sheet,selection,measure,save}){
  }
  d.oninput=()=>{clearTimeout(timer);$('designApply').disabled=true;timer=setTimeout(preview,90)};
  d.onchange=()=>{if(timer)preview()};
- d.onclose=()=>{clearTimeout(timer);if(url)URL.revokeObjectURL(url);d.remove()};
+ d.onclose=()=>{clearTimeout(timer);clearChoices();if(url)URL.revokeObjectURL(url);d.remove()};
  $('designClose').onclick=()=>d.close();
  $('designReset').onclick=()=>{d.close();openDesign({project,sheet,selection,measure,save})};
  $('designApply').onclick=()=>{try{if(draft){save(draft);d.close()}}catch(e){out.textContent=e.message}};

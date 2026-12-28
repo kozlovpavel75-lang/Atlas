@@ -100,12 +100,12 @@ export function connectionRoute(a,ak,b,bk,connection,obstacles){
  for(let i=1;i<chain.length;i++){const x=chain[i-1],y=chain[i];const r=blockers?routeForEditor(x,y,blockers):{ok:false};if(r.ok)points.push(...r.points.slice(1));else{ok=false;points.push({x:y.x,y:x.y},y);}}
  return {ok,points:simplify([...points,end]),start,end};
 }
-export function connectionPath(points,curved=false){
+export function connectionPath(points,curved=false,radius=28){
  if(!points.length)return '';
  const fmt=p=>p.x+' '+p.y;
  if(!curved||points.length<3)return points.map((p,i)=>(i?'L ':'M ')+fmt(p)).join(' ');
  let d='M '+fmt(points[0]);
- for(let i=1;i<points.length-1;i++){const p=points[i],a=points[i-1],b=points[i+1],da=Math.hypot(a.x-p.x,a.y-p.y),db=Math.hypot(b.x-p.x,b.y-p.y);if(!da||!db)continue;const r=Math.min(28,da/3,db/3),u={x:p.x+(a.x-p.x)*r/da,y:p.y+(a.y-p.y)*r/da},v={x:p.x+(b.x-p.x)*r/db,y:p.y+(b.y-p.y)*r/db};d+=' L '+fmt(u)+' Q '+fmt(p)+' '+fmt(v);}
+ for(let i=1;i<points.length-1;i++){const p=points[i],a=points[i-1],b=points[i+1],da=Math.hypot(a.x-p.x,a.y-p.y),db=Math.hypot(b.x-p.x,b.y-p.y);if(!da||!db)continue;const r=Math.min(radius,da/3,db/3),u={x:p.x+(a.x-p.x)*r/da,y:p.y+(a.y-p.y)*r/da},v={x:p.x+(b.x-p.x)*r/db,y:p.y+(b.y-p.y)*r/db};d+=' L '+fmt(u)+' Q '+fmt(p)+' '+fmt(v);}
  return d+' L '+fmt(points.at(-1));
 }
 export function nearestSegment(points,p){let best=Infinity,index=0;for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy,t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0,d=(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2;if(d<best){best=d;index=i-1;}}return index;}

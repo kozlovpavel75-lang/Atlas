@@ -40,6 +40,7 @@ function intervalMark(r,range,tx,y,color,{height=10}={}){
 export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly=false,measure=defaultMeasure}={}){
  if(['density','compare'].includes(s.timelineView))return renderTimeSummary(p,s,{target,viewport,boundsOnly,measure});
  if(s.timelineView==='lanes')return renderLanes(p,s,{target,selection,viewport,boundsOnly,measure});
+ const accents=new Map(s.elements.filter(e=>/^#[0-9a-f]{6}$/i.test(e.style?.stroke??'')).map(e=>[e.id,e.style.stroke]));
  const all=timeline(p,s,s.timelineSettings??{}),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[],scaled=s.timelineView==='scale',editor=target==='screen';
  for(const e of s.elements)if(e.kind!=='time')warnings.push('Unsupported TIME element: '+e.id);
  const range=timelineRange(all,s.timelineSettings),tx=t=>455+650*(t-range.start)/range.span,names=new Map(p.entities.map(e=>[e.id,e.label]));
@@ -63,7 +64,7 @@ export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly
  if(scaled&&range)parts.push(tickMarks(range,tx,90,nextY,{measure,count:5}));
  if(!scaled&&rows.length)parts.push(`<line x1="264" x2="264" y1="108" y2="${blocks.at(-1).y+24}" stroke="#a9bdc8" stroke-width="2"/>`);
  for(const {r,title,y,h,left,photoSize,cats,people} of blocks){
-  const f=r.event,c=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a',active=editor&&selection.includes(r.id);
+  const f=r.event,c=accents.get(r.id)??(/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:'#29758a'),active=editor&&selection.includes(r.id);
   if(viewport&&(y+h<v.y||y>v.y+v.h))continue;
   const attr=editor?` data-element="${esc(r.id)}" data-kind="time"`:'';
   let body=rect(cardX+1,y+3,cardW,h,'#eef2f5','none',11)+rect(cardX,y,cardW,h,active?'#fffbf1':'#ffffff',active?'#a47a36':'#cdd9e1',11)+rect(cardX,y+8,4,h-16,c,'none',2);
@@ -85,6 +86,7 @@ export function renderTime(p,s,{target='screen',selection=[],viewport,boundsOnly
 /** Dates are encoded by dots on the common horizontal scale; cards may shift
  *  to avoid collisions. The leader preserves the actual date position. */
 export function renderLanes(p,s,{target='screen',selection=[],viewport,boundsOnly=false,measure=defaultMeasure}={}){
+ const accents=new Map(s.elements.filter(e=>/^#[0-9a-f]{6}$/i.test(e.style?.stroke??'')).map(e=>[e.id,e.style.stroke]));
  const all=timeline(p,s,s.timelineSettings??{}),rows=all.slice(0,1000),warnings=all.length>rows.length?['Timeline display limited to 1000 events']:[],editor=target==='screen';
  const range=timelineRange(all,s.timelineSettings),start=range?.start??0,end=range?.end??1,span=range?.span??1,ticks=timelineTicks(range,6);
  const groups=new Map();for(const r of rows){const key=r.bounds?((s.timelineSettings?.group==='none'?'Усі події':s.timelineSettings?.group==='confidence'?({confirmed:'Підтверджено',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Неперевірено'}[r.event.confidence??'unverified']):r.event.category?.trim()||'Інші події')):'Дата невідома';const groupKey=(r.bounds?'dated:':'unknown:')+key;if(!groups.has(groupKey))groups.set(groupKey,[]);groups.get(groupKey).push(r);}
@@ -105,7 +107,7 @@ export function renderLanes(p,s,{target='screen',selection=[],viewport,boundsOnl
  parts.push(rect(20,y,W-40,h,color+'12','none',12),rect(28,y+12,L-48,70,color+'22','none',9));
  const labelLines=boundedText(name,125,fontMeasure(measure,13,700),2).lines;parts.push(...labelLines.map((l,i)=>text(40,y+32+i*16,l,13,'#20384b',700)),text(40,y+70,cards.length+' подій',11,'#617687'));
  if(range)for(const tick of ticks){const x=tx(tick.value);parts.push(`<line x1="${x}" x2="${x}" y1="${y}" y2="${y+h}" stroke="#a9bdc8" stroke-opacity=".27" stroke-dasharray="3 5"/>`);}
- for(const {r,x,k,xDate,fit} of cards){const f=r.event,cy=y+46+k*(CH+38),accent=/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:color,active=editor&&selection.includes(r.id);
+ for(const {r,x,k,xDate,fit} of cards){const f=r.event,cy=y+46+k*(CH+38),accent=accents.get(r.id)??(/^#[0-9a-f]{6}$/i.test(f.color??'')?f.color:color),active=editor&&selection.includes(r.id);
  if(xDate!==null&&(!viewport||cy>=v.y-8)){
   const markerY=cy-30;parts.push(`<path d="M ${xDate} ${y+12} V ${markerY} H ${x+CW/2} V ${cy}" fill="none" stroke="${accent}" stroke-opacity=".65" stroke-width="1.2"/>`,intervalMark(r,range,tx,markerY,accent,{height:5}));
  }

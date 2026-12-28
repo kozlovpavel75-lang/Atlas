@@ -11,7 +11,10 @@ test('Studio previews a composed sheet without mutating the original, applies an
  await page.goto('http://atlas.test/studio/index.html');
  await page.locator('#designStudio').click();
  await page.selectOption('#df','A3');
- await page.selectOption('#dm','circle');
+ await page.locator('#compare').click();
+ await expect(page.locator('#choices img')).toHaveCount(6);
+ await page.locator('[data-layout="circle"]').click();
+ await expect(page.locator('#dm')).toHaveValue('circle');
  await page.locator('[data-theme="signature"]').click();
  await expect(page.locator('#atlasDesign output')).toContainText('Коло');
  await expect.poll(()=>page.locator('#atlasDesign img').evaluate(i=>i.naturalWidth)).toBeGreaterThan(0);
