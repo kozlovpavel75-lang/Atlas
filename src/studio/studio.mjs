@@ -157,6 +157,30 @@ function geoLabelExclusions(view,zoom){
     return {x:view.x+(box.left-canvas.left-4)/zoom,y:view.y+(box.top-canvas.top-4)/zoom,w:(box.width+8)/zoom,h:(box.height+8)/zoom};
   });
 }
+// Keep duplicate SVG references isolated from the editor and export DOM.
+const loupe=document.createElement('div'),lensRoot=loupe.attachShadow({mode:'closed'});
+loupe.hidden=true;loupe.setAttribute('aria-hidden','true');
+loupe.style.cssText='position:fixed;pointer-events:none;z-index:95;width:206px;height:206px;border:3px solid #228388;border-radius:50%;overflow:hidden;background:white;box-shadow:0 6px 26px #14293850';
+document.body.append(loupe);
+let lensSource=null;
+function hideLoupe(){loupe.hidden=true;lensRoot.replaceChildren();lensSource=null;}
+$('loupeToggle').onclick=()=>{
+ const enabled=$('loupeToggle').getAttribute('aria-pressed')!=='true';
+ $('loupeToggle').setAttribute('aria-pressed',String(enabled));hideLoupe();
+};
+ui.addEventListener('pointerleave',hideLoupe);
+ui.addEventListener('pointerdown',hideLoupe);
+window.addEventListener('blur',hideLoupe);
+ui.addEventListener('pointermove',ev=>{
+ if(ev.buttons||$('loupeToggle').getAttribute('aria-pressed')!=='true')return;
+ const src=ui.firstElementChild;if(!src)return;
+ if(lensSource!==src){lensRoot.replaceChildren(src.cloneNode(true));lensSource=src;}
+ const {x,y}=point(ev),size=200/(3*camera.zoom);
+ lensRoot.firstElementChild.setAttribute('viewBox',[x-size/2,y-size/2,size,size].join(' '));
+ loupe.style.left=Math.max(0,Math.min(innerWidth-206,ev.clientX-103))+'px';
+ loupe.style.top=Math.max(0,Math.min(innerHeight-206,ev.clientY-103))+'px';
+ loupe.hidden=false;
+});
 let miniVisible=false,miniCache=null,miniProjection=null;
 function miniUpdate(project,view){
  const active=project.sheets.find(s=>s.id===sheetId),supported=['LINK','STRUCTURE','FLOW','PLAN','INFO','FREE'].includes(active?.module),panel=$('miniMap'),toggle=$('miniMapToggle');toggle.hidden=!supported;toggle.setAttribute('aria-pressed',String(supported&&miniVisible));panel.hidden=!supported||!miniVisible;if(panel.hidden)return;
@@ -261,7 +285,7 @@ function drawCanvas(project=history.project,cameraOnly=false){
       measure,selection:selected,viewport:cover,pixelsPerUnit:zoom,onlineRaster:currentOsm(),
       ...(geo?{geoLabelExclusions:geoLabelExclusions(view,zoom)}:{}),
     });
-    ui.innerHTML=result.svg;
+    hideLoupe();ui.innerHTML=result.svg;
     if(active.module==='LINK')paintGraphFocus();
     const svg=ui.firstElementChild;
     svg.setAttribute('width','100%');svg.setAttribute('height','100%');

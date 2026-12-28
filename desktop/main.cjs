@@ -8,7 +8,7 @@ const origin = 'atlas://studio'
 const dist = path.resolve(__dirname, '../dist')
 const editorBridge = () => import('../src/core/editor-bridge.mjs')
 const exportLimit = 100 * 1024 * 1024
-const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.kml', '.atlas-template', '.jpg', '.graphml', '.drawio'])
+const formats = new Set(['.png', '.svg', '.pdf', '.html', '.geojson', '.kml', '.docx', '.pptx', '.xlsx', '.csv', '.json', '.atlas-template', '.jpg', '.graphml', '.drawio'])
 let window
 const printDocuments=new Map()
 // The separately staged engineering package uses the new studio by default.
