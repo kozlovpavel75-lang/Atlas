@@ -1,6 +1,6 @@
 import {openDesign} from './design.mjs';
 import {collectSheets,pasteSheets,executeSheetOperation,executeLayerOperation,sheetDependencies} from '../core/project-workspace.mjs';
-import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
+import {planEntityMerge,buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
 import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout,graphLayoutPins} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
 import {addNeighbour,CARD_TYPES,cardStyle} from '../core/quick-link.mjs';
@@ -189,7 +189,7 @@ function studioGraph(s){
 function graphMetadata(){
  const project=history.project,cached=graphFacts.get(project);if(cached)return cached;
  const entities=new Map(project.entities.map(e=>[e.id,e])),relations=new Map(project.relations.map(e=>[e.id,e]));
- const metadata={nodeInfo:e=>{const f=e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;return {label:e.labelOverride??(e.fact?.kind==='entity'?f?.label:undefined)??e.label,category:f?.category||e.shape||'Фігура',tags:f?.tags??[]};},edgeInfo:e=>{const f=e.fact?.kind==='relation'?relations.get(e.fact.id):undefined;return {type:f?.type??e.labelOverride??f?.label??e.label??'Лінія'};}};
+ const metadata={nodeInfo:e=>{const f=e.fact?.kind==='entity'?entities.get(e.fact.id):e.card;return {label:e.labelOverride??(e.fact?.kind==='entity'?f?.label:undefined)??e.label,category:f?.category||e.shape||'Фігура',tags:f?.tags??[],fields:f?.cardFields??f?.fields??[]};},edgeInfo:e=>{const f=e.fact?.kind==='relation'?relations.get(e.fact.id):undefined;return {confidence:f?(f.confidence??'unverified'):undefined,validFrom:f?.validFrom,validTo:f?.validTo,type:f?.type??e.labelOverride??f?.label??e.label??'Лінія'};}};
  graphFacts.set(project,metadata);return metadata;
 }
 function activeGraphFilter(){return graphFilter?.owner===history&&graphFilter.sheetId===sheetId?graphFilter:null;}
@@ -326,7 +326,7 @@ function syncActiveSheet(){
   }else {sheetCameras.clear();sheetLayers.clear();live.reset();mapExportViews.clear();copiedPaint=null;miniCache=null;paintedView=null;}
   // The first draw runs before fit(). Never use a map camera for an ordinary sheet.
   camera={...(sheetCameras.get(sheetId)??(sheet().module==='GEO'&&sheet().geoView?geoCamera(sheet().geoView,Math.max(1,ui.clientWidth),Math.max(1,ui.clientHeight)):{x:0,y:0,zoom:1}))};
-  graphFilter=null;graphFocus=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';$('graphToolsToggle').setAttribute('aria-expanded','false');
+  graphFilter=null;graphFocus=null;for(const id of ['graphQuery','graphField','graphValue','graphConfidence','graphDate','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';$('graphToolsToggle').setAttribute('aria-expanded','false');
   drawOwner=history;drawSheetId=sheetId;cancelGesture();stopSpacePan();pending=null;
   clearTimeout(zoomDetailTimer);if(cameraFrame!==null){cancelAnimationFrame(cameraFrame);cameraFrame=null;}cancelInline();canvasMenu.close();setTool('select');
 }
@@ -1217,6 +1217,7 @@ function refreshGraphTools(){
  const {graph}=studioGraph(s),nodes=chosen().filter(e=>graph.nodes.has(e.id)),count=graph.nodes.size;
  if(!$('linkGraphTools').hidden)refreshGraphFilters(graph);
  $('graphStats').textContent=count+' об’єктів · '+graph.edges.size+' зв’язків';
+ $('compareFacts').disabled=nodes.length!==2||nodes.some(e=>e.fact?.kind!=='entity')||nodes[0].fact.id===nodes[1].fact.id;
  $('graphFocusSelected').disabled=nodes.length!==1;$('graphPathSelected').disabled=nodes.length!==2;
  $('graphClearFocus').disabled=!(graphFocus?.owner===history&&graphFocus.sheetId===sheetId)&&!activeGraphFilter();
  $('graphApplyLayout').disabled=count===0;$('graphBuildGroups').disabled=count<2;
@@ -1244,10 +1245,11 @@ function refreshGraphFilters(graph){
 }
 function applyGraphFilter(){
  const query=$('graphQuery').value,category=$('graphCategory').value,relation=$('graphRelation').value,mode=$('graphMetric').value;
- graphFilter=query.trim()||category||relation||mode!=='all'?{owner:history,sheetId,query,category,relation,mode}:null;
+ const field=$('graphField').value.trim(),value=$('graphValue').value.trim(),confidence=$('graphConfidence').value,asOf=$('graphDate').value;
+ graphFilter=query.trim()||field||value||confidence||asOf||category||relation||mode!=='all'?{owner:history,sheetId,query,field,value,confidence,asOf,category,relation,mode}:null;
  drawCanvas();refreshGraphTools();
 }
-for(const id of ['graphQuery','graphCategory','graphRelation','graphMetric'])$(id).addEventListener(id==='graphQuery'?'input':'change',applyGraphFilter);
+for(const id of ['graphQuery','graphField','graphValue','graphConfidence','graphDate','graphCategory','graphRelation','graphMetric'])$(id).addEventListener($(id).type==='search'?'input':'change',applyGraphFilter);
 function toggleGraphCommunityGroups(collapsed){
  const s=sheet(),ops=s.elements.filter(e=>e.kind==='group'&&e.label.startsWith('Спільнота ')&&e.collapsed!==collapsed&&editable(e)).map(e=>({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,collapsed}}));
  if(ops.length){dirty=history.commit('Групи спільнот',ops)||dirty;draw();}
@@ -1258,8 +1260,41 @@ $('graphBuildGroups').onclick=()=>act(groupGraphCommunities);
 $('graphCollapseGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(true));
 $('graphExpandGroups').onclick=()=>act(()=>toggleGraphCommunityGroups(false));
 $('graphFocusSelected').onclick=()=>act(()=>{const e=chosen().filter(e=>e.kind==='shape');if(e.length!==1)throw Error('Оберіть одну картку');setGraphFocus(e[0].id,Number($('graphFocusDepth').value));refreshGraphTools();});
+$('compareFacts').onclick=()=>act(()=>{
+ const p=history.project,dialog=$('factComparison'),table=dialog.querySelector('table');
+ const cards=chosen().filter(e=>e.kind==='shape'&&e.fact?.kind==='entity').map(e=>p.entities.find(f=>f.id===e.fact.id));
+ if(cards.length!==2||cards[0]===cards[1])throw Error('Виберіть дві різні сутності');
+ function compare(){
+  table.replaceChildren();
+  const row=(title,fn)=>{
+   const tr=table.insertRow(),values=cards.map(fn);
+   for(const v of [title,...values]){const cell=tr.insertCell();cell.textContent=v??'—';cell.style.padding='6px';}
+   if(values[0]!==values[1])tr.style.background='rgba(215,151,47,.15)';
+  };
+  row('Назва',e=>e.label);row('Категорія',e=>e.category);row('Опис',e=>e.description);
+  row('Теги',e=>e.tags?.join(', '));row('Достовірність',e=>e.confidence);row('Оцінка',e=>e.confidenceScore);
+  row('Джерела',e=>e.sourceIds?.length);row('Вкладення',e=>e.resourceIds?.length);
+  for(const name of new Set(cards.flatMap(e=>(e.cardFields??[]).map(f=>f.name))))row(name,e=>e.cardFields?.find(f=>f.name===name)?.value);
+  const summary=$('mergeSummary'),button=$('mergeKeep');button.disabled=true;
+  try{
+   const plan=planEntityMerge(p,cards[0].id,cards[1].id);
+   summary.textContent='Друга сутність стане частиною першої в усьому проєкті. Картки на аркушах залишаться. Буде оновлено представлень — '+plan.views+', зв’язків — '+plan.links+', подій — '+plan.events+'. Ctrl+Z скасує зміни.';
+   button.disabled=false;
+   button.onclick=()=>{
+    try{
+     if(p!==history.project)throw Error('Проєкт змінився. Порівняйте картки повторно.');
+     if(!confirm('Об’єднати сутності в усіх аркушах проєкту?'))return;
+     history.commit('Об’єднання сутностей',plan.ops);dirty=true;dialog.close();draw();
+    }catch(e){summary.textContent=e.message;}
+   };
+  }catch(e){summary.textContent=e.message;}
+ }
+ $('mergeSwap').onclick=()=>{cards.reverse();compare();};
+ $('mergeClose').onclick=()=>dialog.close();
+ compare();dialog.showModal();
+});
 $('graphPathSelected').onclick=()=>act(()=>{if(chosen().filter(e=>e.kind==='shape').length!==2)throw Error('Оберіть дві картки');focusGraphPath();refreshGraphTools();});
-$('graphClearFocus').onclick=()=>act(()=>{graphFilter=null;for(const id of ['graphQuery','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';setGraphFocus(null);refreshGraphTools();});
+$('graphClearFocus').onclick=()=>act(()=>{graphFilter=null;for(const id of ['graphQuery','graphField','graphValue','graphConfidence','graphDate','graphCategory','graphRelation'])$(id).value='';$('graphMetric').value='all';setGraphFocus(null);refreshGraphTools();});
 function focusGraphPath(){
   const [a,b]=chosen().filter(e=>e.kind==='shape'),path=shortestPath(buildGraph(sheet()),a.id,b.id);
   if(!path){status('Між об’єктами немає зв’язку');return;}

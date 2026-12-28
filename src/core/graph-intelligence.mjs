@@ -72,7 +72,8 @@ export function graphBrokers(graph){
 const normalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().trim();
 // Filters are read-only and can be combined. An edge is shown only when
 // both endpoints match, and its own relation type matches.
-export function filterGraph(graph,{query='',category='',relation='',minimumDegree=0,mode='all',nodeInfo=e=>({label:e.label,category:e.shape}),edgeInfo=e=>({type:e.label})}={}){
+export function filterGraph(graph,{query='',category='',relation='',field='',value='',confidence='',asOf='',minimumDegree=0,mode='all',nodeInfo=e=>({label:e.label,category:e.shape}),edgeInfo=e=>({type:e.label})}={}){
+ const key=normalize(field),needle=normalize(value);
  const words=normalize(query).split(/\s+/).filter(Boolean);
  const brokers=mode==='brokers'?graphBrokers(graph).articulation:null;
  const matches=new Set(),edges=new Set();
@@ -80,14 +81,64 @@ export function filterGraph(graph,{query='',category='',relation='',minimumDegre
   const info=nodeInfo(e)??{},degree=graph.adjacency.get(id).size;
   if(degree<minimumDegree||(mode==='isolated'&&degree!==0)||(brokers&&!brokers.has(id)))continue;
   if(category&&info.category!==category)continue;
+  if((key||needle)&&!(info.fields??[]).some(f=>(!key||normalize(f.name)===key)&&normalize(f.value).includes(needle)))continue;
   const hay=normalize([info.label,info.category,...(info.tags??[])].join(' '));
   if(words.every(w=>hay.includes(w)))matches.add(id);
  }
- if(relation){
+ if(relation||confidence||asOf){
   const linked=new Set();
-  for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to)&&edgeInfo(e)?.type===relation){edges.add(id);linked.add(e.from);linked.add(e.to);}
+  for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to)){
+   const r=edgeInfo(e)??{};
+   if(relation&&r.type!==relation||confidence&&r.confidence!==confidence)continue;
+   if(asOf&&((!r.validFrom&&!r.validTo)||r.validFrom&&r.validFrom>asOf||r.validTo&&r.validTo<asOf))continue;
+   edges.add(id);linked.add(e.from);linked.add(e.to);
+  }
   for(const id of matches)if(!linked.has(id))matches.delete(id);
  }else for(const [id,e] of graph.edges??[])if(matches.has(e.from)&&matches.has(e.to))edges.add(id);
  return {nodes:matches,edges};
 }
 
+
+// Merge the underlying facts, retaining every view and its local styling.
+// Reject ambiguous combinations before producing any edit.
+export function planEntityMerge(p,keep,drop){
+ const a=p.entities.find(f=>f.id===keep),b=p.entities.find(f=>f.id===drop);
+ if(!a||!b||a===b)throw Error('Потрібні дві різні сутності');
+ const merged={...a},ops=[];
+ const union=(a=[],b=[])=>[...new Set([...a,...b])];
+ for(const k of ['sourceIds','resourceIds','tags'])merged[k]=union(a[k],b[k]);
+ const fields=new Map();
+ for(const f of [...(a.cardFields??[]),...(b.cardFields??[])]){
+  const key=normalize(f.name),old=fields.get(key);
+  if(old&&old.value!==f.value)throw Error('Різні значення поля «'+f.name+'». Узгодьте їх перед об’єднанням.');
+  if(!old)fields.set(key,f);
+ }
+ if(fields.size)merged.cardFields=[...fields.values()];
+ merged.description=union([a.description],[b.description]).filter(Boolean).join('\n\n');
+ if(a.label!==b.label)merged.description=[merged.description,'Інша назва: '+b.label].filter(Boolean).join('\n');
+ if(merged.description.length>20000||fields.size>100||merged.tags.length>100)throw Error('Перевищено обсяг картки');
+ for(const [k,v] of Object.entries(b)){
+  if(['id','label','sourceIds','resourceIds','tags','cardFields','description'].includes(k))continue;
+  const empty=x=>x==null||x===''||Array.isArray(x)&&!x.length;
+  if(empty(merged[k]))merged[k]=v;
+  else if(!empty(v)&&JSON.stringify(merged[k])!==JSON.stringify(v))throw Error('Узгодьте дані перед об’єднанням: '+k);
+ }
+ const put=(collection,record)=>ops.push({action:'replace',collection,id:record.id,record});
+ put('entities',merged);
+ let links=0,events=0,views=0;
+ const redirect=id=>id===drop?keep:id;
+ for(const r of p.relations)if(r.from===drop||r.to===drop){
+  const from=redirect(r.from),to=redirect(r.to);
+  if(from===to&&r.from!==r.to)throw Error('Між картками є прямий зв’язок. Перевірте його перед об’єднанням.');
+  put('relations',{...r,from,to});links++;
+ }
+ for(const e of p.events)if(e.participantIds?.includes(drop)){
+  put('events',{...e,participantIds:union(e.participantIds.map(redirect))});events++;
+ }
+ for(const s of p.sheets)for(const e of s.elements)if(e.fact?.kind==='entity'&&e.fact.id===drop){
+  if(s.layers.find(l=>l.id===e.layerId)?.locked)throw Error('Заблокований шар на аркуші «'+s.name+'»');
+  ops.push({action:'replace',collection:'elements',sheetId:s.id,id:e.id,record:{...e,fact:{...e.fact,id:keep}}});views++;
+ }
+ ops.push({action:'remove',collection:'entities',id:drop});
+ return {ops,merged,links,events,views};
+}
