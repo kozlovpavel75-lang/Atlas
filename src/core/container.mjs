@@ -83,7 +83,7 @@ export async function encodeProject(project,{blobs=new Map(),password,limit,hist
   limit=limitOf(limit);
   const payload=pack(project,blobs,limit,history), header=Buffer.alloc(HEADER);
   MAGIC.copy(header); header[8]=1; header[9]=password===undefined?0:1;
-  if (!header[9]) return Buffer.concat([header,payload,digest(Buffer.concat([header,payload]))]);
+  if (!header[9]) return Buffer.concat([header,payload,createHash('sha256').update(header).update(payload).digest()]);
   randomBytes(16).copy(header,10); randomBytes(12).copy(header,26);
   const key=await keyFor(password,header.subarray(10,26));
   try {
@@ -128,14 +128,27 @@ export async function writeAtomic(destination,bytes) {
 export async function saveProjectFile(destination,project,options={}) {
   await writeAtomic(destination,await encodeProject(project,options));
 }
-export async function readProjectFile(filename,options={}) {
-  const limit=limitOf(options.limit), handle=await open(filename,'r');
+// Read once into a bounded allocation. Never decode a partial or growing file.
+export async function readContainerBytes(filename, limit=DEFAULT_LIMIT) {
+  limitOf(limit);
+  const handle=await open(filename,'r');
   try {
-    const stat=await handle.stat(); if (!stat.isFile()) fail('Not a regular file'); budget(stat.size,limit);
-    const chunks=[]; let size=0;
-    for await (const chunk of handle.createReadStream({autoClose:false})) { size+=chunk.length; budget(size,limit); chunks.push(chunk); }
-    return await decodeProject(Buffer.concat(chunks),options);
+    const stat=await handle.stat();
+    if(!stat.isFile())fail('Not a regular file');
+    budget(stat.size,limit);
+    const bytes=Buffer.allocUnsafe(stat.size);
+    for(let offset=0;offset<bytes.length;){
+      const {bytesRead}=await handle.read(bytes,offset,Math.min(1024*1024,bytes.length-offset),offset);
+      if(!bytesRead)fail('Project changed during read');
+      offset+=bytesRead;
+    }
+    const after=await handle.stat();
+    if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)fail('Project changed during read');
+    return bytes;
   } finally { await handle.close(); }
+}
+export async function readProjectFile(filename,options={}) {
+  return decodeProject(await readContainerBytes(filename,options.limit),options);
 }
 // Caller serializes saves, owns this directory and manages password changes.
 // Each recovery file uses the same encryption setting as its current project.

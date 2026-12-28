@@ -1,5 +1,5 @@
 import {openDesign} from './design.mjs';
-import {executeSheetOperation,executeLayerOperation,sheetDependencies} from '../core/project-workspace.mjs';
+import {collectSheets,pasteSheets,executeSheetOperation,executeLayerOperation,sheetDependencies} from '../core/project-workspace.mjs';
 import {buildGraph,neighborhood,shortestPath,filterGraph,analyzeGraph,graphBrokers} from '../core/graph-intelligence.mjs';
 import {clusterLayout,radialLayout,forceLayout,detectCommunities,layeredLayout,graphLayoutPins} from '../core/graph-layout.mjs';
 import {measurement} from './selection-panel.mjs';
@@ -377,6 +377,7 @@ function draw(){
   refreshWorkspace.tabs(history.project.sheets,sheetId,activateTab,target=>openWorkspaceRecord('sheet',target.id));
   if(sheet().module==='PLAN'){const select=$('planFloors');select.replaceChildren(...history.project.sheets.filter(s=>s.module==='PLAN').map(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;return o;}));select.value=sheetId;}
   $('layers').replaceChildren(...sheet().layers.map(l=>{const row=document.createElement('div');row.className='layer';row.dataset.layerId=l.id;row.oncontextmenu=e=>{e.preventDefault();openWorkspaceRecord('layer',l.id);};const b=document.createElement('button');b.textContent=l.name;b.className=l.id===layerId?'active':'';b.onclick=()=>{finishInline();cancelGesture();setTool('select');layerId=l.id;draw();};for(const [key,txt] of [['visible',l.visible?'◉':'○'],['locked',l.locked?'🔒':'🔓']]){const t=document.createElement('button');t.textContent=txt;t.title=key==='visible'?(l.visible?'Сховати шар':'Показати шар'):(l.locked?'Розблокувати шар':'Заблокувати шар');t.setAttribute('aria-label',t.title+' · '+l.name);t.onclick=()=>act(()=>{finishInline();cancelGesture();setTool('select');history.commit(key,[{action:'replace',collection:'layers',sheetId:sheetId,id:l.id,record:{...l,[key]:!l[key]}}]);dirty=true;draw();});row.append(t);}row.prepend(b);return row;}));refreshGraphTools();$('selection').textContent=selected.length+' об’єктів';$('label').value=chosen().length===1?resolvedLabel(history.project,chosen()[0]):'';$('undo').disabled=!history.canUndo;$('redo').disabled=!history.canRedo;const single=chosen()[0];if(single?.style?.fill&&/^#[0-9a-f]{6}$/i.test(single.style.fill))$('fill').value=single.style.fill;refreshStyleChoices();refreshEntitySelect();refreshLink();refreshGeo();refreshTS();refreshFP();refreshIF();refreshComponents();refreshReview();refreshShow();refreshMedia();refreshWorkspace();drawCanvas();}
+let sheetClipboard=null;
 function openWorkspaceRecord(kind,id){
  finishInline();cancelGesture({resetDraft:true});const owner=history,sourceSheet=kind==='sheet'?history.project.sheets.find(s=>s.id===id):sheet(),record=kind==='sheet'?sourceSheet:sourceSheet.layers.find(l=>l.id===id);if(!record)return;
  const dialog=$('workspaceRecordDialog'),list=kind==='sheet'?history.project.sheets:sourceSheet.layers,index=list.indexOf(record),revision=history.project.revision;
@@ -399,6 +400,32 @@ function openWorkspaceRecord(kind,id){
   else if(kind==='layer'&&result.changed){layerId=result.activeId;draw();}else draw();
  }catch(e){$('workspaceRecordError').textContent=e.message;}};
  $('workspaceRecordSave').onclick=()=>run('rename',kind==='layer'?{name:$('workspaceRecordName').value,opacity:Number($('workspaceRecordOpacity').value)/100}:{name:$('workspaceRecordName').value});
+ $('crossSheets').hidden=kind!=='sheet';
+ const syncTransfer=()=>{
+  $('pasteSheets').disabled=!sheetClipboard;
+  $('forgetSheets').disabled=!sheetClipboard;
+  $('pasteSheets').textContent=sheetClipboard?'Вставити аркуші ('+sheetClipboard.data.sheets.length+')':'Вставити аркуші';
+ };
+ syncTransfer();
+ $('forgetSheets').onclick=()=>{sheetClipboard=null;syncTransfer();$('workspaceRecordError').textContent='Буфер очищено';};
+ $('takeSheets').onclick=()=>{
+  try{
+   if(owner!==history||revision!==history.project.revision)throw Error('Проєкт змінився');
+   const data=collectSheets(history.project,id);
+   if(!confirm('Скопіювати аркуші ('+data.sheets.length+'), включно з прихованими шарами, нотатками та пов’язаними даними, у пам’ять цього вікна до вставки або очищення?'))return;
+   sheetClipboard={data,protected:fileProtected};syncTransfer();dialog.close();
+   status('Відкрийте інший проєкт у цьому вікні та виберіть «Вставити аркуші» в меню аркуша.');
+  }catch(e){$('workspaceRecordError').textContent=e.message;}
+ };
+ $('pasteSheets').onclick=()=>{
+  try{
+   if(!sheetClipboard||owner!==history)throw Error('Відкрийте меню повторно');
+   if(sheetClipboard.protected&&!fileProtected)throw Error('Спочатку збережіть цільовий проєкт із паролем.');
+   const result=pasteSheets(history,sheetClipboard.data,revision);
+   sheetClipboard=null;dirty=true;dialog.close();
+   activateTab(history.project.sheets.find(s=>s.id===result.activeId),{selection:[],focus:false});
+  }catch(e){$('workspaceRecordError').textContent=e.message;}
+ };
  $('workspaceRecordCopy').onclick=()=>run('duplicate');$('workspaceRecordPrevious').onclick=()=>run('move',{step:-1});$('workspaceRecordNext').onclick=()=>run('move',{step:1});
  $('workspaceRecordDelete').onclick=()=>{if(confirm(kind==='sheet'?'Видалити аркуш «'+record.name+'»? Дію можна скасувати.':'Видалити шар «'+record.name+'»? Об’єкти не будуть знищені.'))run('delete',{targetId:target.value});};
  $('workspaceRecordClose').onclick=()=>dialog.close();dialog.showModal();$('workspaceRecordName').focus();$('workspaceRecordName').select();

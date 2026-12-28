@@ -17,10 +17,22 @@ function hierarchy(g,ids,gap,side){
   next.get(from).add(to);degree.set(to,degree.get(to)+1);
  }
  const pending=new Set(ids),out=new Map(),rows=[];
+ let ready=ids.filter(id=>!degree.get(id));
  while(pending.size){
-  let row=[...pending].filter(id=>degree.get(id)===0);
-  if(!row.length)row=[[...pending].sort((a,b)=>degree.get(a)-degree.get(b))[0]];
-  for(const id of row){pending.delete(id);for(const child of next.get(id))degree.set(child,degree.get(child)-1);}
+  // Break cycles deterministically without sorting the whole remainder per row.
+  if(!ready.length){
+   let seed=pending.values().next().value;
+   if(ids.length<=500)for(const id of pending)if(degree.get(id)<degree.get(seed))seed=id;
+   ready=[seed];
+  }
+  const row=ready;ready=[];
+  for(const id of row){
+   pending.delete(id);
+   for(const child of next.get(id))if(pending.has(child)){
+    degree.set(child,degree.get(child)-1);
+    if(!degree.get(child))ready.push(child);
+   }
+  }
   rows.push(row);
  }
  const size=id=>g.nodes.get(id).geometry,u=side?'h':'w',v=side?'w':'h';
@@ -57,12 +69,13 @@ function translateLayout(rects,fixed,gap,ratio){
  const f=bounds(fixed),cx=(f.l+f.r-m.l-m.r)/2,cy=(f.t+f.b-m.t-m.b)/2;
  const choices=[[f.r+gap-m.l,cy],[f.l-gap-m.r,cy],[cx,f.b+gap-m.t],[cx,f.t-gap-m.b]];
  const score=([x,y])=>Math.max((Math.max(f.r,m.r+x)-Math.min(f.l,m.l+x))/ratio,Math.max(f.b,m.b+y)-Math.min(f.t,m.t+y));
- if(rects.every(r=>fixed.every(b=>r.x+cx+r.w+gap<=b.x||r.x+cx>=b.x+b.w+gap||r.y+cy+r.h+gap<=b.y||r.y+cy>=b.y+b.h+gap)))choices.unshift([cx,cy]);
+ if(rects.length*fixed.length<=250000&&rects.every(r=>fixed.every(b=>r.x+cx+r.w+gap<=b.x||r.x+cx>=b.x+b.w+gap||r.y+cy+r.h+gap<=b.y||r.y+cy>=b.y+b.h+gap)))choices.unshift([cx,cy]);
  return choices.sort((a,b)=>score(a)-score(b))[0];
 }
 export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
  const g=buildGraph(sheet,{includeCollapsed:true}),pins=graphLayoutPins(sheet,g);
- if(g.nodes.size>500)throw Error('Компонування доступне до 500 карток');
+ if(g.nodes.size>10000)throw Error('Компонування доступне до 10 000 видимих карток');
+ if(!Number.isFinite(ratio)||ratio<=0||!Number.isFinite(gap)||gap<0||!Number.isFinite(angle))throw Error('Перевірте пропорції та відступи');
  for(const [id,e] of g.nodes)if(e.pinned||(ids&&!ids.has(id)))pins.add(id);
  const moving=[...g.nodes.keys()].filter(id=>!pins.has(id)),n=moving.length;
  if(!n)throw Error('Немає вільних карток. Перевірте групи, закріплення й ручні маршрути.');
@@ -81,7 +94,12 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
    const points=ring.map((id,i)=>{const t=i*2*Math.PI/m-Math.PI/2+angle*Math.PI/180;return [id,Math.cos(t)*(type==='circle'?1:ratio),Math.sin(t)]});
    let radius=0;
    const all=type==='star'?[...points,[root,0,0]]:points;
-   for(let i=0;i<all.length;i++)for(let j=0;j<i;j++){
+   // The shortest chord bounds every pair. Account for the ellipse's minor axis
+   // and the optional central node without comparing all pairs.
+   if(m>500){
+    const chord=2*Math.sin(Math.PI/m);
+    radius=Math.hypot(W,H)/(Math.min(1,type==='circle'?1:ratio)*chord);
+   }else for(let i=0;i<all.length;i++)for(let j=0;j<i;j++){
     const [a,x,y]=all[i],[b,u,v]=all[j];
     radius=Math.max(radius,Math.min(((box(a).w+box(b).w)/2+gap)/Math.abs(x-u),((box(a).h+box(b).h)/2+gap)/Math.abs(y-v)));
    }
@@ -92,7 +110,7 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
    order.forEach((id,i)=>place(id,(i%cols-(Math.min(cols,n-Math.floor(i/cols)*cols)-1)/2)*W,Math.floor(i/cols)*H));
   }else{
    const fn={layered:layeredLayout,cluster:clusterLayout,radial:radialLayout,force:forceLayout}[type];
-   p=fn(g,{pinned:pins,root,gap,levelGap:gap*2}).positions;
+   p=fn(g,{pinned:pins,root,gap,levelGap:gap*2,...(type==='force'&&g.nodes.size>500?{iterations:24}:{})}).positions;
   }
   const rects=moving.map(id=>({...box(id),...p.get(id)}));
   const [dx,dy]=translateLayout(rects,fixed,gap,ratio);
@@ -113,10 +131,16 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
  }
  const order=neighborhoodOrder(g,moving,root);
  const variants=mode==='auto'?['tree','side','grid','ellipse','star','layered']:[mode];
- const options=variants.map(type=>solve(type));
- if(n>3&&moving.some((id,i)=>id!==order[i])){
-  for(const type of variants)if(['grid','circle','star','ellipse'].includes(type))options.push(solve(type,order));
+ // Keep only the best candidate alive across the automatic search.
+ let best;
+ function consider(type,ids){
+  const option=solve(type,ids);
+  if(!best||option.score<best.score)best=option;
  }
- const best=options.sort((a,b)=>a.score-b.score)[0];
+ for(const type of variants)consider(type);
+ if(n>3&&moving.some((id,i)=>id!==order[i])){
+  for(const type of variants)if(['grid','circle','star','ellipse'].includes(type))consider(type,order);
+ }
+
  return {type:best.type,crossings:best.crossings,sampleSize:sampled?sample.length:null,elements:sheet.elements.map(e=>best.boxes.has(e.id)&&!pins.has(e.id)?{...e,geometry:best.boxes.get(e.id)}:e)};
 }

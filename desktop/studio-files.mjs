@@ -1,13 +1,13 @@
 import { open, realpath, readdir, rm, lstat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { decodeProject, encodeProject, writeAtomic, saveRecovery } from '../src/core/container.mjs';
+import { readContainerBytes, decodeProject, encodeProject, writeAtomic, saveRecovery } from '../src/core/container.mjs';
 import { migrateLegacySession } from '../src/core/legacy.mjs';
 import { selectBlobs } from '../src/core/resources.mjs';
-const LIMIT=64*1024*1024;
+const LIMIT=256*1024*1024;
 const digest=b=>createHash('sha256').update(b).digest('hex');
 function checkPassword(p){if(p!==undefined&&(typeof p!=='string'||!p.length||Buffer.byteLength(p)>1024))throw Error('Invalid password');}
-async function readBytes(filename){const f=await open(filename,'r');try{const s=await f.stat();if(!s.isFile()||s.size>LIMIT)throw Error('Invalid or oversized project');let size=0;const chunks=[];for await(const c of f.createReadStream({autoClose:false})){size+=c.length;if(size>LIMIT)throw Error('Project exceeds limit');chunks.push(c);}return Buffer.concat(chunks);}finally{await f.close();}}
+const readBytes=filename=>readContainerBytes(filename,LIMIT);
 // One active document per authorized desktop window. Paths and resource bytes stay in main.
 export class StudioFiles {
   #active=null; #busy=false;
@@ -20,6 +20,7 @@ export class StudioFiles {
     if(bytes.subarray(0,8).toString()==='ATLAS2\r\n'){
       decoded=await decodeProject(bytes,{password,limit:LIMIT});
     }else{
+      if(bytes.length>64*1024*1024)throw Error("Legacy project exceeds 64 MiB");
       if(recovery||password!==undefined)throw Error('Unsupported or truncated ATLAS container');
       const {readLegacyProject}=await import('./legacy-import.mjs');
       const migrated=migrateLegacySession(readLegacyProject(bytes));

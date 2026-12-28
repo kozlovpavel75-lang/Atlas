@@ -208,3 +208,35 @@ export function layeredLayout(graph,{root,gap=48,levelGap=100,pinned=new Set()}=
  return {positions,bounds};
 }
 
+
+// Index occupied rectangles by cell. Giant backgrounds stay in a short
+// overflow list rather than allocating a cell for every pixel of the plan.
+export function layoutObstacles(fixed,width,height,overlaps){
+ const cells=new Map(),large=[],all=[];
+ function visit(b,fn){
+  const x0=Math.floor((b.x-24)/width),x1=Math.floor((b.x+b.w+24)/width);
+  const y0=Math.floor((b.y-24)/height),y1=Math.floor((b.y+b.h+24)/height);
+  if(![x0,x1,y0,y1].every(Number.isSafeInteger)||(x1-x0+1)*(y1-y0+1)>256)return null;
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)if(fn(x+','+y))return true;
+  return false;
+ }
+ function add(b){
+  all.push(b);
+  if(visit(b,key=>{
+   if(!cells.has(key))cells.set(key,[]);
+   cells.get(key).push(b);
+  })===null)large.push(b);
+ }
+ fixed.forEach(add);
+ return {add,intersects(b){
+  const hit=other=>overlaps(b,other);
+  return large.some(hit)||(visit(b,key=>cells.get(key)?.some(hit))??all.some(hit));
+ }};
+}
+export function routedEndpoints(sheet){
+ const ids=new Set();
+ for(const e of sheet.elements)if(e.kind==='connector'&&e.connection?.waypoints?.length){
+  ids.add(e.from);ids.add(e.to);
+ }
+ return ids;
+}

@@ -11,8 +11,7 @@ function reorder(items,id,step,collection,sheetId){
  const at=items.findIndex(e=>e.id===id),to=at+step;if(to<0||to>=items.length)return [];
  return [remove(collection,id,sheetId),insert(collection,items[at],to,sheetId)];
 }
-function cloneViews(elements,layerIds){
- const ids=new Map(elements.map(e=>[e.id,uuid()]));
+function cloneViews(elements,layerIds,ids=new Map(elements.map(e=>[e.id,uuid()]))){
  return elements.map(e=>{const copy=structuredClone(e);copy.id=ids.get(e.id);copy.layerId=layerIds.get(e.layerId)??e.layerId;if(e.parentGroupId)copy.parentGroupId=ids.get(e.parentGroupId)??e.parentGroupId;
   if(e.kind==='connector'){copy.from=ids.get(e.from)??e.from;copy.to=ids.get(e.to)??e.to;}
   return copy;
@@ -33,7 +32,19 @@ export function executeSheetOperation(h,{revision,sheetId,type,name,step}){
  else if(type==='move')ops=reorder(p.sheets,s.id,step,'sheets');
  else if(type==='duplicate'){
   const copy=structuredClone(s);copy.id=uuid();copy.name=copyName(s.name,p.sheets);
-  const layers=new Map(s.layers.map(l=>[l.id,uuid()]));copy.layers=s.layers.map(l=>({...l,id:layers.get(l.id)}));copy.elements=cloneViews(s.elements,layers);
+  const layers=new Map(s.layers.map(l=>[l.id,uuid()]));copy.layers=s.layers.map(l=>({...l,id:layers.get(l.id)}));const ids=new Map(s.elements.map(e=>[e.id,uuid()]));
+  copy.elements=cloneViews(s.elements,layers,ids);
+  if(copy.legendConfig)copy.legendConfig.ids=copy.legendConfig.ids.filter(id=>ids.has(id)).map(id=>ids.get(id));
+  for(const variant of copy.designVariants??[]){
+   variant.entries=variant.entries.filter(e=>ids.has(e.id));
+   for(const e of variant.entries){
+    e.id=ids.get(e.id);
+    if(e.kind==='connector'&&e.route){
+     if(ids.has(e.from)&&ids.has(e.to)){e.from=ids.get(e.from);e.to=ids.get(e.to);}
+     else{delete e.route;delete e.from;delete e.to;}
+    }
+   }
+  }
   // Facts, resources and links to other sheets remain shared by design.
   activeId=copy.id;ops=[insert('sheets',copy,p.sheets.indexOf(s)+1)];
  }else if(type==='delete'){
@@ -64,4 +75,74 @@ export function executeLayerOperation(h,{revision,sheetId,layerId,type,name,step
   activeId=target?.id??s.layers.find(x=>x.id!==l.id).id;ops.push(remove('layers',l.id,s.id));
  }else fail('Невідома операція шару');
  return {changed:h.commit('Шар: '+type,ops),activeId};
+}
+
+// A transfer is a detached, one-shot subset. Element and layer IDs are scoped
+// to their sheet. Project-wide IDs must be fresh even for related projects.
+export function collectSheets(project,sheetId){
+ const sheets=new Map(project.sheets.map(s=>[s.id,s]));
+ const records={sheets:[],entities:[],relations:[],events:[],sources:[],resources:[]};
+ const wanted=Object.fromEntries(Object.keys(records).map(k=>[k,new Set()]));
+ const kinds={entity:'entities',relation:'relations',event:'events'};
+ const refs=r=>{
+  for(const id of r.sourceIds??[])wanted.sources.add(id);
+  for(const id of r.resourceIds??[])wanted.resources.add(id);
+ };
+ wanted.sheets.add(sheetId);
+ for(const id of wanted.sheets){
+  const s=sheets.get(id);if(!s)fail('Відсутній залежний аркуш');
+  records.sheets.push(s);
+  for(const e of s.elements){
+   if(e.kind==='component'&&e.mode==='live')wanted.sheets.add(e.sheetId);
+   if(e.process?.targetSheetId)wanted.sheets.add(e.process.targetSheetId);
+   if(e.fact)wanted[kinds[e.fact.kind]].add(e.fact.id);
+   refs(e);
+  }
+ }
+ const events=new Map(project.events.map(e=>[e.id,e]));
+ for(const id of wanted.events){
+  const e=events.get(id);
+  for(const other of e.relatedEventIds??[])wanted.events.add(other);
+  for(const person of e.participantIds??[])wanted.entities.add(person);
+ }
+ for(const r of project.relations)if(wanted.relations.has(r.id)){
+  wanted.entities.add(r.from);wanted.entities.add(r.to);
+ }
+ for(const key of ['relations','events','entities','sources','resources']){
+  records[key]=project[key].filter(r=>wanted[key].has(r.id));
+  if(key!=='resources')records[key].forEach(refs);
+ }
+ if(records.resources.some(r=>r.storage==='binary'))fail('Аркуш має зовнішні бінарні ресурси. Використайте «Зберегти як».');
+ return structuredClone(records);
+}
+export function pasteSheets(h,records,revision){
+ if(h.project.revision!==revision)fail('Проєкт змінився');
+ const data=structuredClone(records),ids={};
+ for(const [key,list] of Object.entries(data))ids[key]=new Map(list.map(r=>[r.id,uuid()]));
+ const kinds={entity:'entities',relation:'relations',event:'events'};
+ function refs(r){
+  if(r.sourceIds)r.sourceIds=r.sourceIds.map(id=>ids.sources.get(id));
+  if(r.resourceIds)r.resourceIds=r.resourceIds.map(id=>ids.resources.get(id));
+ }
+ for(const r of data.relations){r.from=ids.entities.get(r.from);r.to=ids.entities.get(r.to);}
+ for(const e of data.events){
+  if(e.participantIds)e.participantIds=e.participantIds.map(id=>ids.entities.get(id));
+  if(e.relatedEventIds)e.relatedEventIds=e.relatedEventIds.map(id=>ids.events.get(id));
+ }
+ const names=h.project.sheets.slice();
+ for(const s of data.sheets){
+  if(names.some(t=>t.name===s.name))s.name=copyName(s.name,names);
+  names.push(s);
+  for(const e of s.elements){
+   refs(e);
+   if(e.fact)e.fact.id=ids[kinds[e.fact.kind]].get(e.fact.id);
+   if(e.kind==='component'&&e.mode==='live')e.sheetId=ids.sheets.get(e.sheetId);
+   if(e.process?.targetSheetId)e.process.targetSheetId=ids.sheets.get(e.process.targetSheetId);
+  }
+ }
+ const ops=[];
+ for(const key of ['resources','sources','entities','events','relations','sheets'])for(const r of data[key]){
+  refs(r);r.id=ids[key].get(r.id);ops.push(insert(key,r));
+ }
+ return {changed:h.commit('Перенесення аркушів',ops),activeId:data.sheets[0].id};
 }
