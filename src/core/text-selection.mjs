@@ -16,8 +16,14 @@ export function textOps(sheet,ids,scope,patch,hits){
   if(!parts.length)continue;
   const a={...e.appearance},record={...e,appearance:a};
   const styles=new Map((a.cardText??[]).map(v=>[v.part,v]));
+  const bounded=n=>Math.max(8,Math.min(96,n));
+  const time=e.kind==='time',lanes=time&&sheet.timelineView==='lanes';
   for(const part of parts){
    if(part==='title'||part==='edge'){
+    if(patch.delta){
+     const fallback=part==='edge'?12:time?(lanes?14:16):e.cardDisplay?.mode==='detailed'?18:14;
+     a.fontSize=bounded((a.fontSize??fallback)+patch.delta);
+    }
     if(patch.size!=null)a.fontSize=patch.size;
     if(patch.weight!=null)a.fontWeight=patch.weight;
     if(patch.ink){
@@ -28,7 +34,12 @@ export function textOps(sheet,ids,scope,patch,hits){
    }else{
     const base={part,size:part==='badge'?10:['category','sources'].includes(part)?11:12,
      weight:['category','badge','field:date'].includes(part)?600:400,ink:e.style?.ink??'#20384b'};
-    styles.set(part,{...base,...styles.get(part),...patch});
+    if(time){
+     base.size=({category:lanes?10:12,summary:lanes?11:12,'field:date':lanes?10:12,sources:lanes?10:11,badge:10})[part];
+     base.ink=({category:'#435b70',summary:'#617687','field:date':'#435b70',sources:'#617687',badge:'#405570'})[part];
+    }
+    const current=styles.get(part)??base;
+    styles.set(part,patch.delta?{...current,size:bounded(current.size+patch.delta)}:{...current,...patch});
    }
   }
   if(styles.size)a.cardText=[...styles.values()];

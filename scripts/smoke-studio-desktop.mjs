@@ -225,7 +225,9 @@ try {
   const saveExport=async(timeout=20000)=>{
     const before=await app.evaluate(()=>globalThis.atlasTestFiles.saves);
     await window.locator('#ex-save').click();
-    await window.locator('#ex-result').filter({hasText:'Експорт завершено'}).waitFor({timeout});
+    const result=window.locator('#ex-result');
+    try{await result.filter({hasText:'Експорт завершено'}).waitFor({timeout});}
+    catch(error){console.error('Export panel:',await result.textContent());throw error;}
     equal(await app.evaluate(()=>globalThis.atlasTestFiles.saves),before+1,'Each export must complete a new native save');
   };
   await window.locator('#ex-format').selectOption('PDF-вектор');
@@ -394,12 +396,18 @@ try {
   equal(await window.locator('#geo-map-state').textContent(),'OpenStreetMap · онлайн');
   // Exercise the actual native PNG/PDF/SVG path with approved embedded tiles.
   // A black 256px tile fixture lets us distinguish OSM from the pale fallback.
-  for(let n=0;n<20;n++){
-    const text=await window.locator('#osm-status').textContent();
-    if(text.includes('Онлайн'))break;
-    await new Promise(resolve=>setTimeout(resolve,320));
-    await window.clock.fastForward(500);
-  }
+  // The test uses a paused renderer clock, but native tile IPC runs on
+  // real time. Advance both until the complete fixture is available.
+  const waitForMap=async()=>{
+    const limit=Date.now()+45000;
+    while(Date.now()<limit){
+      await window.clock.fastForward(500);
+      if((await window.locator('#osm-status').textContent())==='Онлайн-карта активна')return;
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    throw Error('Incomplete map fixture: '+await window.locator('#osm-status').textContent());
+  };
+  await waitForMap();
   const outputMenu=window.locator('#outputMenu');
   if(!await outputMenu.evaluate(e=>e.open))await outputMenu.locator('summary').first().click();
   await window.locator('#exportMore').click();
@@ -407,6 +415,7 @@ try {
   if(!await exportSettings.evaluate(e=>e.open))await exportSettings.locator('summary').first().click();
   await window.locator('#ex-format').selectOption('PNG');
   await window.locator('#ex-width').fill('1200');
+  await waitForMap();
   await saveExport();
   const withMap=await readFile(paths.png);
   const blackRatio=await app.evaluate(({nativeImage},bytes)=>{

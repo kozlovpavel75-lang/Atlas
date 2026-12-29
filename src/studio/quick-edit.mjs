@@ -1,7 +1,7 @@
 import {textOps,textParts} from '../core/text-selection.mjs';
 
 export function mountQuickEdit({ui,sheet,chosen,editable,apply,selectTool,notify}){
- const $=id=>document.getElementById(id),bar=$('selectionActions'),button=$('textMarquee');
+ const $=id=>document.getElementById(id),button=$('textMarquee');
  const panel=document.createElement('div');panel.id='quickType';
  panel.innerHTML=`<select id="textScope" aria-label="Що змінити">
  <option value="picked">Обведений текст</option><option value="all">Увесь текст</option>
@@ -108,6 +108,6 @@ export function mountQuickEdit({ui,sheet,chosen,editable,apply,selectTool,notify
  $('typeMore').onclick=()=>{const el=$('typeOptions');el.hidden=!el.hidden;$('typeMore').setAttribute('aria-expanded',String(!el.hidden));};
  for(const [id,k] of [['quickBold','weight'],['quickItalic','italic'],['quickUnderline','underline']])
   $(id).onclick=()=>{const on=$(id).getAttribute('aria-pressed')!=='true';change({[k]:k==='weight'?(on?700:400):on});};
- for(const [id,d] of [['smallerType',-1],['largerType',1]])$(id).onclick=()=>change({size:Math.min(96,Math.max(8,(size.valueAsNumber||14)+d))});
+ for(const [id,d] of [['smallerType',-1],['largerType',1]])$(id).onclick=()=>change({delta:d});
  return {collect,reset,refresh,get mode(){return mode;},get picked(){return hits.size>0;}};
 }
