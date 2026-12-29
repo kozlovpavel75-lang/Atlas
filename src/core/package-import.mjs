@@ -7,7 +7,7 @@ const MAX_ENTITIES=2000;
 const MAX_RELATIONS=5000;
 
 const ENTITY_TYPE_MAP=Object.freeze({
-  14:{category:'Особа',shape:'person',fill:'#e3eef6',stroke:'#256f9b'},
+  14:{category:'Особа',shape:'round',fill:'#e3eef6',stroke:'#256f9b'},
   16:{category:'Організація',shape:'round',fill:'#e0efe9',stroke:'#277b69'},
 });
 
@@ -236,7 +236,7 @@ export function insertDatabasePackage(history,{revision,pkg,sheetName='Імпо�
     if(photoData){
       try{
         validateMedia({kind:'rasterImage',geometry:geom,label:'Photo',image:{data:photoData,fit:'cover',rotation:0,opacity:1}},baseSheet);
-        view.photo={data:photoData,fit:'cover',layout:'avatar'};
+        view.photo={data:photoData,fit:item.category==='Особа'?'contain':'cover',layout:'avatar'};
         photosCount++;
       }catch{
         // Ignore malformed logo rather than aborting the whole database package import.

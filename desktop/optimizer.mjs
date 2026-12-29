@@ -50,7 +50,7 @@ function deconflict(nodes,fixed,positions,gap){
  }
  return out;
 }
-function hubLayout(graph,nodes,gap,ratio){
+function hubLayout(graph,nodes,gap,ratio,refine){
  const w=Math.max(...nodes.map(n=>n.geometry.w))+gap;
  const h=Math.max(...nodes.map(n=>n.geometry.h))+gap;
  const cols=Math.max(1,Math.round(Math.sqrt(nodes.length*h*ratio/w))),rows=Math.ceil(nodes.length/cols);
@@ -68,6 +68,35 @@ function hubLayout(graph,nodes,gap,ratio){
   let k=0,min=Infinity;
   slots.forEach((p,i)=>{const d=cost(p);if(d<min){min=d;k=i;}});
   pos.set(id,slots.splice(k,1)[0]);remaining.delete(id);
+ }
+ // Keep the same footprint. Exchange two occupied cells only when
+ // the total cost of their incident links falls. Count a mutual link zero times.
+ if(refine){
+  const ids=[...pos.keys()];
+  const cost=(id,p,other)=>{
+   let total=0;
+   for(const k of graph.adjacency.get(id)){
+    const q=pos.get(k);
+    if(!q||k===other||k===id)continue;
+    const x=Math.abs(q.x-p.x)/w,y=Math.abs(q.y-p.y)/h;
+    total+=x+y+.35*(x*x+y*y)+(x&&y ? .6 : 0);
+   }
+   return total;
+  };
+  for(let pass=0;pass<4;pass++){
+   let changed=false;
+   for(const [i,a] of ids.entries()){
+    const p=pos.get(a);
+    let swap,gain=1e-6;
+    for(let j=i+1;j<ids.length;j++){
+     const b=ids[j],q=pos.get(b);
+     const saving=cost(a,p,b)+cost(b,q,a)-cost(a,q,b)-cost(b,p,a);
+     if(saving>gain){gain=saving;swap=b;}
+    }
+    if(swap){pos.set(a,pos.get(swap));pos.set(swap,p);changed=true;}
+   }
+   if(!changed)break;
+  }
  }
  return pos;
 }
@@ -106,6 +135,21 @@ function routeAll(boxes,links,graph,spacing){
  for(const groups of ports.values())groups.forEach((group,i)=>group.sort((a,b)=>a.rank-b.rank).forEach(({key},j)=>{
   slots.set(key,{side:i,f:.1+.8*(j+.5)/group.length});
  }));
+ // Align a free endpoint with the opposite port without collapsing
+ // individually spaced ports on a busy side or touching a corner.
+ for(const e of links){
+  const s=slots.get('s'+e.id),t=slots.get('t'+e.id);
+  if(Math.abs(s.side-t.side)!==2)continue;
+  const freeS=ports.get(e.from)[s.side].length===1,freeT=ports.get(e.to)[t.side].length===1;
+  if(!freeS&&!freeT)continue;
+  const a=boxes.get(e.from),b=boxes.get(e.to),[axis,size]=s.side%2?['y','h']:['x','w'];
+  const u=a[axis]+s.f*a[size],v=b[axis]+t.f*b[size];
+  const at=!freeS?u:!freeT?v:(u+v)/2;
+  const f=(at-a[axis])/a[size],g=(at-b[axis])/b[size];
+  if(f<.13||f>.87||g<.13||g>.87)continue;
+  if(freeS)s.f=f;
+  if(freeT)t.f=g;
+ }
  const sorted=links.slice().sort((a,b)=>cx(boxes.get(a.from))-cx(boxes.get(b.from))||cy(boxes.get(a.to))-cy(boxes.get(b.to)));
  const count=links.length<=40&&boxes.size<=34?40:12;
  for(let i=0;i<sorted.length;i+=count){
@@ -231,7 +275,7 @@ function grade(boxes,paths,edges,measure,ratio){
   tree.insert(box(pos));
  }
  const span=Math.max(area.w/ratio,area.h);
- const score=span+(length*.28+span*(crossings*.08+shared*.4+bends*.03))/Math.max(1,edges.length)+
+ const score=span+(length*.45+span*(crossings*.26+shared*.65+bends*.09))/Math.max(1,edges.length)+
   (edges.length-paths.size)*1e7+collisions*1100;
  return {score,area,crossings,shared,collisions};
 }
@@ -245,6 +289,13 @@ export async function optimize(input){
  const edges=[...graph.edges.values()].filter(e=>!locked.has(e.layerId)&&editable(e)&&!(pins.has(e.from)&&pins.has(e.to)));
  const fixed=new Map([...pins].map(id=>[id,graph.nodes.get(id).geometry]));
  for(const e of sheet.elements)if(['visual','component','rasterImage'].includes(e.kind)&&e.geometry?.w)fixed.set(e.id,e.geometry);
+ const imported=new Set((input.entities??[]).filter(e=>e.category==='Особа'&&e.tags?.includes('type:14')).map(e=>e.id));
+ const converted=new Set();
+ for(const [id,n] of graph.nodes){
+  if(n.shape!=='person'||pins.has(id)||n.designCustom||n.designLocked||n.fact?.kind!=='entity'||!imported.has(n.fact.id))continue;
+  graph.nodes.set(id,{...n,shape:'round'});
+  converted.add(id);
+ }
  const moving=[...graph.nodes.values()].filter(n=>!pins.has(n.id));
  if(!moving.length)throw Error('Немає вільних карток для оптимізації');
  const font=metric(),measure=font??(s=>Array.from(s).length*7.5);
@@ -252,7 +303,7 @@ export async function optimize(input){
  const ratio=(w-2*margin)/(h-2*margin);
  const size=cardSizer({entities:input.entities},measure);
  const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
- const variants=mode==='auto'?['hub','tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
+ const variants=mode==='auto'?['hub',...(moving.length>=4&&moving.length<=200?['neighbors']:[]),'tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
  await (loading??=AvoidLib.load());
  let best,attempts=0;
  const errors=[];
@@ -286,7 +337,7 @@ export async function optimize(input){
   for(const type of pass?[best.type]:variants){
    try{
     let pos;
-    if(type==='hub')pos=hubLayout(graph,nodes,gap,ratio);
+    if(type==='hub'||type==='neighbors')pos=hubLayout(graph,nodes,type==='neighbors'&&nodes.length>34?gap+54:gap,ratio,type==='neighbors');
     else if(['tree','side','force'].includes(type)&&nodes.length>1)pos=await layout(type,nodes,[...graph.edges.values()],gap,ratio);
     else{
      const arr=arrangeGraph({...sheet,elements:sheet.elements.map(e=>map.get(e.id)??e)},{mode:type==='wrapped'?(mode==='side'?'side':'tree'):type,ratio,gap,angle,root,ids:new Set(map.keys())});
@@ -305,7 +356,7 @@ export async function optimize(input){
       f&&/^A[0-5]$/.test(f.paper)?14*factor*dimensions(f)[0]*72/(25.4*page.w):Infinity;
      const cost=score/factor+Math.max(0,8-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
      if(best&&best.cost<=cost)continue;
-     const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(n.appearance?{appearance:n.appearance}:{})}));
+     const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(converted.has(n.id)?{shape:'round'}:{}),...(n.appearance?{appearance:n.appearance}:{})}));
      for(const e of styled){
       const patch={id:e.id,connection:{...e.connection,mode:'auto',waypoints:[]},layoutRoute:paths.get(e.id)??null};
       if(e.appearance)patch.appearance=e.appearance;
@@ -318,6 +369,6 @@ export async function optimize(input){
   if(!best)throw Error(errors[0]??'Оптимізація недоступна');
   if(best.pt>=8)break;
  }
- return {...best,type:best.type==='hub'?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};
+ return {...best,type:['hub','neighbors'].includes(best.type)?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};
 }
 if(parentPort&&workerData?.atlasLayout)optimize(workerData.input).then(result=>parentPort.postMessage({result}),err=>parentPort.postMessage({error:err.message}));

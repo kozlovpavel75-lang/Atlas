@@ -1,3 +1,4 @@
+import {parseDatabasePackage,insertDatabasePackage} from '../src/core/package-import.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Worker} from 'node:worker_threads';
@@ -92,4 +93,23 @@ test('Photo, long Ukrainian titles, route and custom text survive a real .atlas 
  const r=renderSheet(project,saved.id,{target:'export'});
  assert.ok(!r.warnings.some(w=>w.includes('overflow: '+node.id)));
  assert.ok(r.svg.includes(node.label));
+});
+
+test('Imported people get ordinary cards and uncropped portraits, legacy conversion respects custom shapes',async()=>{
+ const h=new ProjectHistory(createProject('База','LINK'));
+ const logo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+ const pkg=parseDatabasePackage({entities:[1,2,3,4].map(id=>({id,entity_type:14,title:'Особа '+id,logo}))});
+ const {sheetId}=insertDatabasePackage(h,{revision:h.project.revision,pkg});
+ const p=structuredClone(h.project),sheet=p.sheets.find(s=>s.id===sheetId);
+ const [old,custom,locked,manual]=sheet.elements;
+ assert.equal(old.shape,'round');
+ assert.equal(old.photo.fit,'contain');
+ assert.equal(old.cardDisplay.mode,'detailed');
+ for(const card of sheet.elements)card.shape='person';
+ custom.designCustom=true;
+ locked.designLocked=true;
+ p.entities.find(e=>e.id===manual.fact.id).tags=[];
+ const result=await optimize({...job(p,'grid'),sheet});
+ assert.deepEqual(result.changes.filter(c=>c.shape).map(c=>[c.id,c.shape]),[[old.id,'round']]);
+ assert.equal(old.shape,'person');
 });

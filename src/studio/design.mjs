@@ -465,7 +465,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      appearance:e.appearance,photo:e.photo?{layout:e.photo.layout,fit:e.photo.fit,data:''}:undefined,
      cardDisplay:e.cardDisplay,card:e.card,fact:e.fact,connection:e.connection,from:e.from,to:e.to};
    });
-   const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,cardFields,confidence,sourceIds})=>({id,label,category,cardFields,confidence,sourceIds}));
+   const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,tags,cardFields,confidence,sourceIds})=>({id,label,category,tags,cardFields,confidence,sourceIds}));
    const request={sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
     keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
     root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
@@ -475,6 +475,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     next.elements=next.elements.map(e=>{
      const change=updates.get(e.id);if(!change)return e;
      const updated={...e,...change};
+     if(change.shape==='round'&&e.shape==='person'&&e.photo?.layout==='avatar')updated.photo={...e.photo,fit:'contain'};
      if(updated.layoutRoute===null)delete updated.layoutRoute;
      return updated;
     });
