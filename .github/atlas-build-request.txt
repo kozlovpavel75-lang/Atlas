@@ -1,3 +1,4 @@
 ATLAS Engineering dev.54
 Standard + Portable x64
 Context help, multistage flows, grouped causes, BPMN lanes and PDF/SVG diagram recognition.
+Extended help for plans, timelines, drawing and link analysis.

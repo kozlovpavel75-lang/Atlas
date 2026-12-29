@@ -428,6 +428,18 @@ try {
   await window.locator('#infoQuickChart').click();
   await window.locator('.chart-picker[open]').waitFor();
   equal(await window.locator('.chart-picker button[data-chart-type]:visible').count(),8);
+  for(const [type,pattern] of [['sankey',/12 етапів/],['ishikawa',/Перевтома/]]){
+    const badge=window.locator('.chart-picker [data-chart-type="'+type+'"] .atlas-question');
+    await badge.hover();
+    const note=window.locator('.chart-picker #atlas-context-tip');
+    await note.waitFor({state:'visible',timeout:3000});
+    match(await note.innerText(),pattern);
+    await badge.click();
+    ok(await window.locator('.chart-picker').isVisible());
+    await window.keyboard.press('Escape');
+    equal(await note.count(),0);
+    ok(await window.locator('.chart-picker').isVisible());
+  }
   await window.keyboard.press('Escape');
   await window.locator('.chart-picker').waitFor({state:'hidden'});
   check('module-specific chart picker opens directly from the canvas');
