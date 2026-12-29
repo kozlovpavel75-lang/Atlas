@@ -704,9 +704,15 @@ export function mountWorkspace(api){
     if(toolMenus.includes(d))pop.style.minWidth=Math.max(0,Math.min(130,bounds.right-bounds.left-12))+'px';
     const box=pop.getBoundingClientRect(),a=summary.getBoundingClientRect();
     const fit=menuPlacement(a,bounds,{width:box.width,height:box.height});
-    Object.assign(pop.style,{translate:(fit.x-box.left)+'px '+(fit.y-box.top)+'px',maxHeight:fit.height+'px'});
+    pop.style.maxHeight=fit.height+'px';
+    // Grid wrapping and the scrollbar can change both axes at fractional zoom.
+    const actual=pop.getBoundingClientRect();
+    const x=Math.max(bounds.left+4,Math.min(fit.x,bounds.right-actual.width-4));
+    const y=Math.max(bounds.top+4,Math.min(fit.y,bounds.bottom-actual.height-4));
+    pop.style.translate=(x-actual.left)+'px '+(y-actual.top)+'px';
   }
   function registerMenu(menu){
+    new MutationObserver(()=>{if(menu.open)placeMenu(menu);}).observe(menu,{attributes:true,attributeFilter:['open']});
     menu.addEventListener('toggle',()=>{
       if(!menu.open)return;
       for(const d of menus)if(d!==menu)d.open=false;

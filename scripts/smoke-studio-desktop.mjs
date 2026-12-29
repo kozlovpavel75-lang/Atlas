@@ -111,7 +111,12 @@ try {
       ok(await label.evaluate(e=>{const span=e.querySelector('span'),input=e.querySelector('input');return span.getBoundingClientRect().width>=62&&input.getBoundingClientRect().width>=60;}));
       await window.locator('#shapePicker summary').click();
       await window.clock.runFor(60);
-      ok(await window.locator('#shapePicker > div').evaluate(e=>{const b=e.getBoundingClientRect(),a=e.closest('.stage').getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1&&b.height>50;}));
+      await window.waitForFunction(()=>{
+        const e=document.querySelector('#shapePicker[open] > div');
+        if(!e)return false;
+        const b=e.getBoundingClientRect(),a=e.closest('.stage').getBoundingClientRect();
+        return b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1&&b.height>50;
+      },null,{timeout:4000});
       await window.keyboard.press('Escape');
       equal(await window.locator('#shapePicker').evaluate(e=>e.open),false);
       ok(await window.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('.stage').getBoundingClientRect().width>160));
