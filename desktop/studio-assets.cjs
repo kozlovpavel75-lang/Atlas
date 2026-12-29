@@ -1,5 +1,7 @@
 // Exact URL paths only. Desktop code and file codecs are never renderer assets.
 const assets=new Set([
+  '/core/text-selection.mjs',
+  '/studio/quick-edit.mjs',
   '/studio/context-help.mjs',
   '/core/composition.mjs',
   '/studio/design.mjs',

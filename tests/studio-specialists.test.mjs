@@ -93,3 +93,31 @@ test('BPMN lane assignment and conditions survive insertion and undo',()=>{
  assert.equal(edge.label,'Так [x > 3]');
  h.undo();assert.equal(h.project.sheets.length,1);
 });
+
+import {textOps} from '../src/core/text-selection.mjs';
+import {addEvent} from '../src/core/time-structure.mjs';
+import {renderSheet} from '../src/core/render.mjs';
+test('partial text selection preserves other fields, skips locked views',()=>{
+ const layers=[{id:'a',visible:true,opacity:1},{id:'b',visible:true,opacity:1,locked:true}];
+ const shape={id:'one',layerId:'a',kind:'shape',cardDisplay:{mode:'detailed',fields:['A','B']},appearance:{fontSize:12,cardText:[{part:'field:A',weight:700,size:9,ink:'#123456'}]}};
+ const s={id:'s',layers,elements:[shape,{...shape,id:'two',layerId:'b'}]};
+ const hits=new Map(['one','two'].map(id=>[id,new Set(['field:A'])]));
+ const ops=textOps(s,['one','two'],'picked',{size:18},hits);
+ assert.equal(ops.length,1);assert.equal(ops[0].record.appearance.fontSize,12);
+ assert.deepEqual(ops[0].record.appearance.cardText,[{part:'field:A',weight:700,size:18,ink:'#123456'}]);
+ assert.equal(shape.appearance.cardText[0].size,9);
+});
+test('timeline titles, printed output and grouped undo in all card views',()=>{
+ for(const mode of ['scale','cards','lanes']){
+  const p=createProject('T','TIME');p.sheets[0].timelineView=mode;
+  const h=new ProjectHistory(p),s=p.sheets[0];
+  for(const label of ['East','West'])addEvent(h,{revision:h.project.revision,sheetId:s.id,layerId:s.layers[0].id,label,date:{kind:'exact',start:'2026-01-10'}});
+  const sheet=h.project.sheets[0];
+  h.commit('Titles',textOps(sheet,sheet.elements.map(e=>e.id),'title',{size:19,italic:true,fontFamily:'Georgia'}));
+  const svg=renderSheet(h.project,s.id,{target:'export'}).svg;
+  assert.equal(svg.match(/font-size="19"/g)?.length,2);
+  assert.equal(svg.match(/font-style="italic"/g)?.length,2);
+  assert.doesNotMatch(svg,/data-text-part|NaN/);
+  h.undo();assert.ok(h.project.sheets[0].elements.every(e=>!e.appearance));
+ }
+});

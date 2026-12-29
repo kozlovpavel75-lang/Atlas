@@ -5,8 +5,13 @@ function n(v,min,max){if(!Number.isFinite(v)||v<min||v>max)fail('Invalid appeara
 function color(v){if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))fail('Invalid appearance color');return v;}
 function gradient(g){fields(g,['from','to','angle']);color(g.from);color(g.to);n(g.angle,0,360);}
 function effect(e,shadow){fields(e,shadow?['color','opacity','radius','dx','dy']:['color','opacity','radius']);color(e.color);n(e.opacity,0,1);n(e.radius,0,80);if(shadow){n(e.dx,-100,100);n(e.dy,-100,100);}}
+function typography(a){
+ if(a.fontFamily!==undefined&&!['Segoe UI','Arial','Calibri','Times New Roman','Georgia','Verdana','Consolas'].includes(a.fontFamily))fail('Invalid font family');
+ for(const k of ['italic','underline'])if(a[k]!==undefined&&typeof a[k]!=='boolean')fail('Invalid font decoration');
+}
 export function validateAppearance(a){
-  fields(a,['gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight','cardText','textAlign','lineSpacing','inset','stripe','photoRadius','photoZoom','photoX','photoY','tipStart','tipEnd','tipSize','bendRadius','labelBackground','labelInk']);
+ typography(a);
+  fields(a,['fontFamily','italic','underline','gradient','shadow','halo','strokeWidth','dash','fontSize','fontWeight','cardText','textAlign','lineSpacing','inset','stripe','photoRadius','photoZoom','photoX','photoY','tipStart','tipEnd','tipSize','bendRadius','labelBackground','labelInk']);
   for(const k of ['tipStart','tipEnd'])if(a[k]!==undefined&&!['triangle','chevron','diamond','disc','bar','hollow'].includes(a[k]))fail('Invalid connector tip');
   if(a.tipSize!==undefined)n(a.tipSize,50,300);
   if(a.bendRadius!==undefined)n(a.bendRadius,0,150);
@@ -22,7 +27,7 @@ export function validateAppearance(a){
     if(!Array.isArray(a.cardText)||a.cardText.length>105)fail('Invalid card typography');
     const seen=new Set();
     for(const item of a.cardText){
-      fields(item,['part','size','weight','ink']);
+      typography(item);fields(item,['fontFamily','italic','underline','part','size','weight','ink']);
       if(typeof item.part!=='string'||!(/^(category|summary|badge|sources)$/.test(item.part)||item.part.startsWith('field:')&&item.part.length>6&&item.part.length<=206)||seen.has(item.part))fail('Invalid card text part');
       seen.add(item.part);n(item.size,8,96);color(item.ink);
       if(![400,600,700].includes(item.weight))fail('Invalid card text weight');

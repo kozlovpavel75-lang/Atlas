@@ -115,7 +115,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
           if([ink,fontSize,fontWeight].includes(event.target)){
             const style={ink:ink.value,size:Number(fontSize.value),weight:Number(fontWeight.value)};
             if(part.value==='title')Object.assign(title,style);
-            else styles.set(part.value,{part:part.value,...style});
+            else styles.set(part.value,{...styles.get(part.value),part:part.value,...style});
           }
           api.editShapeStyle(e,{shape:shape.value,w:Number(w.value),h:Number(h.value),fill:fill.value,stroke:stroke.value,ink:title.ink,width:Number(width.value),opacity:Number(opacity.value),fontSize:title.size,fontWeight:title.weight,cardText:[...styles.values()]},preview);
           if(!preview)baseline=remember();
@@ -136,6 +136,11 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
           loadPart();apply({target:null},false);
         }));
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
+        if(!pro){
+          const advanced=el('details');advanced.append(el('summary','Додаткові параметри'));
+          for(const control of [width,opacity,fontWeight])advanced.append(control.closest('label'));
+          panel.append(advanced);
+        }
         props.append(panel);
       }
       if(e.kind==='connector'){

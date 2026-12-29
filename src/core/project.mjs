@@ -90,7 +90,7 @@ export function validateProject(p) {
       if(e.geoMeta!==undefined){if(e.kind!=='geo')fail('GEO metadata requires geographic element');validateGeoMeta(e.geoMeta);}
       if(e.container!==undefined){if(e.kind!=='group')fail('Container requires a group');validateContainer(e.container);}
       if(e.layoutPinned!==undefined&&(e.kind!=='shape'||typeof e.layoutPinned!=='boolean'))fail('Invalid layout pin');
-      if (e.appearance!==undefined) { if(!['shape','connector'].includes(e.kind)) fail('Appearance requires a shape or connector'); validateAppearance(e.appearance); }
+      if (e.appearance!==undefined) { if(!['shape','connector','time'].includes(e.kind)) fail('Invalid appearance target'); validateAppearance(e.appearance); }
       if (e.fact && (!kinds.includes(e.fact.kind)||!facts[e.fact.kind].has(e.fact.id))) fail('Missing fact');
       references(e.resourceIds,resource,'element resource');
       if (e.kind==='connector' && (!elements.has(e.from)||!elements.has(e.to))) fail('Missing connector endpoint');

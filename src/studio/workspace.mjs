@@ -619,7 +619,28 @@ export function mountWorkspace(api){
   const canvas=document.getElementById('canvas');
   const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const button=(text,action)=>{const b=el('button',text);b.type='button';b.onclick=action;return b;};
-  const style=el('style');style.textContent=css+premiumCss+guidedCss+responsiveCss;document.head.append(style);canvas.tabIndex=0;
+  const style=el('style');style.textContent=css+premiumCss+guidedCss+responsiveCss+`#taskHome{display:grid;gap:4px}
+#taskHome button,#taskBack{display:flex;align-items:center;gap:11px;width:100%;text-align:left;justify-content:flex-start;min-height:36px;padding:8px 10px;background:transparent;border:1px solid transparent;color:var(--fg);border-radius:7px}
+#taskHome button:hover,#taskHome button:focus-visible,#taskBack:hover{background:var(--active);border-color:var(--line)}
+#taskHome svg,#taskBack{color:var(--accent)}
+#taskHome hr{margin:8px 0;border:0;border-top:1px solid var(--line);width:100%}
+#taskBack{font-weight:600;margin-bottom:6px}
+#taskHome[hidden],#taskBack[hidden],.atlas-categories[hidden],.task-away,#quickType[hidden],#typeOptions[hidden],.atlas-inspector[hidden],.atlas-inspector details[hidden]{display:none!important}
+#batchCards summary{cursor:pointer;padding:5px;font-size:12px}
+#batchCards>div{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;width:min(230px,95%);box-shadow:0 4px 18px #0003}
+#batchCards label{display:flex;align-items:center;justify-content:space-between;padding:3px}
+#batchCards input{width:92px}
+#quickType,#typeOptions{display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:center}
+#quickType :is(select,input,button){padding:4px 6px;min-height:29px;font-size:12px;max-width:145px}
+#quickType #quickSize{width:67px}
+#quickType #quickInk{width:31px;padding:2px}
+#quickType button[aria-pressed=true],#textMarquee[aria-pressed=true]{background:var(--active);color:var(--accent);border-color:var(--accent)}
+#canvas.select-text,#canvas.select-text [data-element]{cursor:crosshair}
+#canvas .text-hit{paint-order:stroke;stroke:#75dfdb;stroke-width:3px;stroke-linejoin:round}
+#selectionActions{width:max-content;max-width:calc(100% - 18px)}
+#selectionActions [hidden]{display:none!important}
+#workspaceProperties:disabled{opacity:.5}
+`;document.head.append(style);canvas.tabIndex=0;
   const stage=canvas.parentElement;
   for(const [selector,name] of [
     ['.brand-mark','brand'],['#undo','undo'],['#redo','redo'],['#addSheet','plus'],['#canvasPan','pan'],
@@ -712,7 +733,9 @@ export function mountWorkspace(api){
   const primaryPanel=new Set(['GEO']);
   const dataNames={GEO:'Карта',TIME:'Події',INFO:'Діаграми',PLAN:'Розміри',LINK:'Зв’язки',STRUCTURE:'Ієрархія',FLOW:'Процес',FREE:'Композиція'};
   function select(k){
-    if(!groups.has(k))return;
+    if(!groups.has(k)&&k!=='home')return;
+    home.hidden=k!=='home';back.hidden=!home.hidden;nav.hidden=!pro||!home.hidden;
+    for(const n of left.querySelectorAll('.task-away'))n.classList.remove('task-away');
     active=k;
     for(const [id,section] of groups){section.hidden=id!==k;tabs.get(id).setAttribute('aria-pressed',String(id===k));}
     left.scrollTop=0;
@@ -765,6 +788,54 @@ export function mountWorkspace(api){
     for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.view===one?.id));
   }
 
+  // A short task list leads to the original controls. Keep a single instance
+  // of each editor so drafts, validation and keyboard search stay in sync.
+  const home=el('div'),back=button('‹  Усі інструменти',()=>{pro=false;select('home');sync();});
+  home.id='taskHome';back.id='taskBack';left.prepend(back,home);
+  const tasks={
+   LINK:[['Додати особу','person','!person'],['Додати організацію','organization','!organization'],['Знайти картку','search','@cards'],['Створити зв’язок','connect','!linkFact'],['Аналіз зв’язків','LINK','!graphToolsToggle'],['Розташувати картки','shapes','layout-mode']],
+   GEO:[['Позначити місце','GEO','!geoQuickPin'],['Знайти адресу','search','geo-address'],['Прокласти маршрут','line','geo-driving'],['Намалювати зону','polygon','!geo:polygon'],['Підкладка карти','map','geo-overview'],['Вимірювання','scale','geo-measure']],
+   TIME:[['Додати подію','plus','!timeQuickAdd'],['Вибрати період','TIME','!timeRange'],['Фільтрувати події','search','!timeFilters'],['Прогалини та збіги','check','ts-gapdays'],['Взяти наявну подію','document','ts-events']],
+   STRUCTURE:[['Додати посаду','plus','!rect'],['Створити підпорядкування','connect','!connect'],['Упорядкувати','STRUCTURE','!structureLayout'],['Порівняти призначення','TIME','ts-before'],['Перевірити частки','check','ts-ownership']],
+   FLOW:[['Додати крок','plus','!rect'],['Додати рішення','shapes','!decision'],['З’єднати кроки','connect','!connect'],['Додати доріжку','lane','!flowLane'],['Перевірити схему','check','!flowCheck'],['Відкрити BPMN','document','fp-xml']],
+   PLAN:[['Кімната','PLAN','!plan:room-rect'],['Стіна','wall','!plan:wall'],['Двері','door','!plan:door'],['Вікно','window','!plan:window'],['Задати масштаб','scale','!plan:scale'],['Площі приміщень','table','!fp-rooms'],['Ізометрія та поверхи','PLAN','!fp-views']],
+   INFO:[['Побудувати діаграму','INFO','!infoQuickChart'],['Створити таблицю','table','!infoQuickTable'],['Показати підсумок','plus','!infoQuickKpi'],['Вставити аркуш','document','cmp-source'],['Формат сторінки','scale','if-page']],
+   FREE:[['Додати текст','edit','!text'],['Намалювати блок','shapes','!rect'],['Малювати олівцем','line','!free:pencil'],['З’єднати об’єкти','connect','!connect'],['Додати діаграму','INFO','if-choose']]
+  };
+  const timeBox=document.getElementById('ts-time');
+  if(timeBox){
+   const detail=timeBox.querySelector('details');
+   for(const [label,first,last] of [['Наявні події','ts-events','ts-view'],['Прогалини та збіги','ts-gapdays','ts-overlap']]){
+    const box=el('details');box.append(el('summary',label));timeBox.append(box);
+    let node=document.getElementById(first);if(first==='ts-gapdays')node=node.parentElement;
+    while(node){const next=node.nextElementSibling;box.append(node);if(node.id===last)break;node=next;}
+   }
+   detail.querySelector('summary').textContent='Розширене введення події';
+  }
+  function openTask(target){
+   if(target==='@more'){pro=true;select('data');sync();return;}
+   if(target==='@cards'){select('draw');sync();filter.focus();return;}
+   if(!target.startsWith('!')){reveal(document.getElementById(target));return;}
+   const key=target.slice(1),[area,tool]=key.split(':');
+   const control=tool?document.querySelector('[data-'+area+'-tool="'+tool+'"]'):document.getElementById(key)??document.querySelector('[data-preset="'+key+'"],[data-tool="'+key+'"]');
+   if(!control)return;
+   if(key==='fp-rooms'||key==='fp-views')reveal(control);
+   else{leftVisible=false;sync();}
+   control.click();
+  }
+  function menuFor(module){
+   home.replaceChildren();
+   const add=([label,glyph,target])=>{
+    const entry=button(label,()=>openTask(target));entry.dataset.task=target;
+    entry.prepend(icon(glyph));home.append(entry);
+   };
+   tasks[module].forEach(add);
+   home.append(el('hr'));
+   add(['Шари','panel','addLayer']);
+   if(!['TIME','GEO'].includes(module))add(['Зображення','image','media-file']);
+   add(['Схема з тексту','document','parser-text']);
+   add(['Інші інструменти','properties','@more']);
+  }
   const inspector=el('div');inspector.className='atlas-inspector';
   let group;
   for(const child of [...right.children]){
@@ -775,13 +846,13 @@ export function mountWorkspace(api){
       group.append(title);inspector.append(group);child.remove();
     }else (group??inspector).append(child);
   }
-  const noSelection=el('p','Виберіть об’єкт на полотні.');
+  const noSelection=el('p');
   noSelection.className='hint';const context=el('section');context.className='atlas-context';const contextTop=el('div');contextTop.className='atlas-context-top';const contextIcon=el('div');contextIcon.className='atlas-context-icon';const contextText=el('div'),contextTitle=el('div'),contextMeta=el('div');contextTitle.className='atlas-context-title';contextMeta.className='atlas-context-meta';contextText.append(contextTitle,contextMeta);contextTop.append(contextIcon,contextText);const contextAction=button('Відкрити картку',()=>api.openSelected?.());contextAction.className='atlas-context-action';contextAction.prepend(icon('edit'));context.append(contextTop,contextAction);right.append(noSelection,context,inspector);
   const paintDetails=selectionPanel({api,el,button,icon,right,context,inspector,contextIcon,contextMeta,contextAction});
   const bars=el('div');bars.className='workspace-actions';
-  const mode=button('Інші інструменти',()=>{pro=!pro;sync();});
+  const mode=button('Інші інструменти',()=>{pro=!pro;select(pro?'data':'home');sync();});
   mode.id='workspaceMode';
-  const panels=button('Інструменти',()=>{leftVisible=!leftVisible;if(leftVisible&&innerWidth<1100)rightPreference=false;focusRestore=null;sync();});
+  const panels=button('Інструменти',()=>{leftVisible=!leftVisible;if(leftVisible)select('home');if(leftVisible&&innerWidth<1100)rightPreference=false;focusRestore=null;sync();});
   panels.id='workspacePanels';panels.prepend(icon('panel'));
   const properties=button('Властивості',()=>{rightPreference=right.hidden;if(rightPreference&&innerWidth<1100)leftVisible=false;focusRestore=null;sync();});
   properties.id='workspaceProperties';properties.prepend(icon('properties'));
@@ -820,8 +891,16 @@ export function mountWorkspace(api){
   const find=button('Пошук',()=>{query.value='';search.showModal();query.focus();paint();});
   find.id='workspaceSearch';find.title='Пошук (Ctrl+F)';find.prepend(icon('search'));
   function reveal(node){
+    if(!node)return;
     const section=node.closest('.atlas-section');
     if(section){leftVisible=true;if(innerWidth<1100)rightPreference=false;select(section.dataset.category);}else{rightPreference=true;if(innerWidth<1100)leftVisible=false;}
+    if(section&&!pro){
+      for(const sibling of section.children)if(!sibling.contains(node))sibling.classList.add('task-away');
+      if(node.closest('#ts-time')){
+        for(const sibling of timeBox.children)if(!sibling.contains(node))sibling.classList.add('task-away');
+      }
+    }
+    if(!section&&node.id==='preset')pro=true;
     sync();
     for(let p=node.parentElement;p&&p!==ws;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
     search.close();node.scrollIntoView({block:'nearest'});node.focus({preventScroll:true});
@@ -890,8 +969,8 @@ export function mountWorkspace(api){
     const start=emptyStart[sheet.module];
     empty.hidden=!start||sheet.elements.length>0;
     if(sheet.id!==sheetKey){
-      sheetKey=sheet.id;rightPreference=window.innerWidth>=1400&&['LINK','TIME','PLAN'].includes(sheet.module);leftVisible=primaryPanel.has(sheet.module)||(sheet.module==='LINK'&&window.innerWidth>=1450);focusRestore=null;
-      select(sheet.module==='LINK'?'draw':'data');
+      sheetKey=sheet.id;rightPreference=innerWidth>=1400;leftVisible=primaryPanel.has(sheet.module);focusRestore=null;menuFor(sheet.module);
+      select(pro?'data':'home');
       for(const section of left.querySelectorAll('details[open]'))section.open=false;
       if(sheet.module==='LINK')document.getElementById('layerTools').open=true;
     }
@@ -925,36 +1004,36 @@ export function mountWorkspace(api){
     drawings.hidden=specialized||!pro;
     document.getElementById('drawingPalette').hidden=specialized;
     const module=sheet.module;for(const [id,m] of [['linkQuick','LINK'],['structureQuick','STRUCTURE'],['flowQuick','FLOW'],['freeQuick','FREE'],['infoQuick','INFO']])document.getElementById(id).hidden=module!==m;
-    const rect=document.querySelector('[data-tool=rect]'),connect=document.querySelector('[data-tool=connect]');rect.hidden=module==='INFO';connect.hidden=module==='INFO'||module==='LINK'&&!pro;rect.lastChild.nodeValue=({LINK:'Об’єкт',STRUCTURE:'Посада',FLOW:'Дія'}[module]??'Блок');connect.lastChild.nodeValue=({STRUCTURE:'Підпорядкування',FLOW:'Перехід',LINK:'Проста лінія'}[module]??'Зв’язок');
+    const rect=document.querySelector('[data-tool=rect]'),connect=document.querySelector('[data-tool=connect]');rect.hidden=module==='INFO';connect.hidden=module==='INFO'||module==='LINK'&&!pro;rect.lastChild.nodeValue=({LINK:'Об’єкт',STRUCTURE:'Посада',FLOW:'Дія'}[module]??'Блок');Array.from(connect.childNodes).find(n=>n.nodeType===3).nodeValue=({STRUCTURE:'Підпорядкування',FLOW:'Перехід',LINK:'Проста лінія'}[module]??'Зв’язок');
     document.getElementById('shapePicker').hidden=module==='INFO'&&!pro;document.getElementById('quickImage').hidden=!['FREE','INFO'].includes(module);document.getElementById('structureChild').disabled=available.length!==1||available[0]?.fact?.kind!=='entity';
     document.getElementById('planPalette').hidden=sheet.module!=='PLAN';
     document.getElementById('timePalette').hidden=sheet.module!=='TIME';
     document.getElementById('timeQuickEdit').disabled=available.length!==1||available[0]?.kind!=='time';
-    const timeView=document.getElementById('timeQuickView');timeView.lastChild.nodeValue=sheet.timelineView==='lanes'?'Хронологічні картки':sheet.timelineView==='cards'?'Шкала часу':'Тематичні смуги';
+    const timeView=document.getElementById('timeQuickView');Array.from(timeView.childNodes).find(n=>n.nodeType===3).nodeValue=sheet.timelineView==='lanes'?'Хронологічні картки':sheet.timelineView==='cards'?'Шкала часу':'Тематичні смуги';
     document.getElementById('geoPalette').hidden=sheet.module!=='GEO';
     document.getElementById('infoQuickChart').hidden=sheet.module!=='INFO';
     document.getElementById('entityTools').hidden=specialized||(!pro&&!['LINK','STRUCTURE'].includes(sheet.module));
     document.getElementById('snapOptions').hidden=!pro;
     sectionCaption.textContent=descriptions[module][0];context.hidden=!hasSelection;const one=available.length===1?available[0]:null;contextTitle.textContent=one?(api.label(api.project(),one)||'Об’єкт'):available.length+' об’єктів';contextMeta.textContent=one?((one.kind==='shape'?({person:'Особа',round:'Картка',document:'Документ'}[one.shape]??'Фігура'):({connector:'Зв’язок',time:'Подія',geo:'Геооб’єкт',planMark:'Елемент плану',visual:'Діаграма',rasterImage:'Зображення',flowLane:'Доріжка',group:'Група'}[one.kind]??'Об’єкт'))+' · '+(sheet.layers.find(l=>l.id===one.layerId)?.name??'')):'Групове виділення';contextIcon.replaceChildren(icon(one?.kind==='shape'&&one.shape==='person'?'person':module));contextAction.hidden=!one||!['shape','time','visual','geo','planMark','group'].includes(one.kind);contextAction.disabled=!!one&&sheet.layers.find(l=>l.id===one.layerId)?.locked===true;
-    if(innerWidth<1100&&rightPreference)leftVisible=false;
-    const rightOpen=rightPreference;
-    const hints={
-      LINK:['Картка й фото','Двічі клацніть картку, щоб додати фото та опис.','Зв’язок','Тягніть «+» від однієї картки до іншої.'],
-      PLAN:['Розміри','Виберіть відрізок відомої довжини інструментом «Масштаб».','Прив’язка','Shift вирівнює стіну. Alt тимчасово вимикає прив’язку.'],
-      TIME:['Редагування','Двічі клацніть подію або порожнє місце, щоб створити нову.','Вигляд','Оберіть тематичні смуги, шкалу або порівняння періодів.']
-    };
-    noSelection.replaceChildren();
-    const help=hints[module]??['Вибір','Клацніть об’єкт, щоб змінити його властивості.'];
-    for(let i=0;i<help.length;i+=2)noSelection.append(el('strong',help[i]),el('span',help[i+1]));
-    noSelection.append(el('strong','Навігація'),el('span','Колесо змінює масштаб. Перетягуйте порожнє місце, щоб пересуватися.'));
+    const rightOpen=rightPreference&&hasSelection;
+    properties.disabled=!hasSelection;
+    properties.title=properties.disabled?'Спочатку виберіть об’єкт на полотні':'Властивості вибраного';
+    if(innerWidth<1100&&rightOpen)leftVisible=false;
+    nav.hidden=!pro||active==='home';
     ws.dataset.module=module;
     right.hidden=!rightOpen;inspector.hidden=!hasSelection&&!pro;
-    noSelection.hidden=hasSelection||pro;
+    noSelection.hidden=true;
     inspector.children[1].hidden=!available.some(e=>e.kind==='shape')&&!pro;
     inspector.children[2].hidden=inspector.children[1].hidden;
     inspector.children[3].hidden=!pro;
     indexCards(sheet,one);
     if(rightOpen)paintDetails(one,sheet,pro);else paintDetails(null,sheet,pro);
+    if(!pro){
+      inspector.children[0].hidden=true;
+      inspector.children[1].hidden=available.length<2||!available.every(e=>e.kind==='shape');
+      inspector.children[2].hidden=true;
+      if(available.length>1)contextAction.hidden=true;
+    }else inspector.children[0].hidden=false;
     document.getElementById('rev').hidden=!pro;
     ws.classList.toggle('hide-left',!leftVisible);ws.classList.toggle('inspector-open',rightOpen);
     panels.setAttribute('aria-pressed',String(leftVisible));

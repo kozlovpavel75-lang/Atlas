@@ -1,3 +1,4 @@
+import {fontExtras} from './text-selection.mjs';
 import {frameBounds} from './composition.mjs';
 import {renderMedia,pngForExport} from './media.mjs';
 import {renderVisual,visualWarnings} from './info-free-render.mjs';
@@ -43,7 +44,7 @@ function connectionLabel(points,text,confidence,score,{measure,viewport,obstacle
  const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(194,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?17:0);
  const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles});if(!position)return '';
  const {x,y}=position;register(position);
- return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51'})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
+ return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51',...fontExtras(paint)})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
 }
 function shape(g,k,a){
  if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
@@ -82,7 +83,7 @@ function minimalCard(e,b,id,title,measure,editor,defs,warnings,lowDetail=false,p
   out+=frameShape({fill:'none',stroke:safeColor(style.stroke,'#315b71'),'stroke-width':Math.min(e.appearance?.strokeWidth??1.4,size/12),'pointer-events':'none'});
  }
  const ink=safeColor(style.ink,'#172d3f');
- if(!lowDetail||fontSize*pixelsPerUnit>=8)out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle','font-size':fontSize,'font-weight':weight,fill:ink,stroke:contrastOutline(ink),'stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
+ if(!lowDetail||fontSize*pixelsPerUnit>=8)out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle',...fontExtras(e.appearance,editor),'font-size':fontSize,'font-weight':weight,fill:ink,stroke:contrastOutline(ink),'stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
  return out;
 }
 function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
@@ -120,7 +121,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const overrides=new Map((e.appearance?.cardText??[]).map(t=>[t.part,t]));
  const styleFor=(part,size,weight,color=ink)=>{
    const t=overrides.get(part)??{size,weight,ink:color};
-   return {...t,metric:fontMeasure(measure,t.size,t.weight),attrs:{'font-size':t.size,'font-weight':t.weight,fill:t.ink}};
+   return {...t,metric:fontMeasure(measure,t.size,t.weight),attrs:{...fontExtras(t,editor,part),'font-size':t.size,'font-weight':t.weight,fill:t.ink}};
  };
  const cat=styleFor('category',11,600),cert=styleFor('badge',10,600,badge?.ink),sources=styleFor('sources',11,400);
  const footH=Math.max(17,badge?cert.size*1.25+4:0,footerLabel?sources.size*1.25+3:0);
@@ -129,7 +130,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,(bodyEnd-y)/1.35));
  const titleWeight=e.appearance?.fontWeight??700,titleMetric=fontMeasure(measure,titleSize,titleWeight),titleStep=titleSize*1.18;
  const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(0,Math.floor((bodyEnd-y)/titleStep))));
- out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
+ out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{...fontExtras(e.appearance,editor),'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
  if(titleFit.overflow)warnings.push('Card title overflow: '+e.id);
  let start=y+titleFit.lines.length*titleStep+5;
  const catH=Math.max(18,cat.size*1.25+4);
@@ -391,7 +392,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       const contour=k==='text'&&!photo?(sheet.module==='LINK'
         ?{stroke:contrastOutline(ink),'stroke-width':Math.min(4,fontSize*.18),'stroke-linejoin':'round','paint-order':'stroke fill'}
         :textContour(ink,sheet.backgrounds,target,fontSize)):{};
-      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${stripe}${(title?[title]:visibleLines).map((s,i,all)=>label(textX,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':align,fill:ink,'font-weight':fontWeight,'font-size':fontSize,...contour})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${stripe}${(title?[title]:visibleLines).map((s,i,all)=>label(textX,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':align,fill:ink,'font-weight':fontWeight,'font-size':fontSize,...fontExtras(e.appearance,editor),...contour})).join('')}</g></g>`);
     }
     if(sheet.module==='LINK'&&layer.length>cardStart)
       cardLayers.push('<g opacity="'+opacity(l.opacity)+'">'+layer.splice(cardStart).join('')+'</g>');

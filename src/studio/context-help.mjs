@@ -86,6 +86,7 @@ explain('geo-rectangle geo-arrow','Вкажіть початкову й кінц
 explain('time-scale timeQuickView','Показує події на пропорційній шкалі. Для зміни масштабу утримуйте Ctrl і прокручуйте коліщатко.');
 explain('time-density','Допомагає побачити періоди концентрації подій. Перевірте фільтри дат перед порівнянням.');
 explain('time-compare','Зіставте події на одній часовій осі. Уточніть межі періоду для детального огляду.');
+explain('textMarquee','Протягніть рамку по написах навіть усередині картки. Ctrl додає інші написи. Виберіть розмір у панелі, що з’явиться. Esc завершує.');
 const tip=document.createElement('div');
 tip.id='atlas-context-tip';tip.role='tooltip';tip.hidden=true;
 const style=document.createElement('style');
