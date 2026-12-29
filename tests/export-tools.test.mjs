@@ -58,3 +58,35 @@ test('Draw.io export preserves multiline whitespace in XML attributes rather tha
  const p=createProject('P','FLOW'),s=p.sheets[0];s.elements=[{id:'node',kind:'shape',shape:'rect',label:'A\nB\tC',layerId:s.layers[0].id,geometry:{x:0,y:0,w:100,h:80},resourceIds:[]}];assert.match(drawio(p,s.id),/value="A&#10;B&#9;C"/);
  s.elements[0].label='x'.repeat(1001);assert.throws(()=>graphML(p,s.id),/1000 characters/);
 });
+
+import {outputSize,sizedSvg} from '../src/core/export-tools.mjs';
+import {papers,screens,sizeLabel} from '../src/core/composition.mjs';
+test('screen presets provide exact landscape and portrait output without changing the viewBox',()=>{
+ const svg='<svg viewBox="10 20 780 480" width="780" height="480"><image width="50" height="60"/></svg>';
+ const widths=[1920,2560,3840,5120,6144,7680];
+ assert.deepEqual(Object.keys(screens).map(id=>outputSize(id).width),widths);
+ for(const id of Object.keys(screens)){
+  const {width,height}=outputSize(id);
+  assert.equal(width*9,height*16);
+  assert.deepEqual(outputSize(id,false),{width:height,height:width});
+  assert.deepEqual(rasterSize({...b,w:16,h:9},width),{width,height});
+  const result=sizedSvg(svg,id,true);
+  assert.ok(result.includes('width="'+width+'" height="'+height+'"'));
+  assert.ok(result.includes('viewBox="10 20 780 480"')&&result.includes('<image width="50" height="60"/>'));
+  assert.ok(sizeLabel(id).includes(width+' × '+height));
+ }
+ assert.equal(sizedSvg(svg,'native',false),svg);
+ assert.throws(()=>rasterSize({...b,w:1,h:1},8192));
+});
+test('A5 through A0 retain physical SVG size, raster resolution and vector paper size',()=>{
+ assert.deepEqual(papers,['A5','A4','A3','A2','A1','A0']);
+ for(const id of papers)for(const land of [true,false]){
+  const [page]=printTiles(b,{paper:id,landscape:land});
+  const mm=[page.pw,page.ph].map(v=>Math.round(v*25.4/72));
+  const [width,height]=mm.map(v=>Math.round(v*150/25.4));
+  assert.deepEqual(outputSize(id,land,150),{width,height});
+  assert.ok(sizedSvg('<svg width="1" height="2"></svg>',id,land).includes('width="'+mm[0]+'mm" height="'+mm[1]+'mm"'));
+ }
+ assert.deepEqual(outputSize('A4',false,300),{width:2480,height:3508});
+ assert.throws(()=>outputSize('A0',true,300),/DPI/);
+});

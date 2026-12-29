@@ -1,7 +1,9 @@
+import {papers,screens,sizeLabel} from '../core/composition.mjs';
+import {outputSize,sizedSvg,rasterLimit} from '../core/export-tools.mjs';
 import {backgroundData} from './media-panel.mjs';
 import {renderSheet} from '../core/render.mjs';
 import {preflight} from '../core/review.mjs';
-import {matchDiagramWords,detectDiagram,officePicture,labelTable,printTiles,rasterSize,rasterPdf,graphML,drawio,readGraphML,insertGraph,cropExportSvg,maxRasterWidth,editableGraph} from '../core/export-tools.mjs';
+import {matchDiagramWords,detectDiagram,officePicture,labelTable,printTiles,rasterSize,rasterPdf,graphML,drawio,readGraphML,insertGraph,cropExportSvg,editableGraph} from '../core/export-tools.mjs';
 import {parseDatabasePackage,insertDatabasePackage} from '../core/package-import.mjs';
 async function logoToPng(dataUrl){
  if(typeof dataUrl!=='string'||!dataUrl.startsWith('data:image/'))return undefined;
@@ -16,7 +18,7 @@ async function logoToPng(dataUrl){
   return canvas.toDataURL('image/png');
  }catch{return undefined;}
 }
-async function rasterize(svg,width,height,type){if(width>8192||height>8192||width*height>24000000)throw Error('Зображення завелике');const doc=new DOMParser().parseFromString(svg,'image/svg+xml'),root=doc.documentElement;if(root.localName!=='svg'||doc.querySelector('parsererror'))throw Error('Некоректний SVG');root.setAttribute('width',String(width));root.setAttribute('height',String(height));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)],{type:'image/svg+xml'})),im=new Image();try{im.src=url;await im.decode();if(svg.includes('data:image/'))await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');if(type==='image/jpeg'){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,width,height);}ctx.drawImage(im,0,0,width,height);return new Uint8Array(await (await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Не вдалося створити зображення')),type,.92))).arrayBuffer());}finally{URL.revokeObjectURL(url);}}
+async function rasterize(svg,width,height,type){if(width>8192||height>8192||width*height>rasterLimit)throw Error('Зображення завелике');const doc=new DOMParser().parseFromString(svg,'image/svg+xml'),root=doc.documentElement;if(root.localName!=='svg'||doc.querySelector('parsererror'))throw Error('Некоректний SVG');root.setAttribute('width',String(width));root.setAttribute('height',String(height));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)],{type:'image/svg+xml'})),im=new Image();try{im.src=url;await im.decode();if(svg.includes('data:image/'))await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');if(type==='image/jpeg'){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,width,height);}ctx.drawImage(im,0,0,width,height);return new Uint8Array(await (await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Не вдалося створити зображення')),type,.92))).arrayBuffer());}finally{URL.revokeObjectURL(url);}}
 export function rasterMapSnapshot(api,format,enabled,preview=false,sheetId=api.sheet().id){
  if(!enabled||!['PNG','JPG','PPTX','DOCX','SVG','PDF','PDF-вектор'].includes(format)||(api.history?.().project.sheets.find(s=>s.id===sheetId)??api.sheet()).module!=='GEO')return;
  const map=api.visibleMap?.(sheetId);
@@ -37,9 +39,74 @@ export function exportMapSnapshots(api,format,enabled,preview,ids){
  if(!['GraphML','Draw.io'].includes(format))ids.forEach(visit);
  return snapshots;
 }
-export function mountExport(api){const panel=document.createElement('details');panel.innerHTML=`<summary>Експорт та друк</summary><p class="hint">SVG — векторний. PNG/JPG — растрові. PDF — векторні сторінки з полями 10 мм. Вбудовані зображення й частина ефектів залишаються растровими. Доступний окремий растровий режим. Для PNG/JPG, SVG та PDF з OSM зберігається видима ділянка карти. Draw.io/GraphML — тільки прості редаговані блоки й стрілки без оформлення, джерел, груп і карток.</p><select id="ex-format" class="full"><option>SVG</option><option>PNG</option><option>JPG</option><option value="PDF-вектор">PDF · векторний</option><option value="PDF">PDF · растровий</option><option>GraphML</option><option>Draw.io</option><option value="PPTX">PowerPoint · зображення</option><option value="DOCX">Word · зображення</option><option value="XLSX">Excel · підписи</option><option value="CSV">CSV · підписи</option><option value="JSON">JSON · підписи</option></select><label>Ширина PNG/JPG та Office (px)<input id="ex-width" type="number" value="2400" min="100" max="8192" class="full"></label><label><input id="ex-osm" type="checkbox" checked> Карти з OSM · остання переглянута ділянка</label><details><summary>PDF · параметри друку</summary><select id="ex-paper" class="full"><option>A4</option><option>A3</option><option>A5</option><option>A2</option><option>A1</option><option>A0</option></select><label><input type="checkbox" id="ex-landscape"> Альбомна</label><select id="ex-dpi" class="full"><option>96</option><option selected>150</option><option>300</option></select><select id="ex-mode" class="full"><option value="fit">Один аркуш на сторінку</option><option value="tile">Розбити на сторінки</option></select><label>Масштаб плиток (96 од. = 1 дюйм)<input id="ex-scale" type="number" min="0.01" max="10" step="0.1" value="1" class="full"></label><label>Перекриття плиток (мм)<input id="ex-overlap" type="number" min="0" max="10" step="1" value="0" class="full"></label><label><input type="checkbox" id="ex-all"> Всі аркуші проєкту</label></details><button id="ex-preview" class="full">Розрахувати розмір / сторінки</button><button id="ex-save" class="full">Експортувати</button><details><summary>Імпорт пакета бази (JSON)</summary><p class="hint">Імпорт об’єктів (entities), фото/логотипів та зв’язків (relationships) із зовнішньої бази на новий аркуш LINK.</p><input id="ex-db-file" type="file" accept=".json,application/json" class="full"><button id="ex-db-import" class="full">Імпортувати пакет JSON</button></details><details><summary>GraphML · імпорт</summary><p class="hint">Один плоский граф, скалярні ключі label, shape, x/y/w/h. Інші конструкції відхиляються. Дані імпортуються як графіка, не підтверджені факти.</p><input id="ex-file" type="file" accept=".graphml,.xml" class="full"><button id="ex-import" class="full">Відкрити GraphML</button></details><details><summary>Схема із зображення</summary><p class="hint">Темні контури на світлому тлі. Перевірте форми блоків і з’єднання. Назви й напрямки задайте вручну.</p><input class="full" type="file" id="ex-picture" accept="image/png,image/jpeg,.svg,.pdf"><label>Сторінка PDF<input id="ex-page" type="number" min="1" max="500" value="1" class="full"></label><button id="ex-scan" class="full">Розпізнати блоки</button></details><pre id="ex-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#ex-'+id),v=id=>$(id).value,result=$('result');let busy=false;const run=f=>async()=>{if(busy)return;busy=true;result.textContent='Зачекайте…';const controls=[...panel.querySelectorAll('button,input,select,textarea')].map(b=>[b,b.disabled]);for(const [b] of controls)b.disabled=true;try{await f();}catch(e){result.textContent=e.message;}finally{busy=false;for(const [b,disabled] of controls)b.disabled=disabled;}};
+export function mountExport(api){const panel=document.createElement('details');panel.innerHTML=`<summary>Експорт та друк</summary><label>Файл<select id="ex-format" class="full"><option>SVG</option><option>PNG</option><option>JPG</option><option value="PDF-вектор">PDF · векторний</option><option value="PDF">PDF · растровий</option><option>GraphML</option><option>Draw.io</option><option value="PPTX">PowerPoint · зображення</option><option value="DOCX">Word · зображення</option><option value="XLSX">Excel · підписи</option><option value="CSV">CSV · підписи</option><option value="JSON">JSON · підписи</option></select></label>
+<div id="ex-visual">
+<label id="ex-imageSize">Розмір<select id="ex-size" class="full"></select></label>
+<label id="ex-pdfSize">Папір<select id="ex-paper" class="full"></select></label>
+<label id="ex-orient"><input type="checkbox" id="ex-landscape" checked> Альбомна орієнтація</label>
+<label id="ex-resolution">Якість друку<select id="ex-dpi" class="full"><option value="96">96 DPI</option><option value="150" selected>150 DPI</option><option value="300">300 DPI</option></select></label>
+<label id="ex-custom">Ширина, px<input id="ex-width" type="number" value="2400" min="100" max="8192" class="full"></label>
+<div id="ex-dimensions" class="hint"></div>
+</div>
+<label id="ex-map"><input id="ex-osm" type="checkbox" checked> Карти з OSM · видима ділянка</label>
+<details id="ex-pdfOptions"><summary>PDF · параметри друку</summary>
+<select id="ex-mode" class="full"><option value="fit">Один аркуш на сторінку</option><option value="tile">Розбити на сторінки</option></select><label>Масштаб плиток (96 од. = 1 дюйм)<input id="ex-scale" type="number" min="0.01" max="10" step="0.1" value="1" class="full"></label><label>Перекриття плиток (мм)<input id="ex-overlap" type="number" min="0" max="10" step="1" value="0" class="full"></label><label><input type="checkbox" id="ex-all"> Всі аркуші проєкту</label></details><button id="ex-preview" class="full">Розрахувати розмір / сторінки</button><button id="ex-save" class="full">Експортувати</button><details><summary>Імпорт пакета бази (JSON)</summary><p class="hint">Імпорт об’єктів (entities), фото/логотипів та зв’язків (relationships) із зовнішньої бази на новий аркуш LINK.</p><input id="ex-db-file" type="file" accept=".json,application/json" class="full"><button id="ex-db-import" class="full">Імпортувати пакет JSON</button></details><details><summary>GraphML · імпорт</summary><p class="hint">Один плоский граф, скалярні ключі label, shape, x/y/w/h. Інші конструкції відхиляються. Дані імпортуються як графіка, не підтверджені факти.</p><input id="ex-file" type="file" accept=".graphml,.xml" class="full"><button id="ex-import" class="full">Відкрити GraphML</button></details><details><summary>Схема із зображення</summary><p class="hint">Темні контури на світлому тлі. Перевірте форми блоків і з’єднання. Назви й напрямки задайте вручну.</p><input class="full" type="file" id="ex-picture" accept="image/png,image/jpeg,.svg,.pdf"><label>Сторінка PDF<input id="ex-page" type="number" min="1" max="500" value="1" class="full"></label><button id="ex-scan" class="full">Розпізнати блоки</button></details><pre id="ex-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Arial" aria-live="polite"></pre>`;document.querySelector('.workspace .panel').append(panel);const $=id=>panel.querySelector('#ex-'+id),v=id=>$(id).value,result=$('result');let busy=false;const run=f=>async()=>{if(busy)return;busy=true;result.textContent='Зачекайте…';const controls=[...panel.querySelectorAll('button,input,select,textarea')].map(b=>[b,b.disabled]);for(const [b] of controls)b.disabled=true;try{await f();}catch(e){result.textContent=e.message;}finally{busy=false;for(const [b,disabled] of controls)b.disabled=disabled;}};
  const options=()=>({paper:v('paper'),landscape:$('landscape').checked,dpi:Number(v('dpi')),mode:v('mode'),scale:Number(v('scale')),overlap:Number(v('overlap'))});
  const isPdf=format=>format.startsWith('PDF');
+ const bitmap=f=>['PNG','JPG','DOCX','PPTX'].includes(f);
+ const orientation=()=>$('landscape').checked;
+ function group(select,title,ids){
+  const g=document.createElement('optgroup');g.label=title;
+  for(const id of ids)g.append(new Option(sizeLabel(id),id));
+  select.append(g);
+ }
+ $('size').add(new Option('Як на аркуші','native'));
+ group($('size'),'Екран',Object.keys(screens));
+ group($('size'),'Папір',papers);
+ $('size').add(new Option('Своя ширина…','custom'));
+ for(const id of papers)$('paper').add(new Option(sizeLabel(id,false),id));
+ let last='SVG';
+ function sync(){
+  const f=v('format'),pdf=isPdf(f),image=bitmap(f)||f==='SVG';
+  if(image&&bitmap(f)&&v('size')==='native')$('size').value='FHD';
+  if(f==='SVG'&&last!=='SVG'&&v('size')==='custom')$('size').value='native';
+  last=f;
+  const id=pdf?v('paper'):v('size'),paper=papers.includes(id),land=orientation();
+  $('size').querySelector('[value="native"]').disabled=f!=='SVG';
+  $('size').querySelector('[value="custom"]').disabled=f==='SVG';
+  $('visual').hidden=!pdf&&!image;$('map').hidden=!pdf&&!image;
+  $('pdfOptions').hidden=!pdf;$('pdfSize').hidden=!pdf;$('imageSize').hidden=pdf;
+  $('custom').hidden=id!=='custom';$('orient').hidden=['native','custom'].includes(id);
+  $('resolution').hidden=!paper||f==='SVG'||f==='PDF-вектор';
+  for(const select of [$('size'),$('paper')])for(const opt of select.options)
+   if(papers.includes(opt.value)||Object.hasOwn(screens,opt.value))opt.text=sizeLabel(opt.value,land);
+  for(const opt of $('dpi').options){
+   try{if(paper)outputSize(id,land,+opt.value);opt.disabled=false;}catch{opt.disabled=true;}
+  }
+  if($('dpi').selectedOptions[0]?.disabled)$('dpi').value='150';
+  let hint='';
+  if(paper&&bitmap(f)){
+   const size=outputSize(id,land,+v('dpi'));hint=size.width+' × '+size.height+' px';
+  }else if(id==='custom')hint='Висота залежить від пропорцій схеми.';
+  else if(image&&id!=='native')hint='Вся схема без обрізання. Пропорції збережено.';
+  $('dimensions').textContent=hint;
+ }
+ function resetSize(){
+  const frame=api.sheet().printFrame,id=frame?.paper;
+  $('paper').value=papers.includes(id)?id:'A4';
+  $('size').value=Object.hasOwn(screens,id)||papers.includes(id)?id:v('format')==='SVG'?'native':'FHD';
+  $('landscape').checked=frame?.landscape??!isPdf(v('format'));
+  sync();
+ }
+ for(const key of ['format','size','paper','landscape','dpi'])$(key).addEventListener('change',()=>{
+  if(key==='format'&&isPdf(v('format'))&&!isPdf(last)&&!api.sheet().printFrame)$('landscape').checked=false;
+  if(key==='format'&&!isPdf(v('format'))&&isPdf(last)&&!api.sheet().printFrame)$('landscape').checked=true;
+  if(key==='size'&&papers.includes(v('size')))$('paper').value=v('size');
+  sync();result.textContent='';
+ });
+ $('size').addEventListener('atlas-frame',resetSize);
+ sync();
+ const pixels=b=>v('size')==='custom'?rasterSize(b,Number(v('width'))):outputSize(v('size'),orientation(),+v('dpi'));
  function plan({preview=false}={}){
   const p=api.history().project,format=v('format'),ids=isPdf(format)&&$('all').checked?p.sheets.map(s=>s.id):[api.sheet().id],opts=options();
   if(isPdf(format)&&ids.length>48)throw Error('PDF обмежено 48 сторінками; експортуйте аркуші частинами');
@@ -53,15 +120,16 @@ export function mountExport(api){const panel=document.createElement('details');p
  $('preview').onclick=run(()=>{
   const t=plan({preview:true}),r=t.sheets[0].r;
   if(isPdf(t.format)){result.textContent='Сторінок: '+t.pages.length+(t.format==='PDF'?' · '+v('dpi')+' DPI':'')+'\n'+t.sheets.map(({id})=>{const a=t.pages.find(p=>p.id===id);return t.p.sheets.find(s=>s.id===id).name+': '+a.columns+' × '+a.rows;}).join('\n');}
-  else if(['PNG','JPG','PPTX','DOCX'].includes(t.format)){const size=rasterSize(r.bounds,Number(v('width')));result.textContent=size.width+' × '+size.height+' px · '+(size.width*size.height/1e6).toFixed(2)+' Мп\nМаксимальна ширина: '+maxRasterWidth(r.bounds)+' px';}
+  else if(['PNG','JPG','PPTX','DOCX'].includes(t.format)){const size=pixels(r.bounds);result.textContent=size.width+' × '+size.height+' px · '+(size.width*size.height/1e6).toFixed(2)+' Мп';}
   else if(['GraphML','Draw.io'].includes(t.format)){const g=editableGraph(t.p,t.ids[0]);result.textContent=g.nodes.length+' блоків · '+g.edges.length+' зв’язків';}
+  else if(t.format==='SVG'&&v('size')!=='native')result.textContent=sizeLabel(v('size'),orientation());
   else result.textContent='Аркуш: '+Math.round(r.bounds.w)+' × '+Math.round(r.bounds.h);
  });
  $('save').onclick=run(async()=>{
   const owner=api.history(),t=plan(),r=t.sheets[0].r,findings=t.sheets.flatMap(({id,r})=>preflight(t.p,id,{rendered:r}));
   // Validate format-specific limits before showing the confirmation.
   if(['GraphML','Draw.io'].includes(t.format))editableGraph(t.p,t.ids[0]);
-  const raster=['PNG','JPG','PPTX','DOCX'].includes(t.format)?rasterSize(r.bounds,Number(v('width'))):null;
+  const raster=['PNG','JPG','PPTX','DOCX'].includes(t.format)?pixels(r.bounds):null;
   if(!confirm('Експортувати '+t.format+'? Видимий вміст може містити приватні дані. '+(Object.keys(t.geoSnapshots).length?'Видима область із підкладкою © OpenStreetMap. ':t.ids.some(id=>t.p.sheets.find(s=>s.id===id)?.module==='GEO')?'Онлайн-підкладка OSM не включається. ':'')+(isPdf(t.format)?'Сторінок: '+t.pages.length+'. Масштаб не є геодезичним. ':['GraphML','Draw.io'].includes(t.format)?'Оформлення, маршрути, легенди, ефекти та картки не переносяться. ':'')+'\n'+findings.slice(0,8).map(f=>f.message).join('\n')+(findings.length>8?'\nІнші попередження: '+(findings.length-8):''))){result.textContent='Експорт скасовано';return;}
   if(!window.atlasStudio)throw Error('Потрібен ATLAS Desktop');
   const unchanged=()=>{if(api.history()!==owner||owner.project!==t.p)throw Error('Проєкт змінився під час експорту');};
@@ -91,7 +159,7 @@ export function mountExport(api){const panel=document.createElement('details');p
    const labels=[...doc.querySelectorAll('text')].filter(el=>!el.closest('defs,clipPath,mask,symbol,[display="none"],[visibility="hidden"],[opacity="0"]')).map(el=>el.textContent.trim()).filter(Boolean);
    data=labelTable(t.format,labels);name='atlas.'+t.format.toLowerCase();
   }else if(raster){data=await rasterize(r.svg,raster.width,raster.height,t.format==='PNG'?'image/png':'image/jpeg');name=t.format==='PNG'?'atlas.png':'atlas.jpg';}
-  else{data=new TextEncoder().encode(t.format==='GraphML'?graphML(t.p,t.ids[0]):t.format==='Draw.io'?drawio(t.p,t.ids[0]):r.svg);name=t.format==='GraphML'?'atlas.graphml':t.format==='Draw.io'?'atlas.drawio':'atlas.svg';}
+  else{data=new TextEncoder().encode(t.format==='GraphML'?graphML(t.p,t.ids[0]):t.format==='Draw.io'?drawio(t.p,t.ids[0]):sizedSvg(r.svg,v('size'),orientation()));name=t.format==='GraphML'?'atlas.graphml':t.format==='Draw.io'?'atlas.drawio':'atlas.svg';}
   unchanged();result.textContent=await window.atlasStudio.exportSvg(data,name)?'Експорт завершено':'Експорт скасовано';
  });
  $('scan').onclick=run(async()=>{

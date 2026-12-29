@@ -1,6 +1,6 @@
 import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
-import {arrangeGraph,modes,formats,dimensions} from '../core/composition.mjs';
+import {arrangeGraph,modes,formats,dimensions,papers,screens,sizeLabel} from '../core/composition.mjs';
 import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
 import {renderSheet,cardSizer} from '../core/render.mjs';
 
@@ -97,8 +97,18 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane','group'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
  const first=targets[0];
  for(const [id,name] of Object.entries(modes))$('dm').add(new Option(name,id));
- for(const key of Object.keys(formats))$('df').add(new Option(key,key));
+ for(const [title,ids] of [['Папір',papers],['Екран',Object.keys(screens)],['Пропорції',Object.keys(formats).filter(k=>k.includes(':'))]]){
+  const group=document.createElement('optgroup');group.label=title;
+  for(const key of ids)group.append(new Option(sizeLabel(key),key));
+  $('df').append(group);
+ }
+ function syncFrame(){
+  for(const opt of $('df').options)if(opt.value)opt.text=sizeLabel(opt.value,$('do').value!=='tall');
+  $('dp').parentElement.hidden=Object.hasOwn(screens,$('df').value);
+ }
+ $('df').oninput=$('do').oninput=syncFrame;
  $('df').value=frame?.paper??'';$('do').value=frame?.landscape===false?'tall':'wide';$('dp').value=frame?.margin??10;
+ syncFrame();
  $('fitLayout').oninput=()=>{
   if($('fitLayout').checked&&$('dm').value==='keep')$('dm').value='auto';
   $('fitHelp').hidden=!$('fitLayout').checked;
@@ -325,7 +335,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    next={...next,elements:next.elements.map(customize)};
    if(next.legendConfig&&Object.keys(legendPatch).length)next.legendConfig={...next.legendConfig,...legendPatch};
    const paper=$('df').value,notes=[];
-   if(paper)next.printFrame={paper,landscape:$('do').value==='wide',margin:$('dp').valueAsNumber};
+   if(paper)next.printFrame={paper,landscape:$('do').value==='wide',margin:Object.hasOwn(screens,paper)?0:$('dp').valueAsNumber};
    else delete next.printFrame;
    const [w,h]=paper?dimensions(next.printFrame):[16,10],m=next.printFrame?.margin??0;
    if(mode!=='keep'){
@@ -389,6 +399,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    const {next,result,notes,paper}=compose($('dm').value);
    if(url)URL.revokeObjectURL(url);
    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
+   if(Object.hasOwn(screens,paper))notes.push(sizeLabel(paper,next.printFrame.landscape));
    if(/^A/.test(paper)){
     const sizes=next.elements.filter(e=>e.kind==='shape').map(e=>e.appearance?.fontSize??14);
     if(sizes.length){const pt=Math.min(...sizes)*dimensions(next.printFrame)[0]*72/25.4/result.bounds.w;notes.push('Заголовки ≈ '+pt.toFixed(1)+' pt'+(pt<8?' · дрібний друк!':''));}

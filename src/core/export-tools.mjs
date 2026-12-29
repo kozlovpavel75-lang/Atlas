@@ -1,4 +1,4 @@
-import {formats} from './composition.mjs';
+import {formats,papers,screens} from './composition.mjs';
 import {uuid} from './ids.mjs';
 import {resolvedLabel} from './project.mjs';
 const fail=m=>{throw Error(m);};
@@ -16,14 +16,34 @@ export function printTiles(bounds,{paper='A4',framed=false,landscape=false,dpi=1
  const count=(length,tile,step)=>length<=tile?1:1+Math.ceil((length-tile)/step-1e-12),cols=mode==='fit'?1:count(bounds.w,tileW,stepX),rows=mode==='fit'?1:count(bounds.h,tileH,stepY);
  if(rows*cols>48)fail('Print limit: 48 pages; decrease scale');const pages=[];for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const b={x:bounds.x+i*stepX,y:bounds.y+j*stepY,w:Math.min(tileW,bounds.w-i*stepX),h:Math.min(tileH,bounds.h-j*stepY)};const dw=b.w*zoom,dh=b.h*zoom;pages.push({bounds:b,pw,ph,x:mode==='fit'?Math.max(0,(pw-dw)/2):margin,y:mode==='fit'?Math.max(0,(ph-dh)/2):margin,w:dw,h:dh,pixelWidth:Math.max(1,Math.round(dw*dpi/72)),pixelHeight:Math.max(1,Math.round(dh*dpi/72)),row:j+1,column:i+1,rows,columns:cols});}return pages;
 }
+export const rasterLimit=36000000;
+export function outputSize(id,landscape=true,dpi=150){
+ if(Object.hasOwn(screens,id)){
+  const [,w,h]=screens[id];
+  return landscape?{width:w,height:h}:{width:h,height:w};
+ }
+ if(!papers.includes(id)||![96,150,300].includes(dpi))fail('Перевірте формат і роздільну здатність');
+ const [w,h]=formats[id].map(mm=>Math.round(mm*dpi/25.4));
+ if(w*h>rasterLimit||Math.max(w,h)>8192)fail('Зменште DPI або виберіть векторний PDF');
+ return landscape?{width:h,height:w}:{width:w,height:h};
+}
+// Keep the original viewBox. A different target aspect adds space at the
+// edges instead of cropping the diagram or distorting maps and photos.
+export function sizedSvg(svg,id,landscape){
+ if(!papers.includes(id)&&!Object.hasOwn(screens,id))return svg;
+ const paper=papers.includes(id);
+ const {width,height}=paper?{width:formats[id][landscape?1:0]+'mm',height:formats[id][landscape?0:1]+'mm'}:outputSize(id,landscape);
+ return svg.replace(/^<svg\b[^>]*>/,root=>root.replace(/\s(?:width|height|preserveAspectRatio)="[^"]*"/g,'').slice(0,-1)+
+  ' width="'+width+'" height="'+height+'" preserveAspectRatio="xMidYMid meet">');
+}
 export function maxRasterWidth(bounds){
  if(!exportBounds(bounds))fail('Invalid raster bounds');
  const ratio=bounds.h/bounds.w;
- let width=Math.min(8192,Math.floor(8192/ratio),Math.floor(Math.sqrt(24000000/ratio)));
- while(width>0&&(Math.max(1,Math.round(width*ratio))>8192||width*Math.max(1,Math.round(width*ratio))>24000000))width--;
+ let width=Math.min(8192,Math.floor(8192/ratio),Math.floor(Math.sqrt(rasterLimit/ratio)));
+ while(width>0&&(Math.max(1,Math.round(width*ratio))>8192||width*Math.max(1,Math.round(width*ratio))>rasterLimit))width--;
  return width;
 }
-export function rasterSize(bounds,width){if(!exportBounds(bounds)||!Number.isInteger(width)||width<100||width>8192)fail('Invalid raster width');const height=Math.max(1,Math.round(width*bounds.h/bounds.w));if(height>8192||width*height>24000000){const max=maxRasterWidth(bounds);fail('Raster exceeds 24 MP / 8192 px. '+(max>=100?'Maximum width: '+max+' px':'Use SVG or PDF'));}return {width,height};}
+export function rasterSize(bounds,width){if(!exportBounds(bounds)||!Number.isInteger(width)||width<100||width>8192)fail('Invalid raster width');const height=Math.max(1,Math.round(width*bounds.h/bounds.w));if(height>8192||width*height>rasterLimit){const max=maxRasterWidth(bounds);fail('Raster exceeds 36 MP / 8192 px. '+(max>=100?'Maximum width: '+max+' px':'Use SVG or PDF'));}return {width,height};}
 // Change only the root viewport; the original layout, map scale, labels,
 // paint coordinates and nested component viewBoxes must remain identical.
 export function cropExportSvg(rendered,bounds){
@@ -36,7 +56,7 @@ export function cropExportSvg(rendered,bounds){
 }
 // PDF 1.4, independent JPEG image XObjects, no metadata, scripts, links or attachments.
 function jpegSize(b){if(!(b instanceof Uint8Array)||b.length<16||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)fail('Expected JPEG');let i=2;while(i+4<b.length){if(b[i++]!==255)fail('Invalid JPEG marker');while(b[i]===255)i++;const m=b[i++];if(m===218||m===217)break;const n=b[i]*256+b[i+1];if(n<2||i+n>b.length)fail('Invalid JPEG segment');if([192,193,194].includes(m)){if(n<8||b[i+2]!==8||b[i+7]!==3)fail('Expected 8-bit RGB JPEG');return {width:b[i+5]*256+b[i+6],height:b[i+3]*256+b[i+4]};}i+=n;}fail('Missing JPEG dimensions');}
-export function rasterPdf(pages){if(!Array.isArray(pages)||!pages.length||pages.length>48)fail('Invalid PDF pages');let length=0;const chunks=[],offsets=[0],push=b=>{const data=typeof b==='string'?enc(b):b;length+=data.byteLength;if(length>80*1024*1024)fail('PDF exceeds 80 MiB');chunks.push(data);};const obj=(id,body,stream)=>{offsets[id]=length;push(id+' 0 obj\n'+body);if(stream){push('\nstream\n');push(stream);push('\nendstream');}push('\nendobj\n');};const number=n=>Number(n.toFixed(4));push('%PDF-1.4\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>');for(const [i,p] of pages.entries()){const {pw,ph,x,y,w,h,jpeg}=p;if(![pw,ph,x,y,w,h].every(Number.isFinite)||pw<=0||ph<=0||pw>2000||ph>2000||x<0||y<0||w<=0||h<=0||x+w>pw+.001||y+h>ph+.001)fail('Invalid PDF page placement');const d=jpegSize(jpeg);if(!d.width||!d.height||d.width*d.height>24000000)fail('JPEG size limit');const id=3+i*3;obj(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+number(pw)+' '+number(ph)+'] /Resources << /XObject << /Im '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>');obj(id+1,'<< /Type /XObject /Subtype /Image /Width '+d.width+' /Height '+d.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>',jpeg);const content=enc('q '+number(w)+' 0 0 '+number(h)+' '+number(x)+' '+number(ph-y-h)+' cm /Im Do Q\n');obj(id+2,'<< /Length '+content.length+' >>',content);}const xref=length;push('xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');const result=new Uint8Array(length);let at=0;for(const b of chunks){result.set(b,at);at+=b.length;}return result;}
+export function rasterPdf(pages){if(!Array.isArray(pages)||!pages.length||pages.length>48)fail('Invalid PDF pages');let length=0;const chunks=[],offsets=[0],push=b=>{const data=typeof b==='string'?enc(b):b;length+=data.byteLength;if(length>80*1024*1024)fail('PDF exceeds 80 MiB');chunks.push(data);};const obj=(id,body,stream)=>{offsets[id]=length;push(id+' 0 obj\n'+body);if(stream){push('\nstream\n');push(stream);push('\nendstream');}push('\nendobj\n');};const number=n=>Number(n.toFixed(4));push('%PDF-1.4\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>');for(const [i,p] of pages.entries()){const {pw,ph,x,y,w,h,jpeg}=p;if(![pw,ph,x,y,w,h].every(Number.isFinite)||pw<=0||ph<=0||pw>2000||ph>2000||x<0||y<0||w<=0||h<=0||x+w>pw+.001||y+h>ph+.001)fail('Invalid PDF page placement');const d=jpegSize(jpeg);if(!d.width||!d.height||d.width*d.height>rasterLimit)fail('JPEG size limit');const id=3+i*3;obj(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+number(pw)+' '+number(ph)+'] /Resources << /XObject << /Im '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>');obj(id+1,'<< /Type /XObject /Subtype /Image /Width '+d.width+' /Height '+d.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>',jpeg);const content=enc('q '+number(w)+' 0 0 '+number(h)+' '+number(x)+' '+number(ph-y-h)+' cm /Im Do Q\n');obj(id+2,'<< /Length '+content.length+' >>',content);}const xref=length;push('xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');const result=new Uint8Array(length);let at=0;for(const b of chunks){result.set(b,at);at+=b.length;}return result;}
 // Narrow editable graph profile. Do not silently drop visible unsupported elements.
 const shapes=['rect','round','ellipse','diamond','text'];
 export function editableGraph(p,id){

@@ -1,3 +1,4 @@
+import {sizedSvg} from '../core/export-tools.mjs';
 import {mountQuickEdit} from './quick-edit.mjs';
 import {openDesign} from './design.mjs';
 import {collectSheets,pasteSheets,executeSheetOperation,executeLayerOperation,sheetDependencies} from '../core/project-workspace.mjs';
@@ -390,10 +391,7 @@ function draw(){
   const defaults=JSON.stringify([active.id,active.printFrame]);
   if(defaults!==printDefaults&&$('ex-paper')&&$('ex-landscape')){
     printDefaults=defaults;
-    if(/^A[0-5]$/.test(active.printFrame?.paper)){
-      $('ex-paper').value=active.printFrame.paper;
-      $('ex-landscape').checked=active.printFrame.landscape;
-    }
+    $('ex-size')?.dispatchEvent(new Event('atlas-frame'));
   }
   const visible=visibleElementIds(active,{includeTransparent:true});selected=selected.filter(id=>visible.has(id));if(inlineId&&!selected.includes(inlineId))cancelInline();
   $('title').textContent=history.project.title;
@@ -1501,7 +1499,7 @@ if(native){
 for(const [id,fn] of Object.entries(buttons))$(id).onclick=()=>act(fn);
 if(native){
   $('demo').onclick=()=>{ $('nativeOptions').open=false;void replaceProject(buttons.demo); };
-  $('export').onclick=()=>void nativeAction(async()=>{const geoSnapshots=exportMapSnapshots({sheet,history:()=>history,visibleMap:visibleExportMap},'SVG',true,false,[sheetId]);const r=renderSheet(history.project,sheet().id,{target:'export',measure,geoSnapshots});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(r.svg),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
+  $('export').onclick=()=>void nativeAction(async()=>{const geoSnapshots=exportMapSnapshots({sheet,history:()=>history,visibleMap:visibleExportMap},'SVG',true,false,[sheetId]);const r=renderSheet(history.project,sheet().id,{target:'export',measure,geoSnapshots});const findings=preflight(history.project,sheet().id,{rendered:r});if(findings.length&&!confirm('Передекспортні попередження ('+findings.length+'):\n'+findings.slice(0,8).map(f=>f.message).join('\n')+'\nДокладніше — панель перевірки. Продовжити?'))return;const saved=await native.exportSvg(new TextEncoder().encode(sizedSvg(r.svg,sheet().printFrame?.paper,sheet().printFrame?.landscape)),'atlas-sheet.svg');if(saved)status('Експорт завершено');});
 }
 function setTool(next,{keepGesture=false}={}){
   if(gesture&&!keepGesture)cancelGesture();canvasMenu.close();

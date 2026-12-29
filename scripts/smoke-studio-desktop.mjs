@@ -318,6 +318,11 @@ try {
   await window.locator('#ex-mode').selectOption('fit');
   await window.locator('#ex-overlap').fill('0');
   await window.locator('#ex-format').selectOption('PNG');
+  await window.locator('#ex-size').selectOption('8K');
+  await window.locator('#ex-landscape').check();
+  await window.locator('#ex-preview').click();
+  match(await window.locator('#ex-result').innerText(),/7680 × 4320/);
+  await window.locator('#ex-size').selectOption('custom');
   await window.locator('#ex-width').fill('1200');
   await saveExport();
   const png=await readFile(paths.png);equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');equal(png.readUInt32BE(16),1200);
@@ -445,6 +450,7 @@ try {
   const exportSettings=window.locator('#ex-save').locator('xpath=ancestor::details[1]');
   if(!await exportSettings.evaluate(e=>e.open))await exportSettings.locator('summary').first().click();
   await window.locator('#ex-format').selectOption('PNG');
+  await window.locator('#ex-size').selectOption('custom');
   await window.locator('#ex-width').fill('1200');
   await waitForMap();
   await saveExport();

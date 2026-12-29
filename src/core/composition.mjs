@@ -2,6 +2,20 @@ import {anchorPoint,routeClear} from './routing.mjs';
 import {buildGraph} from './graph-intelligence.mjs';
 import {graphLayoutPins,clusterLayout,radialLayout,layeredLayout,forceLayout} from './graph-layout.mjs';
 export const formats={A5:[148,210],A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189],'16:9':[180,320],'16:10':[200,320],'4:3':[240,320]};
+export const screens=Object.freeze({
+ FHD:['Full HD',1920,1080],QHD:['QHD (2K)',2560,1440],'4K':['4K UHD',3840,2160],
+ '5K':['5K',5120,2880],'6K':['6K',6144,3456],'8K':['8K UHD',7680,4320]
+});
+export const papers=Object.keys(formats).filter(k=>/^A[0-5]$/.test(k));
+// Screen presets share the existing 16:9 drawing frame. Pixel density is
+// applied only at export, independently of drawing units and print margins.
+for(const id of Object.keys(screens))formats[id]=formats['16:9'];
+export function sizeLabel(id,landscape=true){
+ const screen=screens[id];
+ if(!screen&&!papers.includes(id))return id;
+ const [w,h]=screen?screen.slice(1):[...formats[id]].reverse();
+ return (screen?screen[0]:id)+' · '+(landscape?w+' × '+h:h+' × '+w)+(screen?' px':' мм');
+}
 export const modes={keep:'Поточне',auto:'Автоматично',circle:'Коло',ellipse:'Еліпс',star:'Центр і коло',radial:'Кільця',tree:'Ієрархія ↓',side:'Ієрархія →',layered:'За відстанню',cluster:'Спільноти',force:'Органічне',grid:'Сітка',line:'За рядками',column:'За стовпцями'};
 export function dimensions(f){
  if(!f||!Object.hasOwn(formats,f.paper)||typeof f.landscape!=='boolean'||!Number.isFinite(f.margin)||f.margin<0||f.margin>50)throw Error('Перевірте формат і поля (0–50 мм)');
