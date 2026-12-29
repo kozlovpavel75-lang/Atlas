@@ -121,3 +121,20 @@ test('timeline titles, printed output and grouped undo in all card views',()=>{
   h.undo();assert.ok(h.project.sheets[0].elements.every(e=>!e.appearance));
  }
 });
+
+import {lessons,matches} from '../src/studio/guide-lessons.mjs';
+import {illustration} from '../src/studio/guide-figures.mjs';
+import {isStudioAsset} from '../desktop/studio-assets.cjs';
+test('offline guide covers every canvas, with illustrations and searchable steps',()=>{
+ for(const file of ['guide','guide-lessons','guide-figures'])assert.ok(isStudioAsset('/studio/'+file+'.mjs'));
+ const ids=new Set(lessons.map(l=>l.id));
+ assert.equal(ids.size,lessons.length);
+ for(const id of ['LINK','GEO','TIME','STRUCTURE','FLOW','PLAN','INFO','FREE','causes'])assert.ok(ids.has(id));
+ for(const l of lessons)for(const [i,[title,body]] of l.steps.entries()){
+  assert.ok(title&&body&&l.result);
+  assert.match(illustration(l.id,i),/<text /);
+ }
+ assert.deepEqual(lessons.filter(l=>matches('размер ШРИФТА',Object.values(l))).map(l=>l.id),['type']);
+ assert.ok(matches('зв’язків',"Граф зв'язків"));
+ assert.equal(illustration('type',1,21).split('font-size="21"').length-1,3);
+});

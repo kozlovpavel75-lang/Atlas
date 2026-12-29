@@ -1,5 +1,3 @@
-ATLAS Engineering dev.55
+ATLAS Engineering dev.56
 Standard + Portable x64
-Guided tools, contextual inspector and marquee formatting.
-Wait for complete map fixtures before testing export in both packaged editions.
-Place menus after scrollbar layout and check final dimensions at each Windows scale.
+Illustrated Ukrainian manual with contextual F1, offline search and interactive text example.

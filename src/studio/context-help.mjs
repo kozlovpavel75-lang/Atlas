@@ -1,3 +1,4 @@
+import {mountGuide} from './guide.mjs';
 // Keep help outside project data and exported SVG. The badge has no text
 // node, so command search, shortcuts and button labels remain unchanged.
 const tips=new Map();
@@ -141,9 +142,9 @@ for(const type of ['pointerdown','mousedown','click','dblclick'])window.addEvent
 },true);
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&active){hide();e.preventDefault();e.stopImmediatePropagation();}
- if(e.key==='F1'&&e.target.dataset?.atlasHelp){e.preventDefault();show(e.target,e.target);}
 },true);
 window.addEventListener('focusin',e=>{
  hide();if(e.target.dataset?.atlasHelp&&e.target.matches(':focus-visible'))show(e.target,e.target);
 });
 for(const event of ['focusout','resize','scroll','blur','close'])window.addEventListener(event,hide,true);
+mountGuide(tips,hide);
