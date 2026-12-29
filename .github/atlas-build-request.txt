@@ -1,3 +1,4 @@
 ATLAS Engineering dev.58
 Standard + Portable x64
 Verify offline layout optimization, print and screen sizes in both Windows editions.
+Reset optimization mode immediately when changing manual preview settings

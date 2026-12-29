@@ -532,9 +532,12 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  }
  d.oninput=event=>{
   cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
-  timer=setTimeout(()=>{if(optimized&&['df','do','dp','dm','dg','da','ds'].includes(event.target.id)&&$('dm').value!=='keep')optimize.click();else preview()},130);
+  // Switch to manual preview immediately, before a second input can
+  // replace the pending timer and revive a previous optimization.
+  if(!['df','do','dp','dm','dg','da','ds'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
+  timer=setTimeout(()=>{if(optimized)optimize.click();else preview()},130);
  };
- d.onchange=event=>{if(timer&&!optimized)preview()};
+ d.onchange=()=>{if(timer&&!optimized)preview()};
  d.onclose=()=>{cancel();clearTimeout(timer);clearChoices();if(url)URL.revokeObjectURL(url);d.remove()};
  $('savedDesign').oninput=event=>event.stopPropagation();
  $('savedDesign').onchange=event=>{
