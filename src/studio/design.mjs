@@ -1,3 +1,4 @@
+import {openGroups} from './analytical-groups.mjs';
 import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {arrangeGraph,modes,formats,dimensions,papers,screens,sizeLabel} from '../core/composition.mjs';
@@ -106,6 +107,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  const targets=selection.filter(e=>(['shape','connector','geo','time','visual','flowLane','group'].includes(e.kind)||e.kind==='planMark'&&['marker','room','wall','route','dimension'].includes(e.mark))&&layers.get(e.layerId)?.visible&&!layers.get(e.layerId).locked);
  const first=targets[0];
  for(const [id,name] of Object.entries(modes))$('dm').add(new Option(name,id));
+ if(canArrange)$('dm').add(new Option('Аналітичні групи','analytical'));
+ let previousLayout=$('dm').value;
  for(const [title,ids] of [['Папір',papers],['Екран',Object.keys(screens)],['Пропорції',Object.keys(formats).filter(k=>k.includes(':'))]]){
   const group=document.createElement('optgroup');group.label=title;
   for(const key of ids)group.append(new Option(sizeLabel(key),key));
@@ -122,7 +125,13 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   if($('fitLayout').checked&&$('dm').value==='keep')$('dm').value='auto';
   $('fitHelp').hidden=!$('fitLayout').checked;
  };
- $('dm').oninput=()=>{
+ $('dm').oninput=event=>{
+  if($('dm').value==='analytical'){
+   event.stopPropagation();$('dm').value=previousLayout;
+   openGroups({project,sheet:original,save,closeDesign:()=>d.close()});
+   return;
+  }
+  previousLayout=$('dm').value;
   if($('dm').value==='keep'){$('fitLayout').checked=false;$('fitHelp').hidden=true;}
  };
  $('ds').disabled=!selected.size;

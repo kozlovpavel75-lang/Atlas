@@ -1,5 +1,8 @@
 // Exact URL paths only. Desktop code and file codecs are never renderer assets.
 const assets=new Set([
+  '/core/a2-print.mjs',
+  '/core/analytical-groups.mjs',
+  '/studio/analytical-groups.mjs',
   '/studio/guide.mjs',
   '/studio/guide-figures.mjs',
   '/studio/guide-lessons.mjs',

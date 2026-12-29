@@ -65,6 +65,12 @@ export function validateProject(p) {
   const dependencies = new Map();
   for (const s of sheets.values()) {
     if (!MODULES.includes(s.module)||typeof s.name!=='string') fail('Invalid sheet');
+    if(s.analyticalView!==undefined){
+      const v=s.analyticalView;
+      if(!v||typeof v.paper!=='string'||!/^A[0-5]$/.test(v.paper)||typeof v.landscape!=='boolean'||!Array.isArray(v.moves)||
+        v.moves.length>10000||v.moves.some(m=>!Array.isArray(m)||m.length!==2||typeof m[0]!=='string'||
+          !(m[1]===null||typeof m[1]==='string')))fail('Invalid analytical view');
+    }
     if(s.designVariants!==undefined&&(!Array.isArray(s.designVariants)||s.designVariants.some(v=>!v||typeof v.name!=='string'||!v.name.trim()||v.name.length>60||!Array.isArray(v.entries)||v.entries.some(e=>!e||typeof e.id!=='string'||typeof e.kind!=='string'))))fail('Invalid sheet designs');
     if(s.diagramTheme!==undefined&&!Object.hasOwn(DIAGRAM_THEMES,s.diagramTheme))fail('Invalid diagram theme');
     if(s.slideFrame!==undefined)validateSlideFrame(s.slideFrame);

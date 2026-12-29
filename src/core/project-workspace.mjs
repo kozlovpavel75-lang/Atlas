@@ -34,6 +34,9 @@ export function executeSheetOperation(h,{revision,sheetId,type,name,step}){
   const copy=structuredClone(s);copy.id=uuid();copy.name=copyName(s.name,p.sheets);
   const layers=new Map(s.layers.map(l=>[l.id,uuid()]));copy.layers=s.layers.map(l=>({...l,id:layers.get(l.id)}));const ids=new Map(s.elements.map(e=>[e.id,uuid()]));
   copy.elements=cloneViews(s.elements,layers,ids);
+  if(copy.analyticalView)copy.analyticalView.moves=copy.analyticalView.moves
+    .filter(([id,target])=>ids.has(id)&&(target===null||ids.has(target)))
+    .map(([id,target])=>[ids.get(id),target===null?null:ids.get(target)]);
   if(copy.legendConfig)copy.legendConfig.ids=copy.legendConfig.ids.filter(id=>ids.has(id)).map(id=>ids.get(id));
   for(const variant of copy.designVariants??[]){
    variant.entries=variant.entries.filter(e=>ids.has(e.id));
