@@ -1,4 +1,4 @@
-import {pageSizes,putVisual,setPage} from '../core/info-free.mjs';
+import {flowStages,causeGroups,pageSizes,putVisual,setPage} from '../core/info-free.mjs';
 import {renderVisual} from '../core/info-free-render.mjs';
 
 const types={
@@ -6,8 +6,8 @@ const types={
   line:['Лінія','Показати зміну за часом або за кроками'],
   pie:['Кругова','Показати частки одного цілого'],
   donut:['Кільцева','Показати частки навколо спільного підсумку'],
-  sankey:['Санкі','Введіть Джерело → Призначення та обсяг для кожного потоку.'],
-  ishikawa:['Ісікава','Назва діаграми — наслідок. Вкажіть до 16 можливих причин.'],
+  sankey:['Санкі','Один рядок на маршрут, наприклад Склад → Порт → Магазин. Вкажіть обсяг один раз.'],
+  ishikawa:['Ісікава','Назва — наслідок. До 100 рядків. Для групування пишіть «Категорія :: Причина».'],
   table:['Таблиця','Зберегти точні значення для читання'],
   kpi:['Показник KPI','Виділити одне головне число'],
   polyline:['Ламана','З’єднати точки відрізками'],
@@ -145,7 +145,18 @@ export function mountInfoFree(api){
     if(id&&(!editing||editing.id!==id||editing.sheet!==api.sheet().id))throw Error('Спочатку зчитайте вибрану діаграму');
     let [x,y,w,h]=nums(v('box'));if(id&&!$('advanced').open){const g=selected().geometry;({x,y,w,h}=g);}
     const data=paths.has(type)?{points:v('points').split(/\r?\n/).filter(s=>s.trim()).map(nums)}:{rows:rowsFromInput()};
-    if(!id&&!$('advanced').open&&data.rows){if(type==='sankey'||type==='ishikawa'){w=Math.max(w,720,type==='ishikawa'?Math.ceil(data.rows.length/2)*160:0);h=Math.max(h,340,86+data.rows.length*26);}if(type==='table')h=Math.max(h,58+22*data.rows.length);if(['pie','donut'].includes(type)){h=Math.max(h,72+18*data.rows.length);w=Math.max(w,520);}if(['line','bar'].includes(type))w=Math.max(w,Math.min(1800,56+46*data.rows.length));}
+    if(!$('advanced').open&&data.rows){
+      if(type==='sankey'){
+        w=Math.max(w,720,Math.max(...data.rows.map(r=>flowStages(r.label).length))*300);
+        h=Math.max(h,340,86+data.rows.length*26);
+      }
+      if(type==='ishikawa'){
+        const groups=causeGroups(data.rows);
+        w=Math.max(w,720,Math.ceil(groups.length/2)*190+36);
+        h=Math.max(h,340,150+Math.max(...groups.map(g=>g.causes.length))*42);
+      }
+    }
+    if(!id&&!$('advanced').open&&data.rows){if(type==='table')h=Math.max(h,58+22*data.rows.length);if(['pie','donut'].includes(type)){h=Math.max(h,72+18*data.rows.length);w=Math.max(w,520);}if(['line','bar'].includes(type))w=Math.max(w,Math.min(1800,56+46*data.rows.length));}
     if(!id&&!$('advanced').open){const frames=api.sheet().elements.map(e=>e.geometry).filter(g=>g&&Number.isFinite(g.w)&&Number.isFinite(g.h));for(let i=0;i<100&&frames.some(g=>x<g.x+g.w+18&&x+w+18>g.x&&y<g.y+g.h+18&&y+h+18>g.y);i++){x+=w+30;if(x>1600){x=100;y+=h+30;}}}
 
     const agg=type==='kpi'?{aggregate:v('aggregate'),...(v('aggregate')==='percent'?{denominator:Number(v('denominator'))}:{})}:{};

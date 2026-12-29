@@ -110,11 +110,30 @@ export function bpmnGraph(text,parse){
   if([x,y,w,h].every(Number.isFinite)&&w>0&&h>0)bounds.set(shape.getAttribute('bpmnElement'),{x,y,w,h});
  }
  const nodes=[],edges=[],ids=new Set(),omitted=new Set();
+ const lanes=[],owners=new Map();
+ for(const set of processes[0].children){
+  if(set.namespaceURI!==model||set.localName!=='laneSet')continue;
+  for(const lane of set.children){
+   if(lane.namespaceURI!==model||lane.localName!=='lane')continue;
+   const id=lane.getAttribute('id');
+   const entry={label:lane.getAttribute('name')||id||'Доріжка',geometry:bounds.get(id)};
+   lanes.push(entry);
+   for(const ref of lane.children){
+    if(ref.namespaceURI!==model)continue;
+    if(ref.localName==='childLaneSet')omitted.add('вкладені доріжки');
+    if(ref.localName==='flowNodeRef')owners.set(ref.textContent.trim(),entry);
+   }
+  }
+ }
  for(const item of processes[0].children){
   if(item.namespaceURI!==model)continue;
   const kind=item.localName,id=item.getAttribute('id'),name=item.getAttribute('name')??'';
+  if(kind==='laneSet')continue;
   if(kind==='sequenceFlow'){
-   edges.push({from:item.getAttribute('sourceRef'),to:item.getAttribute('targetRef'),label:name,directed:true});continue;
+   const condition=Array.from(item.children??[]).find(c=>c.namespaceURI===model&&c.localName==='conditionExpression')?.textContent.trim();
+   const caption=[name,condition&&'['+condition+']'].filter(Boolean).join(' ');
+   if(caption.length>1000)fail('Скоротіть підпис та умову переходу до 1000 символів');
+   edges.push({from:item.getAttribute('sourceRef'),to:item.getAttribute('targetRef'),label:caption,directed:true});continue;
   }
   let shape;
   if(['startEvent','endEvent','intermediateCatchEvent','intermediateThrowEvent'].includes(kind))shape='ellipse';
@@ -123,11 +142,21 @@ export function bpmnGraph(text,parse){
   else{omitted.add(kind);continue;}
   if(kind==='subProcess')omitted.add('вміст підпроцесу');
   if(!id||ids.has(id))fail('Відсутній або повторений ID BPMN');
-  ids.add(id);nodes.push({id,label:name||kind,shape,role:kind==='startEvent'?'start':kind==='endEvent'?'end':shape==='diamond'?'decision':kind==='subProcess'?'subprocess':'step',geometry:bounds.get(id)});
+  ids.add(id);nodes.push({id,assignee:owners.get(id)?.label??'',label:name||kind,shape,role:kind==='startEvent'?'start':kind==='endEvent'?'end':shape==='diamond'?'decision':kind==='subProcess'?'subprocess':'step',geometry:bounds.get(id)});
  }
- if(!nodes.length||nodes.length+edges.length>2000||edges.some(e=>!ids.has(e.from)||!ids.has(e.to)))fail('Перевірте кількість блоків і кінці переходів BPMN');
- if(nodes.some(n=>!n.geometry))nodes.forEach((n,i)=>{n.geometry={x:60+i%5*230,y:50+Math.floor(i/5)*140,w:175,h:86};});
- return {nodes,edges,omitted:[...omitted]};
+ if(!nodes.length||nodes.length+edges.length+lanes.length>2000||edges.some(e=>!ids.has(e.from)||!ids.has(e.to)))fail('Перевірте кількість блоків і кінці переходів BPMN');
+ if(lanes.length&&(nodes.some(n=>!n.geometry)||lanes.some(l=>!l.geometry))){
+  let y=40;
+  const width=1190;
+  for(const lane of [...lanes,undefined]){
+   const group=nodes.filter(n=>owners.get(n.id)===lane);
+   const height=50+Math.max(1,Math.ceil(group.length/5))*120;
+   if(lane)lane.geometry={x:30,y,w:width,h:height};
+   group.forEach((n,i)=>{n.geometry={x:60+i%5*230,y:y+40+Math.floor(i/5)*120,w:175,h:86};});
+   y+=height+16;
+  }
+ }else if(nodes.some(n=>!n.geometry))nodes.forEach((n,i)=>{n.geometry={x:60+i%5*230,y:50+Math.floor(i/5)*140,w:175,h:86};});
+ return {nodes,edges,lanes,omitted:[...omitted]};
 }
 
 export function projectPlan(s,{iso=false,height=2.8}={}){

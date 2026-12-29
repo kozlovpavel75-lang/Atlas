@@ -57,3 +57,39 @@ test('BPMN roles, transition and undo',()=>{
  h.undo();assert.equal(h.project.sheets.length,1);
  assert.throws(()=>bpmnGraph('<!DOCTYPE invalid>',parse));
 });
+
+function plot(type,rows){
+ const visual={type,rows,unit:'',fill:'#ffffff',color:'#176666'};
+ const e={kind:'visual',label:'Chart',geometry:{x:0,y:0,w:1800,h:4350},visual};
+ validateInfoFree({elements:[e]});
+ return renderVisual(e,false,false,'demo');
+}
+test('full routes conserve volume and merge at the same stage',()=>{
+ const svg=plot('sankey',[{label:'A -> B → X',value:6},{label:'C → B → Y',value:4}]);
+ assert.match(svg,/<title>B · 10<\/title>/);
+ assert.equal(svg.match(/stroke-opacity=".48"/g).length,4);
+ assert.doesNotMatch(svg,/NaN|Infinity/);
+ for(const label of ['A → → C','A',Array(13).fill('a').join('→')])
+  assert.throws(()=>plot('sankey',[{label,value:1}]));
+});
+test('grouped cause branches include every reason and escape XML',()=>{
+ const rows=Array.from({length:100},(_,i)=>({label:'Ризики :: <'+i+'>',value:1}));
+ const svg=plot('ishikawa',rows);
+ assert.equal(svg.match(/<title>Ризики<\/title>/g).length,1);
+ assert.match(svg,/&lt;99&gt;/);
+ assert.throws(()=>plot('ishikawa',[...rows,rows[0]]));
+});
+test('BPMN lane assignment and conditions survive insertion and undo',()=>{
+ const ns='http://www.omg.org/spec/BPMN/20100524/MODEL';
+ const el=(localName,attrs={},children=[],textContent='')=>({namespaceURI:ns,localName,children,textContent,getAttribute:key=>attrs[key]??null});
+ const lane=el('lane',{id:'L',name:'Контроль'},[el('flowNodeRef',{},[],'A')]);
+ const process=el('process',{},[el('laneSet',{},[lane]),el('task',{id:'A'}),el('endEvent',{id:'B'}),el('sequenceFlow',{sourceRef:'A',targetRef:'B',name:'Так'},[el('conditionExpression',{},[],'x > 3')])]);
+ const parse=()=>({documentElement:el('definitions'),querySelector:()=>null,getElementsByTagNameNS:(_,key)=>key==='process'?[process]:[]});
+ const graph=bpmnGraph('test',parse),h=new ProjectHistory(createProject('FLOW','FLOW'));
+ insertGraph(h,{revision:0,graph,bpmn:true});
+ const [l,a,b,edge]=h.project.sheets[1].elements;
+ assert.equal(l.kind,'flowLane');assert.equal(l.label,a.process.assignee);
+ assert.ok(a.geometry.y>l.geometry.y&&b.geometry.y>l.geometry.y+l.geometry.h);
+ assert.equal(edge.label,'Так [x > 3]');
+ h.undo();assert.equal(h.project.sheets.length,1);
+});

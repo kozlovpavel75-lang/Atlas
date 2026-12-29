@@ -1,6 +1,6 @@
 import {imageDimensions,mediaHosts,putMedia,planAngle,relatedViews} from '../core/media.mjs';
 import {resolvedLabel} from '../core/project.mjs';
-async function backgroundData(file,page){
+export async function backgroundData(file,page){
  let data=new Uint8Array(await file.arrayBuffer()),type;
  if(/\.pdf$/i.test(file.name)){
   if(!window.atlasStudio?.renderPlanPage)throw Error('Для PDF потрібен ATLAS Desktop');

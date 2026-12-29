@@ -1,5 +1,5 @@
 import {boundedText} from './text-fit.mjs';
-import {kpiValue} from './info-free.mjs';
+import {kpiValue,causeGroups,flowStages} from './info-free.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const palette=['#246b87','#bc8846','#71659e','#44836e','#b65d70','#6e8296'];
 const aggregateLabel={sum:'Сума',mean:'Середнє',percent:'Частка'};
@@ -13,49 +13,59 @@ const axisLayout=(rows,w)=>{const min=Math.min(0,...rows.map(r=>r.value)),max=Ma
 
 
 function analyticalDiagram(v,w,h,t){
- const rows=v.rows,short=(s,width)=>fit(s,width,11).lines[0];
+ const short=(s,width)=>fit(s,width,11).lines[0]??'';
  let out='';
  if(v.type==='ishikawa'){
-  const y=44+(h-44)/2,step=(w-36)/Math.ceil(rows.length/2);
-  out+='<path d="M12 '+y+' H'+(w-12)+' l-10 -6 v12 l10 -6" fill="'+v.color+'" stroke="'+v.color+'" stroke-width="2"/>';
-  rows.forEach((r,i)=>{
-   const x=14+Math.floor(i/2)*step,top=i%2===0,yy=top?62:h-16;
-   out+='<g><title>'+esc(r.label)+'</title><path d="M'+(x+6)+' '+(yy+(top?6:-14))+' L'+(x+step*.68)+' '+y+'" stroke="'+sliceColor(i)+'" stroke-width="2"/>';
-   out+=t(x,yy,short(r.label,step-4),11,'#1c344b',600)+'</g>';
+  const groups=causeGroups(v.rows),mid=44+(h-44)/2,step=(w-36)/Math.ceil(groups.length/2);
+  const depth=Math.max(...groups.map(g=>g.causes.length));
+  if(step<42||mid-44<32+depth*17)return t(12,65,'Збільште блок',12);
+  out+='<path d="M12 '+mid+' H'+(w-12)+' l-10 -6 v12 l10 -6" fill="'+v.color+'" stroke="'+v.color+'" stroke-width="2"/>';
+  groups.forEach(({name,causes},i)=>{
+   const x=14+Math.floor(i/2)*step,sign=i%2?-1:1,y=sign>0?64:h-14;
+   const start=y+sign*10,dx=step*.3,c=sliceColor(i);
+   out+='<g><title>'+esc(name)+'</title><path d="M'+(x+step*.6)+' '+start+' l'+dx+' '+(mid-start)+'" stroke="'+c+'" stroke-width="2"/>';
+   out+=t(x,y,short(name,step-6),11,'#1c344b',650);
+   causes.forEach((label,j)=>{
+    const f=(j+1)/(causes.length+1),yy=start+(mid-start)*f,xx=x+step*.6+dx*f;
+    out+='<g><title>'+esc(label)+'</title><path d="M'+(xx-12)+' '+yy+' h12" stroke="'+c+'"/>'+t(x,yy+4,short(label,xx-x-16),11)+'</g>';
+   });
+   out+='</g>';
   });
   return out;
  }
- const lists=[new Map(),new Map()],links=[];
- let total=0;
- for(const r of rows){
-  const pair=r.label.split(/\s*(?:→|->)\s*/);
-  if(pair.length!==2||r.value<=0)return t(12,65,'Вкажіть потоки «А → Б»',12);
-  const [a,b]=pair.map((name,i)=>{
-   const list=lists[i];
-   if(!list.has(name))list.set(name,{name,sum:0});
-   const node=list.get(name);node.sum+=r.value;return node;
-  });
-  links.push({a,b,value:r.value});total+=r.value;
+ const columns=[],links=[];
+ for(const {label,value} of v.rows){
+  let prev;
+  for(const [i,name] of flowStages(label).entries()){
+   const col=columns[i]??=new Map();
+   if(!col.has(name))col.set(name,{name,sum:0});
+   const node=col.get(name);
+   node.sum+=value;
+   if(prev)links.push({a:prev,b:node,value});
+   prev=node;
+  }
  }
- const count=Math.max(...lists.map(m=>m.size)),gap=14,k=(h-74-gap*(count-1))/total;
- if(k<=0||h<70+count*20)return t(12,65,'Збільште висоту',12);
- const left=Math.round(w*.27),right=w-left;
- for(const list of lists){
-  let y=56+(count-list.size)*gap/2;
-  for(const node of list.values()){node.y=node.cursor=y;y+=node.sum*k+gap;}
- }
+ const total=v.rows.reduce((s,r)=>s+r.value,0);
+ const count=Math.max(...columns.map(m=>m.size)),gap=18,k=(h-74-gap*(count-1))/total;
+ const stride=w/columns.length;
+ if(k<=0||stride<48)return t(12,65,'Збільште блок',12);
+ columns.forEach((col,i)=>{
+  let y=56+(count-col.size)*gap/2;
+  for(const n of col.values()){
+   n.x=(i+.5)*stride;n.y=n.input=n.output=y;y+=n.sum*k+gap;
+  }
+ });
  for(const [i,{a,b,value}] of links.entries()){
-  const dy=value*k,u=a.cursor+dy/2,z=b.cursor+dy/2;
-  out+='<path d="M'+left+' '+u+' C'+w/2+' '+u+' '+w/2+' '+z+' '+right+' '+z+'" fill="none" stroke="'+sliceColor(i)+'" stroke-opacity=".48" stroke-width="'+dy+'"><title>'+esc(a.name+' → '+b.name+' · '+num(value))+'</title></path>';
-  a.cursor+=dy;b.cursor+=dy;
+  const dy=value*k,u=a.output+dy/2,z=b.input+dy/2,m=(a.x+b.x)/2;
+  out+='<path d="M'+a.x+' '+u+' C'+m+' '+u+' '+m+' '+z+' '+b.x+' '+z+'" fill="none" stroke="'+sliceColor(i)+'" stroke-opacity=".48" stroke-width="'+dy+'"><title>'+esc(a.name+' → '+b.name+' · '+num(value))+'</title></path>';
+  a.output+=dy;b.input+=dy;
  }
- lists.forEach((list,i)=>{
-  let prev=42;
-  for(const n of list.values()){
-   const x=i?right:left-7,y=n.y+n.sum*k/2;
-   out+='<rect x="'+x+'" y="'+n.y+'" width="7" height="'+n.sum*k+'" rx="1" fill="'+v.color+'"/>';
-   if(y-prev>=13)out+=t(i?right+10:left-10,y+4,short(n.name+' · '+num(n.sum),left-14),11,'#183648',600,i?'start':'end');
-   prev=y;
+ columns.forEach((col,i)=>{
+  for(const n of col.values()){
+   const y=n.y+n.sum*k/2,last=i===columns.length-1,x=n.x+(last?10:-10);
+   const label=n.name+' · '+num(n.sum),width=stride*.5-14;
+   out+='<g><title>'+esc(label)+'</title><rect x="'+(n.x-4)+'" y="'+n.y+'" width="8" height="'+n.sum*k+'" rx="1" fill="'+v.color+'"/>';
+   out+='<g stroke="#fff" stroke-width="3" paint-order="stroke">'+t(x,y+4,short(label,width),11,'#183648',600,last?'start':'end')+'</g></g>';
   }
  });
  return out;

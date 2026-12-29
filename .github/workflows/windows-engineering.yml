@@ -60,9 +60,9 @@ jobs:
       - name: Verify package identities and SHA256
         shell: pwsh
         run: |
-          $expected = @('ATLAS-Engineering-1.0.0-dev.53-Portable-x64.zip')
+          $expected = @('ATLAS-Engineering-1.0.0-dev.54-Portable-x64.zip')
           if ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.include_standard }}' -eq 'true') {
-            $expected += 'ATLAS-Engineering-1.0.0-dev.53-Standard-x64.exe'
+            $expected += 'ATLAS-Engineering-1.0.0-dev.54-Standard-x64.exe'
           }
           $seen = @()
           foreach ($line in (Get-Content out/engineering/SHA256SUMS.txt)) {

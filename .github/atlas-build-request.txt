@@ -1,3 +1,3 @@
-ATLAS Engineering dev.53
+ATLAS Engineering dev.54
 Standard + Portable x64
-BPMN, analytics, spatial plan review, document backdrops, contour detection and optional OCR.
+Context help, multistage flows, grouped causes, BPMN lanes and PDF/SVG diagram recognition.
