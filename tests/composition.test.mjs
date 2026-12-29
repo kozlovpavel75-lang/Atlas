@@ -179,3 +179,49 @@ test('Print tiles crop SVG and preserve page bounds for both orientations',()=>{
   }));
  }
 });
+
+import {connectionRoute,routeClear} from '../src/core/routing.mjs';
+import {cardSizer} from '../src/core/render.mjs';
+test('50-card layouts wrap in reading order and avoid unrelated cards',()=>{
+ const many=Array.from({length:50},(_,i)=>({id:'n'+i,kind:'shape',label:'Картка '+i,layerId:'a',geometry:{x:0,y:0,w:320+(i%3)*10,h:200+(i%4)*10}}));
+ const links=many.slice(1).map((e,i)=>({id:'c'+i,kind:'connector',layerId:'a',from:'n'+(i%3?Math.floor(i/3):0),to:e.id,connection:{mode:'straight',waypoints:[],arrow:'both'}}));
+ const input={layers:graph.layers,elements:[...many,...links]};
+ for(const mode of Object.keys(modes).slice(1)){
+  const r=arrangeGraph(input,{mode,ratio:1.4,autoFit:true,resize:cardSizer({entities:[]})});
+  const m=new Map(r.elements.slice(0,50).map(e=>[e.id,e.geometry]));
+  if(mode==='line'||mode==='column'){
+   const axis=mode==='line'?'y':'x',centers=new Set([...m.values()].map(b=>b[axis]+b[axis==='x'?'w':'h']/2));
+   assert.ok(centers.size>1&&centers.size<20);
+   assert.equal(m.get('n0')[axis]+m.get('n0')[axis==='x'?'w':'h']/2,m.get('n1')[axis]+m.get('n1')[axis==='x'?'w':'h']/2);
+  }
+  for(const e of r.elements.slice(50)){
+   const a=m.get(e.from),b=m.get(e.to),obs=[...m.values()].filter(x=>x!==a&&x!==b);
+   const v=connectionRoute(a,'rect',b,'rect',e.connection,obs);
+   assert.ok(v.ok&&routeClear(v.points,obs,8),mode+' '+e.id);
+   assert.equal(e.connection.arrow,'both');
+   assert.ok(e.appearance.fontSize>12&&e.appearance.strokeWidth>2.2);
+  }
+ }
+ assert.ok(input.elements.every(e=>!e.appearance));
+});
+test('optional sizing uses card content, respects pins and can be undone',()=>{
+ const h=new ProjectHistory(p),node=s.elements.find(e=>e.kind==='shape');
+ const input={...s,elements:s.elements.map(e=>e!==node?e:{...e,geometry:{...e.geometry,w:260,h:150},cardDisplay:{mode:'detailed',summary:'Дані для перевірки. '.repeat(10),fields:[]}})};
+ const plain=arrangeGraph(input,{mode:'tree'});
+ assert.equal(plain.elements.find(e=>e.id===node.id).geometry.h,150);
+ const r=arrangeGraph(input,{mode:'tree',autoFit:true,resize:cardSizer(p)});
+ const changed=r.elements.find(e=>e.id===node.id);
+ assert.ok(changed.geometry.h>150);
+ h.commit('fit',[{collection:'sheets',action:'replace',record:{...input,elements:r.elements},id:s.id}]);
+ const result=renderSheet(h.project,s.id,{target:'export'});
+ assert.ok(!result.warnings.includes('Card details overflow: '+node.id));
+ h.undo();
+ assert.deepEqual(h.project.sheets.find(x=>x.id===s.id).elements,s.elements);
+ const locked=structuredClone(graph);
+ locked.elements[0].pinned=true;
+ locked.elements[1].designLocked=true;
+ locked.elements[2].designCustom=true;
+ const fit=arrangeGraph(locked,{mode:'line',autoFit:true});
+ assert.deepEqual(fit.elements[0],locked.elements[0]);
+ assert.ok(!fit.elements[1].appearance&&!fit.elements[2].appearance);
+});

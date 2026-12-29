@@ -276,7 +276,7 @@ try {
   await window.locator('#loupeToggle').click();
   equal(await window.locator('#loupeToggle').getAttribute('aria-pressed'),'true');
   await window.locator('#loupeToggle').click();
-  check('dev.56 module controls and magnifier toggle');
+  check('dev.57 module controls and magnifier toggle');
   const beforeTheme=await window.locator('#canvas').innerHTML();
   await window.locator('#schemeTheme').selectOption('warm');
   equal(await window.locator('#schemeTheme').inputValue(),'warm');
@@ -286,6 +286,15 @@ try {
   check('whole-sheet theme updates from one selector and undo restores it');
   await window.locator('#designStudio').click();
   await window.locator('#df').selectOption('A3');
+  const fitLayout=window.locator('#fitLayout');
+  equal(await fitLayout.isChecked(),false);
+  await fitLayout.check();
+  equal(await window.locator('#dm').inputValue(),'auto');
+  await window.locator('#dm').selectOption('column');
+  await window.waitForFunction(()=>document.querySelector('#atlasDesign output').textContent.includes('Автопідбір увімкнено')&&!document.querySelector('#designApply').disabled);
+  await window.locator('#atlasDesign figure img').click();
+  equal(await window.locator('#atlasDesign figure.enlarged').count(),1);
+  await fitLayout.uncheck();
   await window.locator('#dm').selectOption('circle');
   await window.locator('#atlasDesign [data-theme="signature"]').click();
   await window.waitForFunction(()=>document.querySelector('#atlasDesign img')?.naturalWidth>0&&!document.querySelector('#designApply').disabled);

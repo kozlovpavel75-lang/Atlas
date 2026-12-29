@@ -52,6 +52,28 @@ export function routeForEditor(start,end,obstacles,{clearance=8,maxObstacles=8}=
   if(clear(p)){const r=path(p);if(!best||r.length<best.length)best=r;}
  }
  if(best)return best;
+ // When several staggered rows obstruct both L paths, connect two open
+ // gutters through a third one. Rank lanes by detour and bound the work.
+ if(boxes.length<=256){
+  for(const [u,v,du,dv] of [['x','y','w','h'],['y','x','h','w']]){
+   const point=(x,y)=>({[u]:x,[v]:y});
+   const lanes=(axis,size)=>[...new Set(boxes.flatMap(b=>[b[axis]-0.1,b[axis]+b[size]+0.1]))];
+   const cross=lanes(v,dv).sort((a,b)=>Math.abs(a-start[v])+Math.abs(a-end[v])-Math.abs(b-start[v])-Math.abs(b-end[v]));
+   const exits=p=>lanes(u,du).sort((a,b)=>Math.abs(a-p[u])-Math.abs(b-p[u])).slice(0,24)
+    .map(t=>point(t,p[v])).filter(q=>clear([p,q])).slice(0,4);
+   const starts=exits(start),ends=exits(end);
+   for(const y of cross.slice(0,32)){
+    for(const a of starts)for(const b of ends){
+     const middle=[a,point(a[u],y),point(b[u],y),b];
+     if(clear(middle)){
+      const r=path([start,...middle,end]);
+      if(!best||r.length<best.length)best=r;
+     }
+    }
+   }
+  }
+  if(best)return best;
+ }
  // A subset search adds newly encountered blockers and validates every trial.
  const active=new Set(hit.slice(0,maxObstacles).map(h=>h.i));
  for(let attempt=0;attempt<3&&active.size<=maxObstacles;attempt++){
@@ -174,14 +196,14 @@ export function routeLabelPosition(points,size,{viewport,obstacles=()=>[]}={}){
  for(const s of segments.sort((a,b)=>b.length-a.length||a.i-b.i).slice(0,6)){
   const {a,b,length}=s,nx=length?-(b.y-a.y)/length:0,ny=length?(b.x-a.x)/length:1;
   const offset=Math.abs(nx)*size.w/2+Math.abs(ny)*size.h/2+8;
-  for(const t of [.5,.28,.72])for(const side of [-1,1,0]){
+  for(const t of [.5,.28,.72,.12,.88])for(const side of [-1,1,0,-2,2]){
    const x=a.x+(b.x-a.x)*t+nx*offset*side-size.w/2,y=a.y+(b.y-a.y)*t+ny*offset*side-size.h/2;
    const box={x,y,...size};
    const loss=obstacles(box).reduce((n,o)=>n+overlapArea(box,o),0);
    const outside=viewport?size.w*size.h-overlapArea(box,viewport):0;
-   const score=loss*10+outside*20+Math.abs(t-.5)*20+(side===0?14:0)+Math.min(20,200/(length||1));
+   const score=loss*10+outside*20+Math.abs(t-.5)*20+(side===0?14:Math.abs(side)>1?24:0)+Math.min(20,200/(length||1));
    if(!best||score<best.score)best={box,score};
-   if(!loss&&!outside&&t===.5&&side!==0)return box;
+   if(!loss&&!outside&&t===.5&&Math.abs(side)===1)return box;
   }
  }
  return best?.box??null;

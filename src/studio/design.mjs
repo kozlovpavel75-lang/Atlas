@@ -2,7 +2,7 @@ import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {arrangeGraph,modes,formats,dimensions} from '../core/composition.mjs';
 import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
-import {renderSheet} from '../core/render.mjs';
+import {renderSheet,cardSizer} from '../core/render.mjs';
 
 export function openDesign({project,sheet,selection,measure,save,initial=sheet}){
  const d=document.createElement('dialog'),selected=new Set(selection.map(e=>e.id));
@@ -31,6 +31,9 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  #atlasDesign .themes i{display:block;height:8px;border-radius:3px;margin-bottom:4px}
  #atlasDesign figure{margin:0;background:#dfe6ec;display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;padding:18px}
  #atlasDesign img{width:100%;height:100%;min-height:0;object-fit:contain;filter:drop-shadow(0 3px 6px #1e34431f)}
+ #atlasDesign figure img{cursor:zoom-in}
+ #atlasDesign figure.enlarged{display:block;overflow:auto}
+ #atlasDesign figure.enlarged img{width:300%;height:300%;max-width:none;max-height:none;cursor:zoom-out}
  #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
  #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
  #atlasDesign #choices button{max-width:100%;display:grid;grid-template-rows:150px auto;gap:6px;text-align:left}
@@ -48,6 +51,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <details open><summary>01　Компонування та аркуш</summary>
  <button id="compare">Порівняти 6 варіантів</button>
  <label>Розміщення<select id="dm"></select></label>
+ <label>Автопідбір тексту й ліній<input type="checkbox" id="fitLayout" aria-describedby="fitHelp"></label>
+ <small id="fitHelp" hidden>Збільшує дрібні написи, товщину ліній і стрілки. За потреби розширює картки та проміжки.</small>
  <label>Інтервал<select id="dg"><option value="24">Щільний</option><option value="48" selected>Звичайний</option><option value="88">Вільний</option></select></label>
  <label>Початковий кут °<input id="da" type="number" min="-360" max="360" value="0"></label>
  <label>Рухати лише вибрані<input type="checkbox" id="ds"></label>
@@ -94,6 +99,13 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  for(const [id,name] of Object.entries(modes))$('dm').add(new Option(name,id));
  for(const key of Object.keys(formats))$('df').add(new Option(key,key));
  $('df').value=frame?.paper??'';$('do').value=frame?.landscape===false?'tall':'wide';$('dp').value=frame?.margin??10;
+ $('fitLayout').oninput=()=>{
+  if($('fitLayout').checked&&$('dm').value==='keep')$('dm').value='auto';
+  $('fitHelp').hidden=!$('fitLayout').checked;
+ };
+ $('dm').oninput=()=>{
+  if($('dm').value==='keep'){$('fitLayout').checked=false;$('fitHelp').hidden=true;}
+ };
  $('ds').disabled=!selected.size;
  if(!canArrange)d.querySelector('details').hidden=true;
  for(const id of ['df','do','dp'])$(id).disabled=!!(sheet.slideFrame||sheet.page);
@@ -317,8 +329,11 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    else delete next.printFrame;
    const [w,h]=paper?dimensions(next.printFrame):[16,10],m=next.printFrame?.margin??0;
    if(mode!=='keep'){
-    const r=arrangeGraph(next,{mode,root:selection.find(e=>e.kind==='shape')?.id,ratio:(w-2*m)/(h-2*m),gap:+$('dg').value,angle:+$('da').value,ids:$('ds').checked?selected:undefined});
-    next.elements=r.elements;notes.push(modes[r.type]);if(r.crossings!=null)notes.push('Перетини прямих ≈ '+r.crossings+(r.sampleSize?' (вибірка '+r.sampleSize+' зв’язків)':''));
+    const autoFit=$('fitLayout').checked;
+    const r=arrangeGraph(next,{mode,autoFit,resize:autoFit?cardSizer(project,measure):undefined,keepCustom:$('keep').checked,root:selection.find(e=>e.kind==='shape')?.id,ratio:(w-2*m)/(h-2*m),gap:+$('dg').value,angle:+$('da').value,ids:$('ds').checked?selected:undefined});
+    next.elements=r.elements;notes.push(modes[r.type]);
+    if(autoFit)notes.push('Автопідбір увімкнено');
+    if(r.rerouted)notes.push('Обхід карток · '+r.rerouted);
    }
    const p={...project,sheets:project.sheets.map(s=>s.id===sheet.id?next:s)};
    let result=renderSheet(p,sheet.id,{target:'export',measure});
@@ -331,6 +346,15 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    return {next,result,notes,paper};
  }
  const choices=$('choices'),figure=d.querySelector('figure'),urls=[];
+ img.title='Клацніть, щоб збільшити або зменшити перегляд';
+ img.onclick=event=>{
+  const rect=img.getBoundingClientRect();
+  const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
+  if(figure.classList.toggle('enlarged')){
+   figure.scrollLeft=x*img.clientWidth-figure.clientWidth/2;
+   figure.scrollTop=y*img.clientHeight-figure.clientHeight/2;
+  }else figure.scrollTo(0,0);
+ };
  let generation=0;
  function clearChoices(){
   endHover();generation++;choices.hidden=true;figure.hidden=false;choices.replaceChildren();
@@ -359,7 +383,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   }
  };
  function preview(){
-  clearTimeout(timer);clearChoices();draft=null;$('designApply').disabled=true;
+  clearTimeout(timer);clearChoices();figure.classList.remove('enlarged');figure.scrollTo(0,0);draft=null;$('designApply').disabled=true;
   try{
    for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(theme===id));
    const {next,result,notes,paper}=compose($('dm').value);
@@ -369,7 +393,11 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     const sizes=next.elements.filter(e=>e.kind==='shape').map(e=>e.appearance?.fontSize??14);
     if(sizes.length){const pt=Math.min(...sizes)*dimensions(next.printFrame)[0]*72/25.4/result.bounds.w;notes.push('Заголовки ≈ '+pt.toFixed(1)+' pt'+(pt<8?' · дрібний друк!':''));}
    }
-   if(result.warnings.length)notes.push(result.warnings[0]);
+   const overflow=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
+   const blocked=result.warnings.filter(w=>w.startsWith('Route fallback:')).length;
+   if(overflow)notes.push('Текст не вмістився · '+overflow);
+   if(blocked)notes.push('Перевірте маршрути · '+blocked);
+   if(!overflow&&!blocked&&result.warnings.length)notes.push(result.warnings[0]);
    out.textContent=notes.join('  ·  ')||'Перегляд без зміни проєкту';
    draft=next;$('designApply').disabled=false;
   }catch(error){out.textContent=error.message;img.removeAttribute('src');}

@@ -1,7 +1,8 @@
+import {anchorPoint,routeClear} from './routing.mjs';
 import {buildGraph} from './graph-intelligence.mjs';
 import {graphLayoutPins,clusterLayout,radialLayout,layeredLayout,forceLayout} from './graph-layout.mjs';
 export const formats={A5:[148,210],A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189],'16:9':[180,320],'16:10':[200,320],'4:3':[240,320]};
-export const modes={keep:'Поточне',auto:'Автоматично',circle:'Коло',ellipse:'Еліпс',star:'Центр і коло',radial:'Кільця',tree:'Ієрархія ↓',side:'Ієрархія →',layered:'За відстанню',cluster:'Спільноти',force:'Органічне',grid:'Сітка',line:'Рядок',column:'Стовпець'};
+export const modes={keep:'Поточне',auto:'Автоматично',circle:'Коло',ellipse:'Еліпс',star:'Центр і коло',radial:'Кільця',tree:'Ієрархія ↓',side:'Ієрархія →',layered:'За відстанню',cluster:'Спільноти',force:'Органічне',grid:'Сітка',line:'За рядками',column:'За стовпцями'};
 export function dimensions(f){
  if(!f||!Object.hasOwn(formats,f.paper)||typeof f.landscape!=='boolean'||!Number.isFinite(f.margin)||f.margin<0||f.margin>50)throw Error('Перевірте формат і поля (0–50 мм)');
  const [a,b]=formats[f.paper];return f.landscape?[b,a]:[a,b];
@@ -11,7 +12,38 @@ export function frameBounds(area,f){
  return {x:area.x+(area.w-w*k)/2,y:area.y+(area.h-h*k)/2,w:w*k,h:h*k};
 }
 const center=b=>[b.x+b.w/2,b.y+b.h/2];
-function hierarchy(g,ids,gap,side){
+// Choose the smallest page footprint, respecting the direction of reading.
+function tracks(n,W,H,ratio,vertical=false){
+ const ideal=Math.sqrt(n*(vertical?W/(H*ratio):H*ratio/W));
+ const cost=k=>vertical?Math.max(k*H,Math.ceil(n/k)*W/ratio):Math.max(k*W/ratio,Math.ceil(n/k)*H);
+ let best=Math.min(n,Math.max(1,Math.ceil(ideal)));
+ for(let k=Math.max(1,best-3);k<=Math.min(n,Math.ceil(ideal)+3);k++)if(cost(k)<cost(best))best=k;
+ return best;
+}
+
+function readable(e,scale,resize){
+ const a={...e.appearance},edge=e.kind==='connector';
+ const floor=(n,base)=>Math.max(n??0,Math.round(base*scale));
+ a.fontSize=floor(a.fontSize,edge?14:e.cardDisplay?.mode==='detailed'?19:16);
+ if(edge){
+  if(a.strokeWidth!==0)a.strokeWidth=Math.max(a.strokeWidth??0,Math.round(28*scale)/10);
+  a.tipSize=Math.max(a.tipSize??100,Math.round(100*Math.sqrt(scale)));
+ }else if(e.cardDisplay?.mode==='detailed'){
+  const styles=new Map((a.cardText??[]).map(t=>[t.part,t]));
+  for(const part of ['category','summary','badge','sources',...(e.cardDisplay.fields??[]).map(k=>'field:'+k)]){
+   if(!styles.has(part)&&styles.size>=105)continue;
+   const old=styles.get(part)??{part,weight:['category','badge'].includes(part)?600:400,ink:part==='badge'?'#20384b':e.photo?.layout==='background'?'#ffffff':e.style?.ink??'#20384b'};
+   styles.set(part,{...old,size:floor(old.size,part==='badge'||part==='sources'?11:13)});
+  }
+  a.cardText=[...styles.values()];
+ }
+ const out={...e,appearance:a};
+ if(!edge&&resize)out.geometry=resize(out);
+ return out;
+}
+
+function hierarchy(g,ids,gap,side,ratio){
+
  const next=new Map(ids.map(id=>[id,new Set()])),degree=new Map(ids.map(id=>[id,0]));
  for(const {from,to} of g.edges.values())if(next.has(from)&&next.has(to)&&!next.get(from).has(to)){
   next.get(from).add(to);degree.set(to,degree.get(to)+1);
@@ -36,14 +68,22 @@ function hierarchy(g,ids,gap,side){
   rows.push(row);
  }
  const size=id=>g.nodes.get(id).geometry,u=side?'h':'w',v=side?'w':'h';
+ const span=Math.max(...ids.map(id=>size(id)[u]))+gap;
+ const depth=Math.max(...ids.map(id=>size(id)[v]))+gap*1.7;
+ const aspect=side?1/ratio:ratio;
+ const limit=Math.max(4,Math.ceil(Math.sqrt(ids.length*aspect*depth/span)),Math.ceil(rows.length*aspect*depth/span));
  let y=0;
- for(const row of rows){
+ for(const level of rows){
   const avg=id=>{const near=[...g.adjacency.get(id)].filter(k=>out.has(k));return near.reduce((sum,k)=>sum+out.get(k)[side?'y':'x']+size(k)[u]/2,0)/(near.length||1)};
-  const ranks=new Map(row.map(id=>[id,avg(id)]));row.sort((a,b)=>ranks.get(a)-ranks.get(b));
+  const ranks=new Map(level.map(id=>[id,avg(id)]));level.sort((a,b)=>ranks.get(a)-ranks.get(b));
+  const width=Math.ceil(level.length/Math.ceil(level.length/limit));
+  for(let i=0;i<level.length;i+=width){
+  const row=level.slice(i,i+width);
   const height=Math.max(...row.map(id=>size(id)[v]));
   let x=-(row.reduce((s,id)=>s+size(id)[u]+gap,0)-gap)/2;
   for(const id of row){const b=size(id),dy=y+(height-b[v])/2;out.set(id,side?{x:dy,y:x}:{x,y:dy});x+=b[u]+gap;}
-  y+=height+gap*1.7;
+  y+=height+gap*(i+width<level.length?1:1.7);
+  }
  }
  return out;
 }
@@ -72,7 +112,7 @@ function translateLayout(rects,fixed,gap,ratio){
  if(rects.length*fixed.length<=250000&&rects.every(r=>fixed.every(b=>r.x+cx+r.w+gap<=b.x||r.x+cx>=b.x+b.w+gap||r.y+cy+r.h+gap<=b.y||r.y+cy>=b.y+b.h+gap)))choices.unshift([cx,cy]);
  return choices.sort((a,b)=>score(a)-score(b))[0];
 }
-export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
+export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0,autoFit=false,resize,keepCustom=true}){
  const g=buildGraph(sheet,{includeCollapsed:true}),pins=graphLayoutPins(sheet,g);
  if(g.nodes.size>10000)throw Error('Компонування доступне до 10 000 видимих карток');
  if(!Number.isFinite(ratio)||ratio<=0||!Number.isFinite(gap)||gap<0||!Number.isFinite(angle))throw Error('Перевірте пропорції та відступи');
@@ -80,6 +120,16 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
  const moving=[...g.nodes.keys()].filter(id=>!pins.has(id)),n=moving.length;
  if(!n)throw Error('Немає вільних карток. Перевірте групи, закріплення й ручні маршрути.');
  if(!moving.includes(root))root=moving.reduce((a,b)=>g.adjacency.get(a).size>=g.adjacency.get(b).size?a:b);
+ const editable=new Set(sheet.layers.filter(l=>l.visible&&!l.locked&&l.opacity!==0).map(l=>l.id));
+ const styleOK=e=>autoFit&&!e.designLocked&&!(keepCustom&&e.designCustom);
+ const scale=Math.min(1.85,1+Math.log2(Math.max(1,n/4))*.18);
+ if(autoFit){
+  gap=Math.max(gap,Math.round(48*scale)+(gap-24)*.65);
+  for(const id of moving){
+   const e=g.nodes.get(id);
+   if(styleOK(e))g.nodes.set(id,readable(e,scale,resize));
+  }
+ }
  const box=id=>g.nodes.get(id).geometry,W=Math.max(...moving.map(id=>box(id).w))+gap,H=Math.max(...moving.map(id=>box(id).h))+gap;
  const fixed=[...pins].map(box);
  for(const e of sheet.elements)if(['visual','rasterImage','component'].includes(e.kind)&&e.geometry?.w)fixed.push(e.geometry);
@@ -104,10 +154,15 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
     radius=Math.max(radius,Math.min(((box(a).w+box(b).w)/2+gap)/Math.abs(x-u),((box(a).h+box(b).h)/2+gap)/Math.abs(y-v)));
    }
    for(const [id,x,y] of points)place(id,x*radius,y*radius);
-  }else if(['tree','side'].includes(type))p=hierarchy(g,moving,gap,type==='side');
+  }else if(['tree','side'].includes(type))p=hierarchy(g,moving,gap,type==='side',ratio);
   else if(['grid','line','column'].includes(type)){
-   const cols=type==='column'?1:type==='line'?n:Math.max(1,Math.round(Math.sqrt(n*ratio*H/W)));
-   order.forEach((id,i)=>place(id,(i%cols-(Math.min(cols,n-Math.floor(i/cols)*cols)-1)/2)*W,Math.floor(i/cols)*H));
+   const vertical=type==='column';
+   const count=type!=='grid'&&n<=4?n:tracks(n,W,H,ratio,vertical);
+   order.forEach((id,i)=>{
+    const lane=Math.floor(i/count),pos=i%count;
+    const along=type==='grid'?pos-(Math.min(count,n-lane*count)-1)/2:pos;
+    place(id,(vertical?lane:along)*W,(vertical?along:lane)*H);
+   });
   }else{
    const fn={layered:layeredLayout,cluster:clusterLayout,radial:radialLayout,force:forceLayout}[type];
    p=fn(g,{pinned:pins,root,gap,levelGap:gap*2,...(type==='force'&&g.nodes.size>500?{iterations:24}:{})}).positions;
@@ -142,5 +197,27 @@ export function arrangeGraph(sheet,{mode,root,ratio=1,gap=48,ids,angle=0}){
   for(const type of variants)if(['grid','circle','star','ellipse'].includes(type))consider(type,order);
  }
 
- return {type:best.type,crossings:best.crossings,sampleSize:sampled?sample.length:null,elements:sheet.elements.map(e=>best.boxes.has(e.id)&&!pins.has(e.id)?{...e,geometry:best.boxes.get(e.id)}:e)};
+ const boxes=best.boxes,obstacles=[...boxes.values()];
+ let rerouted=0;
+ const elements=sheet.elements.map(e=>{
+  if(boxes.has(e.id)&&!pins.has(e.id))return {...g.nodes.get(e.id),geometry:boxes.get(e.id)};
+  if(!g.edges.has(e.id)||!editable.has(e.layerId)||pins.has(e.from)&&pins.has(e.to))return e;
+  const c=e.connection;
+  if(c?.waypoints?.length||c?.mode==='manual'||c?.mode==='curve')return e;
+  let edge=styleOK(e)&&(!ids||ids.has(e.id)||ids.has(e.from)&&ids.has(e.to))?readable(e,scale):e;
+  if(c?.mode==='straight'){
+   const a=boxes.get(e.from),b=boxes.get(e.to);
+   const endpoint=(id,box,angle,other)=>{
+    const node=g.nodes.get(id);
+    return anchorPoint(box,node.shape??node.legacy?.kind??'rect',angle,{x:other.x+other.w/2,y:other.y+other.h/2});
+   };
+   const points=[endpoint(e.from,a,c.start,b),endpoint(e.to,b,c.end,a)];
+   if(obstacles.length>500||!routeClear(points,obstacles.filter(v=>v!==a&&v!==b),10)){
+    edge={...edge,connection:{...c,mode:'auto'}};
+    rerouted++;
+   }
+  }
+  return edge;
+ });
+ return {type:best.type,crossings:best.crossings,sampleSize:sampled?sample.length:null,elements,rerouted};
 }

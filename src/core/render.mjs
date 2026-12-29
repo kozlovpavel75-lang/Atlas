@@ -38,10 +38,10 @@ function photoBox(e,b){
 }
 function connectionLabel(points,text,confidence,score,{measure,viewport,obstacles,register,warnings,id,paint={}}){
  if(!text)return '';
- const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),fit=boundedText(text,176,metric,8),lines=fit.lines;
+ const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),limit=Math.min(340,Math.max(176,size*12)),fit=boundedText(text,limit,metric,8),lines=fit.lines;
  if(fit.overflow)warnings.push('Connector label truncated: '+id);
  const badge=certaintyBadge[confidence],short0={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence],short=short0?(short0+(Number.isFinite(score)?' · '+score.toFixed(2):'')):'';
- const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(194,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?17:0);
+ const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(limit+18,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?17:0);
  const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles});if(!position)return '';
  const {x,y}=position;register(position);
  return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51',...fontExtras(paint)})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
@@ -86,6 +86,34 @@ function minimalCard(e,b,id,title,measure,editor,defs,warnings,lowDetail=false,p
  if(!lowDetail||fontSize*pixelsPerUnit>=8)out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle',...fontExtras(e.appearance,editor),'font-size':fontSize,'font-weight':weight,fill:ink,stroke:contrastOutline(ink),'stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
  return out;
 }
+// Use exactly the same line wrapping, margins and photo slots as the renderer.
+// Test only the text layout, without encoding project images for each trial.
+export function cardSizer(project,measure=s=>Array.from(s).length*7.5){
+ const facts=new Map(project.entities.map(e=>[e.id,e]));
+ return e=>{
+  const fact=e.fact?.kind==='entity'?facts.get(e.fact.id):undefined;
+  const title=String(e.labelOverride??fact?.label??e.label??'').slice(0,10000);
+  const sample=e.photo?{...e,photo:{...e.photo,data:''}}:e;
+  const b={...e.geometry,x:0,y:0},mode=e.cardDisplay?.mode;
+  if(mode==='detailed'){b.w=Math.max(260,b.w);b.h=Math.max(150,b.h);}
+  for(let i=0;i<6;i++){
+   const warnings=[];
+   if(mode==='detailed')detailedCard(sample,b,'fit',title.slice(0,500),fact,measure,true,[],warnings);
+   else if(mode==='minimal')minimalCard(sample,b,'fit',title,measure,true,[],warnings);
+   else{
+    const {width,height}=compactCardLayout(e,b),a=e.appearance;
+    const fit=boundedText(title,width,fontMeasure(measure,a.fontSize,a.fontWeight??600),Math.floor(height/(a.fontSize*(a.lineSpacing??1.28))));
+    if(fit.overflow)warnings.push('Text overflow');
+   }
+   const errors=warnings.filter(w=>w.includes('overflow'));
+   if(!errors.length)break;
+   if(errors.some(w=>/title|Text/.test(w)))b.w=Math.max(b.w,Math.min(840,Math.ceil(b.w*1.22)));
+   b.h=Math.max(b.h,Math.min(960,Math.ceil(b.h*1.26)));
+  }
+  return {...e.geometry,w:b.w,h:b.h};
+ };
+}
+
 function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200);
