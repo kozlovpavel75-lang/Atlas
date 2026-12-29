@@ -279,7 +279,22 @@ function grade(boxes,paths,edges,measure,ratio){
   (edges.length-paths.size)*1e7+collisions*1100;
  return {score,area,crossings,shared,collisions};
 }
+// Fixed physical grid for a separate A2 print copy. Four routing units per point.
+async function overviewA2(sheet){
+ const graph=buildGraph(sheet),nodes=[...graph.nodes.values()],edges=[...graph.edges.values()];
+ if(!nodes.length||nodes.length>121||edges.length>500)throw Error('Огляд А2 підтримує до 121 картки та 500 зв’язків.');
+ await (loading??=AvoidLib.load());
+ const cols=Math.ceil(Math.sqrt(nodes.length)),rows=Math.ceil(nodes.length/cols);
+ const dx=1606/cols,dy=1034/rows,gap=28;
+ for(const n of nodes)n.geometry={w:(dx-gap)*4,h:(dy-gap)*4};
+ const pos=hubLayout(graph,nodes,gap*4,cols*dx/(rows*dy),true);
+ const boxes=new Map(nodes.map(n=>[n.id,{...n.geometry,...pos.get(n.id)}]));
+ const paths=routeAll(boxes,edges,graph,gap*4);
+ if(paths.size!==edges.length)throw Error('Не вдалося прокласти всі зв’язки. Розділіть схему на частини.');
+ return {boxes,paths};
+}
 export async function optimize(input){
+ if(input.mode==='overviewA2')return overviewA2(input.sheet);
  const {sheet,frame,mode,root,angle,ids,keepCustom,autoOrientation}=input;
  if(!Object.hasOwn(modes,mode)||!Array.isArray(sheet?.elements)||sheet.elements.length>6000)throw Error('Перевірте аркуш');
  const graph=buildGraph(sheet),pins=graphLayoutPins(sheet,graph),scope=ids&&new Set(ids);

@@ -113,3 +113,31 @@ test('Imported people get ordinary cards and uncropped portraits, legacy convers
  assert.deepEqual(result.changes.filter(c=>c.shape).map(c=>[c.id,c.shape]),[[old.id,'round']]);
  assert.equal(old.shape,'person');
 });
+
+import {a2Request,a2Pages} from '../src/core/a2-print.mjs';
+import {printDocument} from '../desktop/vector-pdf.mjs';
+test('A2 overview keeps the visible graph, minimum point size and a separate link index',async()=>{
+ const p=sample(121),s=p.sheets[0];
+ s.elements[0].label='Картка <1> & тест';
+ s.elements[1].cardDisplay.summary='SECRET';
+ const before=structuredClone(p),job=a2Request(p,s);
+ assert.ok(!JSON.stringify(job).includes('SECRET'));
+ const result=await optimize(structuredClone(job));
+ assert.equal(result.boxes.size,121);
+ assert.equal(result.paths.size,s.elements.length-121);
+ const pages=a2Pages(job,result,(s,size)=>s.length*size*.55);
+ assert.ok(pages.length>=2);
+ assert.match(pages[0].svg,/&lt;1&gt; &amp;/);
+ assert.equal((pages[0].svg.match(/<polyline /g)||[]).length,2*result.paths.size);
+ assert.equal((pages.slice(1).map(a=>a.svg).join('').match(/Ділові партнери/g)||[]).length,120);
+ assert.match(printDocument(pages),/ATLAS/);
+ for(const page of pages){
+  assert.ok(Math.abs(page.pw*25.4/72-594)<.01&&Math.abs(page.ph*25.4/72-420)<.01);
+  for(const m of page.svg.matchAll(/font-size="([\d.]+)"/g))assert.ok(+m[1]>=10);
+ }
+ assert.deepEqual(p,before);
+ s.layers[0].visible=false;
+ assert.throws(()=>a2Request(p,s));
+ const large=sample(122);
+ assert.throws(()=>a2Request(large,large.sheets[0]));
+});

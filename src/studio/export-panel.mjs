@@ -1,3 +1,4 @@
+import {a2Request,a2Pages} from '../core/a2-print.mjs';
 import {papers,screens,sizeLabel} from '../core/composition.mjs';
 import {outputSize,sizedSvg,rasterLimit} from '../core/export-tools.mjs';
 import {backgroundData} from './media-panel.mjs';
@@ -40,6 +41,7 @@ export function exportMapSnapshots(api,format,enabled,preview,ids){
  return snapshots;
 }
 export function mountExport(api){const panel=document.createElement('details');panel.innerHTML=`<summary>Експорт та друк</summary><label>Файл<select id="ex-format" class="full"><option>SVG</option><option>PNG</option><option>JPG</option><option value="PDF-вектор">PDF · векторний</option><option value="PDF">PDF · растровий</option><option>GraphML</option><option>Draw.io</option><option value="PPTX">PowerPoint · зображення</option><option value="DOCX">Word · зображення</option><option value="XLSX">Excel · підписи</option><option value="CSV">CSV · підписи</option><option value="JSON">JSON · підписи</option></select></label>
+<button id="ex-a2" class="full" type="button" hidden title="На першій сторінці — номери та назви карток, далі — підписи зв’язків. Без фото й додаткових полів.">PDF А2 · мережа та покажчик</button>
 <div id="ex-visual">
 <label id="ex-imageSize">Розмір<select id="ex-size" class="full"></select></label>
 <label id="ex-pdfSize">Папір<select id="ex-paper" class="full"></select></label>
@@ -91,7 +93,24 @@ export function mountExport(api){const panel=document.createElement('details');p
   else if(image&&id!=='native')hint='Вся схема без обрізання. Пропорції збережено.';
   $('dimensions').textContent=hint;
  }
+ const showOverview=()=>{$('a2').hidden=api.sheet().module!=='LINK'||!window.atlasStudio?.optimizeLayout;};
+ $('a2').onclick=run(async()=>{
+  const owner=api.history(),project=owner.project,sheet=api.sheet();
+  const job=a2Request(project,sheet);
+  const layout=await window.atlasStudio.optimizeLayout(job);
+  const ctx=document.createElement('canvas').getContext('2d');
+  const pages=a2Pages(job,layout,(s,size,bold)=>{
+   ctx.font=(bold?'bold ':'')+size+'px Arial, sans-serif';
+   return ctx.measureText(s).width;
+  });
+  if(api.history()!==owner||owner.project!==project||api.sheet().id!==sheet.id)throw Error('Аркуш змінився. Повторіть експорт.');
+  if(!confirm('PDF А2 · сторінок '+pages.length+'. Видимі картки й зв’язки в новому розміщенні. Без фото, додаткових полів та оформлення. Дані можуть бути приватними. Експортувати?')){
+   result.textContent='Експорт скасовано';return;
+  }
+  result.textContent=await window.atlasStudio.exportVectorPdf(pages)?'Експорт завершено':'Експорт скасовано';
+ });
  function resetSize(){
+  showOverview();
   const frame=api.sheet().printFrame,id=frame?.paper;
   $('paper').value=papers.includes(id)?id:'A4';
   $('size').value=Object.hasOwn(screens,id)||papers.includes(id)?id:v('format')==='SVG'?'native':'FHD';
@@ -105,6 +124,7 @@ export function mountExport(api){const panel=document.createElement('details');p
   sync();result.textContent='';
  });
  $('size').addEventListener('atlas-frame',resetSize);
+ panel.addEventListener('toggle',()=>{if(panel.open)showOverview();});
  sync();
  const pixels=b=>v('size')==='custom'?rasterSize(b,Number(v('width'))):outputSize(v('size'),orientation(),+v('dpi'));
  function plan({preview=false}={}){
