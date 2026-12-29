@@ -34,31 +34,40 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  #atlasDesign figure img{cursor:zoom-in}
  #atlasDesign figure.enlarged{display:block;overflow:auto}
  #atlasDesign figure.enlarged img{width:300%;height:300%;max-width:none;max-height:none;cursor:zoom-out}
+ #atlasDesign #optimizeLayout{background:#185963;color:white;width:100%;max-width:100%;padding:10px;font-weight:600}
  #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
  #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
  #atlasDesign #choices button{max-width:100%;display:grid;grid-template-rows:150px auto;gap:6px;text-align:left}
  #atlasDesign #choices img{filter:none}
  #atlasDesign [hidden]{display:none!important}
- #atlasDesign output{flex:1;font-size:13px}
+ #atlasDesign output{flex:1;font-size:13px;color:#203549!important;opacity:1!important;line-height:1.55}
+ #atlasDesign #layoutBusy{width:100%;accent-color:#185963}
+ #atlasDesign #df{max-width:75%}
+ #atlasDesign .layoutHint{font-size:13px;line-height:1.4;color:#465e70;margin:8px 0}
  </style>
  <header><b>Оформлення аркуша</b><span style="flex:1"></span><button id="designReset">Скинути зміни</button><button id="designClose">Закрити</button></header>
  <section><article>
- <details open><summary>Варіанти цього аркуша</summary>
+ <details><summary>Варіанти цього аркуша</summary>
  <label>Переглянути<select id="savedDesign"><option value="">Поточний вигляд</option></select></label>
  <label>Назва<input id="variantName" maxlength="60" placeholder="Наприклад, для друку"></label>
  <button id="saveVariant">Зберегти варіант і застосувати</button>
  </details>
  <details open><summary>01　Компонування та аркуш</summary>
- <button id="compare">Порівняти 6 варіантів</button>
  <label>Розміщення<select id="dm"></select></label>
+ <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
+ <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
+ <button id="optimizeLayout">Оптимізувати схему</button>
+ <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
+ <div class="layoutHint">Підбирає розміри карток і шрифтів та прокладає зв’язки. Перегляньте результат перед застосуванням.</div>
+ <details id="extraLayout"><summary>Додаткові параметри</summary>
  <label>Автопідбір тексту й ліній<input type="checkbox" id="fitLayout" aria-describedby="fitHelp"></label>
  <small id="fitHelp" hidden>Збільшує дрібні написи, товщину ліній і стрілки. За потреби розширює картки та проміжки.</small>
  <label>Інтервал<select id="dg"><option value="24">Щільний</option><option value="48" selected>Звичайний</option><option value="88">Вільний</option></select></label>
  <label>Початковий кут °<input id="da" type="number" min="-360" max="360" value="0"></label>
  <label>Рухати лише вибрані<input type="checkbox" id="ds"></label>
- <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
- <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
  <label>Поля, мм<input type="number" id="dp" min="0" max="50" value="10"></label>
+ <button id="compare">Порівняти 6 варіантів</button>
+ </details>
  </details>
  <details open><summary>02　Стиль і палітра</summary>
  <label>Застосувати до<select id="scope"><option value="sheet">Аркуша</option><option value="selection">Вибраного</option><option value="shape">Карток</option><option value="connector">Зв’язків</option></select></label>
@@ -117,7 +126,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   if($('dm').value==='keep'){$('fitLayout').checked=false;$('fitHelp').hidden=true;}
  };
  $('ds').disabled=!selected.size;
- if(!canArrange)d.querySelector('details').hidden=true;
+ if(!canArrange)$('dm').closest('details').hidden=true;
  for(const id of ['df','do','dp'])$(id).disabled=!!(sheet.slideFrame||sheet.page);
  const legend=sheet.legendConfig,legendPatch={};
  $('legendEdit').hidden=!legend?.visible;
@@ -372,6 +381,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   urls.length=0;$('compare').textContent='Порівняти 6 варіантів';
  }
  $('compare').onclick=async()=>{
+  cancel();
   if(!choices.hidden){preview();return;}
   clearTimeout(timer);clearChoices();
   const epoch=generation;
@@ -392,7 +402,114 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    choices.append(b);
   }
  };
+ const optimize=$('optimizeLayout');
+ let busy=false,serial=0,optimized=false;
+ const normalText='Оптимізувати схему';
+ const buttonLabel=document.createElement('span');
+ buttonLabel.textContent=normalText;optimize.replaceChildren(buttonLabel);
+ function cancel(){
+  if(!busy)return;
+  busy=false;serial++;buttonLabel.textContent=normalText;$('layoutBusy').hidden=true;
+  void window.atlasStudio.cancelLayout().catch(()=>{});
+ }
+ function statusFor(result,frame,info){
+  const text=[...result.svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g)].map(m=>Number(m[1]));
+  const small=text.reduce((v,n)=>Math.min(v,n),Infinity);
+  const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
+  const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
+  const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
+  if(info.frame&&$('do').value==='auto')messages.push(info.frame.landscape?'Альбомна':'Книжкова');
+  if(info.missing)messages.push('Резервні маршрути · '+info.missing);
+  const blocked=result.warnings.filter(w=>w.startsWith('Route fallback:')).length;
+  if(blocked)messages.push('Перевірте маршрути · '+blocked);
+  if(info.shared)messages.push('Спільні відрізки ≈ '+info.shared);
+  if(cut)messages.push('Не вмістилося текстів · '+cut);
+  if(info.errors.length)messages.push('Пропущено варіантів · '+info.errors.length);
+  if(!info.fonts)messages.push('Оцінка шрифту приблизна');
+  if(frame&&Number.isFinite(small)){
+   if(papers.includes(frame.paper)){
+    const pt=small*dimensions(frame)[0]*72/25.4/result.bounds.w;
+    messages.push(frame.paper+' · мін. '+pt.toFixed(1)+' pt');
+    if(pt<8){
+     const next=papers.find(id=>{
+      const f={...frame,paper:id},[w,h]=dimensions(f);
+      return small*72/25.4*Math.min((w-2*f.margin)/result.bounds.w,(h-2*f.margin)/result.bounds.h)>=8;
+     });
+     messages.push(next?'Для читання спробуйте '+next:'Дрібний текст. Розділіть на аркуші або друкуйте частинами.');
+    }
+   }else if(screens[frame.paper]){
+    const px=small*screens[frame.paper][frame.landscape?1:2]/result.bounds.w;
+    messages.push(frame.paper+' · мін. '+px.toFixed(1)+' px'+(px<12?' · збільште розмір екрана':''));
+   }
+  }
+  return messages.join('  ·  ');
+ }
+ optimize.hidden=!window.atlasStudio?.optimizeLayout||!canArrange;
+ optimize.onclick=async()=>{
+  if(busy){cancel();preview();return;}
+  clearTimeout(timer);clearChoices();figure.classList.remove('enlarged');
+  const token=++serial;
+  busy=true;$('layoutBusy').hidden=false;draft=null;$('designApply').disabled=true;
+  buttonLabel.textContent='Скасувати обчислення';
+  out.textContent='Підбираємо розмір карток, маршрути та підписи…';
+  try{
+   if($('dm').value==='keep')$('dm').value='auto';
+   const {next:base}=compose('keep');
+   const labels=new Map([...project.entities,...project.relations].map(e=>[e.id,e.label]));
+   const facts=new Set();
+   const elements=base.elements.filter(e=>['shape','connector','group','visual','component','rasterImage'].includes(e.kind)).map(e=>{
+    if(e.fact?.kind==='entity')facts.add(e.fact.id);
+    return {kind:e.kind,id:e.id,layerId:e.layerId,label:e.labelOverride??labels.get(e.fact?.id)??e.label??'',
+     geometry:e.geometry,shape:e.shape??e.legacy?.kind,style:{opacity:e.style?.opacity},parentGroupId:e.parentGroupId,collapsed:e.collapsed,
+     pinned:e.pinned,layoutPinned:e.layoutPinned,designLocked:e.designLocked,designCustom:e.designCustom,
+     appearance:e.appearance,photo:e.photo?{layout:e.photo.layout,fit:e.photo.fit,data:''}:undefined,
+     cardDisplay:e.cardDisplay,card:e.card,fact:e.fact,connection:e.connection,from:e.from,to:e.to};
+   });
+   const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,cardFields,confidence,sourceIds})=>({id,label,category,cardFields,confidence,sourceIds}));
+   const request={sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
+    keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
+    root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
+   function evaluate(info){
+    const next={...base};
+    const updates=new Map(info.changes.map(e=>[e.id,e]));
+    next.elements=next.elements.map(e=>{
+     const change=updates.get(e.id);if(!change)return e;
+     const updated={...e,...change};
+     if(updated.layoutRoute===null)delete updated.layoutRoute;
+     return updated;
+    });
+    if(info.frame)next.printFrame=info.frame;
+    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?next:s)},sheet.id,{target:'export',measure});
+    const conflicts=result.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
+    return {next,info,result,conflicts};
+   }
+   const proposal=await window.atlasStudio.optimizeLayout(request);
+   if(token!==serial||!d.open)return;
+   let chosen=evaluate(proposal);
+   if(chosen.conflicts&&elements.length<=700){
+    out.textContent='Перевіряємо підписи з більшими проміжками…';
+    try{
+     const second=await window.atlasStudio.optimizeLayout({...request,gap:request.gap+70});
+     if(token!==serial||!d.open)return;
+     const alt=evaluate(second);
+     if(alt.conflicts<chosen.conflicts&&alt.info.missing<=chosen.info.missing&&
+        !(proposal.pt>=8&&second.pt<8))chosen=alt;
+     chosen.info.attempts=proposal.attempts+second.attempts;
+    }catch{
+     if(token!==serial||!d.open)return;
+     chosen.info.errors.push('Не вдалося перевірити більший інтервал');
+    }
+   }
+   const {info,result,next}=chosen;
+   if(url)URL.revokeObjectURL(url);
+   url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
+   out.textContent=statusFor(result,info.frame,info);optimized=true;
+   draft=next;$('designApply').disabled=false;
+  }catch(error){if(token===serial)out.textContent=error.message;}
+  finally{if(token===serial){busy=false;$('layoutBusy').hidden=true;buttonLabel.textContent=normalText;}}
+ };
  function preview(){
+  optimized=false;cancel();
   clearTimeout(timer);clearChoices();figure.classList.remove('enlarged');figure.scrollTo(0,0);draft=null;$('designApply').disabled=true;
   try{
    for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(theme===id));
@@ -413,9 +530,12 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    draft=next;$('designApply').disabled=false;
   }catch(error){out.textContent=error.message;img.removeAttribute('src');}
  }
- d.oninput=()=>{clearTimeout(timer);$('designApply').disabled=true;timer=setTimeout(preview,90)};
- d.onchange=()=>{if(timer)preview()};
- d.onclose=()=>{clearTimeout(timer);clearChoices();if(url)URL.revokeObjectURL(url);d.remove()};
+ d.oninput=event=>{
+  cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
+  timer=setTimeout(()=>{if(optimized&&['df','do','dp','dm','dg','da','ds'].includes(event.target.id)&&$('dm').value!=='keep')optimize.click();else preview()},130);
+ };
+ d.onchange=event=>{if(timer&&!optimized)preview()};
+ d.onclose=()=>{cancel();clearTimeout(timer);clearChoices();if(url)URL.revokeObjectURL(url);d.remove()};
  $('savedDesign').oninput=event=>event.stopPropagation();
  $('savedDesign').onchange=event=>{
   event.stopPropagation();
@@ -430,7 +550,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  };
  $('saveVariant').onclick=()=>{
   try{
-   preview();if(!draft)return;
+   if(busy)return;if(!draft)preview();if(!draft)return;
    const name=$('variantName').value.trim();
    if(!name)throw Error('Введіть назву варіанта');
    save(rememberDesign(draft,name));d.close();

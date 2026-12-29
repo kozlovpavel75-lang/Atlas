@@ -286,6 +286,9 @@ try {
   check('whole-sheet theme updates from one selector and undo restores it');
   await window.locator('#designStudio').click();
   await window.locator('#df').selectOption('A3');
+  await window.locator('#optimizeLayout').click();
+  await window.waitForFunction(()=>document.querySelector('#atlasDesign output')?.innerText.includes('Конфлікти підписів')&&!document.querySelector('#designApply').disabled,null,{timeout:90000});
+  await window.locator('#extraLayout summary').click();
   const fitLayout=window.locator('#fitLayout');
   equal(await fitLayout.isChecked(),false);
   await fitLayout.check();

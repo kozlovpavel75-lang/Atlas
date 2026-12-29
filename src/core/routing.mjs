@@ -188,7 +188,7 @@ function visibleSegment(a,b,v){
 }
 // Place a caption near a usable segment, preferring free space, then the
 // smallest overlap. Query only nearby obstacles/previous captions.
-export function routeLabelPosition(points,size,{viewport,obstacles=()=>[]}={}){
+export function routeLabelPosition(points,size,{viewport,obstacles=()=>[],extended=false}={}){
  const segments=[];
  for(let i=1;i<points.length;i++){const s=visibleSegment(points[i-1],points[i],viewport);if(s)segments.push({a:s[0],b:s[1],length:Math.hypot(s[1].x-s[0].x,s[1].y-s[0].y),i});}
  if(!segments.length){const p=points[0];return p?{x:p.x+8,y:p.y+8,...size}:null;}
@@ -206,5 +206,84 @@ export function routeLabelPosition(points,size,{viewport,obstacles=()=>[]}={}){
    if(!loss&&!outside&&t===.5&&Math.abs(side)===1)return box;
   }
  }
+ // For crowded routes, search nearby free rectangles and tie the label
+ // to its actual segment with a short leader instead of covering other ink.
+ if(extended&&best&&obstacles(best.box).some(o=>overlapArea(best.box,o)>.01)){
+  const inside=b=>!viewport||b.x>=viewport.x&&b.y>=viewport.y&&b.x+b.w<=viewport.x+viewport.w&&b.y+b.h<=viewport.y+viewport.h;
+  const clear=b=>inside(b)&&!obstacles(b).some(o=>overlapArea(b,o)>0);
+  for(let ring=1;ring<=10;ring++)for(const {a,b,length} of segments.slice(0,5)){
+   if(length<2)continue;
+   for(const t of [.5,.2,.8,.05,.95,.35,.65]){
+    const ax=a.x+(b.x-a.x)*t,ay=a.y+(b.y-a.y)*t;
+    for(const [dx,dy] of [[0,1],[0,-1],[1,0],[-1,0],[-1,-1],[1,1],[-1,1],[1,-1]]){
+     const x=ax-size.w/2+dx*(size.w/2+ring*22),y=ay-size.h/2+dy*(size.h/2+ring*22);
+     const candidate={x,y,...size};
+     if(!clear(candidate))continue;
+     const tx=Math.max(x,Math.min(x+size.w,ax)),ty=Math.max(y,Math.min(y+size.h,ay));
+     const line={x:Math.min(ax,tx)-1,y:Math.min(ay,ty)-1,w:Math.abs(ax-tx)+2,h:Math.abs(ay-ty)+2};
+     if(obstacles(line).some(o=>!o.lane&&blocked({x:ax,y:ay},{x:tx,y:ty},o)))continue;
+     return {...candidate,leader:{ax,ay,tx,ty}};
+    }
+   }
+  }
+  // Narrow remaining slots often lie between the regular samples above.
+  // Snap to a nearby object's free side without shifting the connector.
+  for(const {a,b,length} of segments.slice(0,4)){
+   if(length<5)continue;
+   const ax=(a.x+b.x)/2,ay=(a.y+b.y)/2;
+   const near=obstacles({x:ax-300,y:ay-220,w:600,h:440}).slice(0,70);
+   const xs=new Set([ax-size.w/2]),ys=new Set([ay-size.h/2]);
+   for(const o of near){xs.add(o.x-size.w-4);xs.add(o.x+o.w+4);ys.add(o.y-size.h-4);ys.add(o.y+o.h+4);}
+   const nearest=(set,m)=>[...set].sort((u,v)=>Math.abs(u-m)-Math.abs(v-m)).slice(0,20);
+   const columns=nearest(xs,ax-size.w/2),rows=nearest(ys,ay-size.h/2);
+   for(const x of columns)for(const y of rows){
+    const candidate={x,y,...size};
+    if(!clear(candidate))continue;
+    const tx=Math.max(x,Math.min(x+size.w,ax)),ty=Math.max(y,Math.min(y+size.h,ay));
+    if(Math.hypot(ax-tx,ay-ty)>250)continue;
+    if(near.some(o=>!o.lane&&blocked({x:ax,y:ay},{x:tx,y:ty},o)))continue;
+    return {...candidate,leader:{ax,ay,tx,ty}};
+   }
+  }
+ }
  return best?.box??null;
+}
+
+// Computed points are a cache, never manual waypoints. Discard a route as
+// soon as an endpoint changes, a card moves across it or the user edits it.
+export function layoutStamp(a,b){
+ return [a,b].map(g=>[g.x,g.y,g.w,g.h].join(',')).join('|');
+}
+export function validateLayoutRoute(e){
+ const r=e.layoutRoute;
+ if(e.kind!=='connector'||!r||typeof r.stamp!=='string'||r.stamp.length>256||
+  !Array.isArray(r.points)||r.points.length<2||r.points.length>34||
+  r.points.some(p=>!p||!bounded(p.x,-1e7,1e7)||!bounded(p.y,-1e7,1e7)))throw Error('Invalid computed route');
+}
+export function activeLayoutPath(e,a,b,query){
+ const r=e.layoutRoute,c=e.connection;
+ if(!r||!a||!b||c?.mode!=='auto'||c.waypoints.length||c.start!=null||c.end!=null||r.stamp!==layoutStamp(a,b))return;
+ const p=r.points;
+ for(let i=1;i<p.length;i++){
+  const u=p[i-1],v=p[i];
+  if(!routeClear([u,v],query(Math.min(u.x,v.x)-4,Math.min(u.y,v.y)-4,Math.max(u.x,v.x)+4,Math.max(u.y,v.y)+4,e.from,e.to),4))return;
+ }
+ return p;
+}
+// Draw short hops at proper perpendicular crossings only. Touching ends,
+// closely spaced crossings and corners stay untouched.
+export function bridgePath(points,hops){
+ if(!hops)return connectionPath(points);
+ let d='M '+points[0].x+' '+points[0].y;
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i],dir=Math.sign(b.x-a.x);
+  let last=a.x;
+  for(const x of (hops.get(i)??[]).sort((u,v)=>dir*(u-v))){
+   if(Math.abs(x-last)<16||Math.abs(x-b.x)<10)continue;
+   d+=' L '+(x-dir*7)+' '+a.y+' Q '+x+' '+(a.y-14)+' '+(x+dir*7)+' '+a.y;
+   last=x;
+  }
+  d+=' L '+b.x+' '+b.y;
+ }
+ return d;
 }

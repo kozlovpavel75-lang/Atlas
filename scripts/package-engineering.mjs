@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, readFile, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
@@ -63,6 +63,24 @@ try {
       win32metadata: { CompanyName: 'ATLAS', FileDescription: 'ATLAS Engineering', ProductName: 'ATLAS Engineering' },
     });
     await access(path.join(standard, 'ATLAS.exe'));
+    // A real filesystem path lets the Node worker load the WASM binary
+    // offline. Keep vendored modules, including their licenses, replaceable.
+    const layoutRoot=path.join(standard,'resources','atlas-layout');
+    await cp(path.join(root,'src','core'),path.join(layoutRoot,'src','core'),{recursive:true});
+    await mkdir(path.join(layoutRoot,'desktop'),{recursive:true});
+    await cp(path.join(root,'docs','LAYOUT.uk.md'),path.join(layoutRoot,'LAYOUT.uk.md'));
+    await cp(path.join(root,'desktop','optimizer.mjs'),path.join(layoutRoot,'desktop','optimizer.mjs'));
+    const copied=new Set();
+    async function copyLayoutPackage(name){
+      if(copied.has(name))return;
+      copied.add(name);
+      const folder=path.join(root,'node_modules',name);
+      const metadata=JSON.parse(await readFile(path.join(folder,'package.json'),'utf8'));
+      await cp(folder,path.join(layoutRoot,'node_modules',name),{recursive:true,filter:f=>!f.endsWith('.map')});
+      for(const dep of Object.keys(metadata.dependencies??{}))await copyLayoutPackage(dep);
+    }
+    for(const name of ['cytoscape','cytoscape-fcose','elkjs','libavoid-js','rbush','fontkit'])await copyLayoutPackage(name);
+    await access(path.join(layoutRoot,'node_modules','libavoid-js','dist','libavoid.wasm'));
     for (const file of PACKAGE_DOCS) await cp(path.join(root, 'docs', file), path.join(standard, file));
     const toolkit = process.env.ATLAS_WINDOWS_TOOLS_DIR;
     if (toolkit) {

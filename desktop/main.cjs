@@ -40,6 +40,39 @@ function authorize(event) {
   }
 }
 
+let activeLayout
+ipcMain.handle('atlas:layout:cancel',event=>{
+  authorize(event)
+  activeLayout?.cancel()
+})
+ipcMain.handle('atlas:layout:optimize',(event,input)=>{
+  authorize(event)
+  if(!nextStudio||!input?.sheet||!Array.isArray(input.sheet.elements)||input.sheet.elements.length>6000||
+     Buffer.byteLength(JSON.stringify(input))>12*1024*1024)throw Error('Завеликий запит компонування')
+  activeLayout?.cancel()
+  const {Worker}=require('node:worker_threads')
+  const file=app.isPackaged?path.join(process.resourcesPath,'atlas-layout','desktop','optimizer.mjs'):path.join(__dirname,'optimizer.mjs')
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(file,{workerData:{atlasLayout:true,input},resourceLimits:{maxOldGenerationSizeMb:640}})
+    let done=false
+    function finish(error,result){
+      if(done)return
+      done=true
+      clearTimeout(timer)
+      if(activeLayout===job)activeLayout=null
+      void worker.terminate()
+      if(error)reject(new Error(error))
+      else resolve(result)
+    }
+    const job=activeLayout={cancel:()=>finish('Обчислення скасовано')}
+    const timer=setTimeout(()=>finish('Забагато зв’язків. Виділіть меншу групу карток.'),90000)
+    worker.once('error',err=>finish(err.message))
+    worker.once('message',m=>finish(m.error,m.result))
+    worker.once('exit',()=>finish('Обчислення зупинено'))
+  })
+})
+app.on('before-quit',()=>activeLayout?.cancel())
+
 function safeName(name, fallback, allowed) {
   if (typeof name !== 'string') throw new Error('Invalid filename')
   const base = path.win32.basename(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 160)

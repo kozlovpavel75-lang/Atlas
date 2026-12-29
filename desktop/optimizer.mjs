@@ -1,0 +1,323 @@
+// Node worker only. No web requests, file names or callbacks from project data.
+import {parentPort,workerData} from 'node:worker_threads';
+import path from 'node:path';
+import ELK from 'elkjs/lib/elk.bundled.js';
+import cytoscape from 'cytoscape';
+import fcose from 'cytoscape-fcose';
+import {AvoidLib} from 'libavoid-js';
+import RBush from 'rbush';
+import {openSync} from 'fontkit';
+import {arrangeGraph,dimensions,frameBounds,modes,screens} from '../src/core/composition.mjs';
+import {graphLayoutPins} from '../src/core/graph-layout.mjs';
+import {buildGraph} from '../src/core/graph-intelligence.mjs';
+import {perimeter,boundsOf} from '../src/core/canvas.mjs';
+import {routeClear,routeLabelPosition,layoutStamp} from '../src/core/routing.mjs';
+import {cardSizer} from '../src/core/render.mjs';
+import {boundedText} from '../src/core/text-fit.mjs';
+cytoscape.use(fcose);
+let loading;
+const box=(g,p=0)=>({minX:g.x-p,minY:g.y-p,maxX:g.x+g.w+p,maxY:g.y+g.h+p,g});
+const cx=g=>g.x+g.w/2,cy=g=>g.y+g.h/2;
+const rect=(a,b)=>({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)});
+const editable=e=>!e.connection?.waypoints?.length&&!['manual','curve'].includes(e.connection?.mode)&&e.connection?.start==null&&e.connection?.end==null;
+function metric(){
+ const paths=process.platform==='win32'?[path.join(process.env.SystemRoot||'C:/Windows','Fonts','segoeui.ttf'),path.join(process.env.SystemRoot||'C:/Windows','Fonts','arial.ttf')]:['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','/System/Library/Fonts/Supplemental/Arial.ttf'];
+ for(const file of paths)try{
+  const font=openSync(file),cache=new Map();
+  return text=>{
+   if(!cache.has(text))cache.set(text,font.layout(text).advanceWidth*15/font.unitsPerEm);
+   return cache.get(text);
+  };
+ }catch{}
+ return null;
+}
+function deconflict(nodes,fixed,positions,gap){
+ const tree=new RBush(),out=new Map(fixed);
+ for(const g of fixed.values())tree.insert(box(g,gap/2));
+ for(const n of nodes){
+  const b={...n.geometry,...positions.get(n.id)};
+  const origin={...b};
+  for(let i=0;i<500;i++){
+   const hits=tree.search(box(b,gap/2-.1));if(!hits.length)break;
+   const candidates=hits.flatMap(({g})=>[{x:g.x+g.w+gap,y:b.y},{x:g.x-b.w-gap,y:b.y},{x:b.x,y:g.y+g.h+gap},{x:b.x,y:g.y-b.h-gap}]);
+   const cost=p=>Math.hypot(p.x-origin.x,p.y-origin.y);
+   const free=candidates.filter(p=>!tree.collides(box({...b,...p},gap/2-.1))).sort((a,b)=>cost(a)-cost(b));
+   if(free.length){Object.assign(b,free[0]);break;}
+   b.y=Math.max(...hits.map(({g})=>g.y+g.h+gap));
+  }
+  if(tree.collides(box(b,gap/2-.1)))throw Error('Не вдалося розвести картки');
+  tree.insert(box(b,gap/2));out.set(n.id,b);
+ }
+ return out;
+}
+function hubLayout(graph,nodes,gap,ratio){
+ const w=Math.max(...nodes.map(n=>n.geometry.w))+gap;
+ const h=Math.max(...nodes.map(n=>n.geometry.h))+gap;
+ const cols=Math.max(1,Math.round(Math.sqrt(nodes.length*h*ratio/w))),rows=Math.ceil(nodes.length/cols);
+ const slots=Array.from({length:rows*cols},(_,i)=>({x:(i%cols-(cols-1)/2)*w,y:(Math.floor(i/cols)-(rows-1)/2)*h}));
+ const pos=new Map(),remaining=new Set(nodes.map(n=>n.id));
+ const neighbors=id=>[...graph.adjacency.get(id)].map(k=>pos.get(k)).filter(Boolean);
+ while(remaining.size){
+  let id,best=-1;
+  for(const key of remaining){
+   const rank=neighbors(key).length*6+Math.sqrt(graph.adjacency.get(key).size);
+   if(rank>best){best=rank;id=key;}
+  }
+  const near=neighbors(id);
+  const cost=p=>Math.hypot(p.x,p.y)*(near.length ? .2 : 1)+near.reduce((a,b)=>a+Math.hypot(b.x-p.x,b.y-p.y),0);
+  let k=0,min=Infinity;
+  slots.forEach((p,i)=>{const d=cost(p);if(d<min){min=d;k=i;}});
+  pos.set(id,slots.splice(k,1)[0]);remaining.delete(id);
+ }
+ return pos;
+}
+async function layout(type,nodes,links,gap,ratio){
+ const ids=new Map(nodes.map((e,i)=>[e.id,'n'+i]));
+ const edges=links.filter(e=>ids.has(e.from)&&ids.has(e.to)).map((e,i)=>({id:'e'+i,source:ids.get(e.from),target:ids.get(e.to)}));
+ if(type==='force'){
+  const cy=cytoscape({headless:true,styleEnabled:true,layout:{name:'preset'},
+   elements:[...nodes.map(n=>({data:{id:ids.get(n.id),w:n.geometry.w,h:n.geometry.h}})),...edges.map(data=>({data}))],
+   style:[{selector:'node',style:{width:'data(w)',height:'data(h)'}}]});
+  try{
+   cy.layout({name:'fcose',animate:false,fit:false,randomize:true,quality:'default',nodeSeparation:gap,idealEdgeLength:()=>gap*1.7,numIter:800,packComponents:false}).run();
+   return new Map(nodes.map(n=>{const p=cy.getElementById(ids.get(n.id)).position();return [n.id,{x:p.x-n.geometry.w/2,y:p.y-n.geometry.h/2}];}));
+  }finally{cy.destroy();}
+ }
+ const elk=new ELK();
+ const graph=await elk.layout({id:'graph',layoutOptions:{'elk.algorithm':'layered','elk.direction':type==='side'?'RIGHT':'DOWN',
+  'elk.spacing.nodeNode':String(gap),'elk.layered.spacing.nodeNodeBetweenLayers':String(gap*1.45),
+  'elk.layered.crossingMinimization.strategy':'LAYER_SWEEP','elk.aspectRatio':String(ratio)},
+  children:nodes.map(n=>({id:ids.get(n.id),width:n.geometry.w,height:n.geometry.h})),
+  edges:edges.map(e=>({id:e.id,sources:[e.source],targets:[e.target]}))});
+ return new Map(graph.children.map(n=>[nodes[Number(n.id.slice(1))].id,{x:n.x,y:n.y}]));
+}
+function routeAll(boxes,links,graph,spacing){
+ // Large irregular visibility graphs get expensive. Partition links by
+ // corridor, but always test the resulting path against the whole sheet.
+ const paths=new Map(),tree=new RBush(),ports=new Map();
+ for(const [id,g] of boxes){tree.insert({...box(g),id});ports.set(id,[[],[],[],[]]);}
+ const slots=new Map();
+ for(const e of links)for(const source of [true,false]){
+  const id=source?e.from:e.to,a=boxes.get(id),b=boxes.get(source?e.to:e.from);
+  const dx=cx(b)-cx(a),dy=cy(b)-cy(a),horizontal=Math.abs(dx)/a.w>Math.abs(dy)/a.h;
+  const side=horizontal?(dx>0?1:3):(dy>0?2:0);
+  ports.get(id)[side].push({key:(source?'s':'t')+e.id,rank:horizontal?cy(b):cx(b)});
+ }
+ for(const groups of ports.values())groups.forEach((group,i)=>group.sort((a,b)=>a.rank-b.rank).forEach(({key},j)=>{
+  slots.set(key,{side:i,f:.1+.8*(j+.5)/group.length});
+ }));
+ const sorted=links.slice().sort((a,b)=>cx(boxes.get(a.from))-cx(boxes.get(b.from))||cy(boxes.get(a.to))-cy(boxes.get(b.to)));
+ const count=links.length<=40&&boxes.size<=34?40:12;
+ for(let i=0;i<sorted.length;i+=count){
+  const batch=sorted.slice(i,i+count),local=new Map();
+  for(const e of batch){
+   const a=boxes.get(e.from),b=boxes.get(e.to);
+   for(const v of tree.search(box(boundsOf([a,b]),spacing)))local.set(v.id,v.g);
+  }
+  for(const [id,r] of routeBatch(local,batch,graph,spacing,slots)){
+   const e=batch.find(link=>link.id===id);
+   if(routeClear(r.points,[...boxes].filter(([k])=>k!==e.from&&k!==e.to).map(([,g])=>g),4))paths.set(id,r);
+  }
+ }
+ separateTracks(paths,boxes,tree,graph);
+ return paths;
+}
+// Routes from separate batches can share a corridor. Offset a straight run
+// only if both turns still fit and the complete revised path stays clear.
+function separateTracks(paths,boxes,tree,graph){
+ const lanes=[new RBush(),new RBush()];
+ for(const [id,r] of paths){
+  const edge=graph.edges.get(id),p=r.points,source=boxes.get(edge.from),target=boxes.get(edge.to);
+  for(let i=1;i<p.length;i++){
+   const a=p[i-1],b=p[i],horizontal=a.y===b.y;
+   if(!horizontal&&a.x!==b.x)continue;
+   const fixed=horizontal?'y':'x',along=horizontal?'x':'y',size=horizontal?'h':'w';
+   if(Math.abs(a[along]-b[along])<12)continue;
+   const taken=lanes[Number(horizontal)];
+   const overlap=(v,u)=>Math.min(Math.max(v[along],u[along]),Math.max(a[along],b[along]))-Math.max(Math.min(v[along],u[along]),Math.min(a[along],b[along]));
+   const penalty=()=>taken.search(box(rect(a,b),7)).reduce((n,o)=>n+Math.max(0,overlap(o.a,o.b)),0);
+   let score=penalty();
+   if(!score)continue;
+   const start=a[fixed],end=i===p.length-1;
+   if(i===1&&!['rect','round','person'].includes(graph.nodes.get(edge.from).shape??'rect')||
+      end&&!['rect','round','person'].includes(graph.nodes.get(edge.to).shape??'rect'))continue;
+   const prev=p[i-2],next=p[i+1];
+   if(prev&&prev[along]!==a[along]||next&&next[along]!==b[along])continue;
+   let best=start;
+   for(let k=1;k<=12&&score>0;k++)for(const sign of [1,-1]){
+    const x=start+sign*k*10;
+    if(prev&&(start-prev[fixed])*(x-prev[fixed])<=0||next&&(start-next[fixed])*(x-next[fixed])<=0)continue;
+    if(i===1&&(x<source[fixed]+20||x>source[fixed]+source[size]-20))continue;
+    if(end&&(x<target[fixed]+20||x>target[fixed]+target[size]-20))continue;
+    if(prev&&Math.abs(prev[fixed]-x)<10||next&&Math.abs(next[fixed]-x)<10)continue;
+    a[fixed]=b[fixed]=x;
+    const cost=penalty();if(cost>=score)continue;
+    let clear=true;
+    for(let j=Math.max(1,i-1);j<=Math.min(i+1,p.length-1);j++){
+     const u=p[j-1],v=p[j];
+     const obstacles=tree.search(box(rect(u,v),9)).filter(o=>!(j===1&&o.id===edge.from||j===p.length-1&&o.id===edge.to));
+     if(!routeClear([u,v],obstacles.map(o=>o.g),8)){clear=false;break;}
+    }
+    if(clear){best=x;score=cost;}
+   }
+   a[fixed]=b[fixed]=best;
+  }
+  for(let i=1;i<p.length;i++){
+   const a=p[i-1],b=p[i];
+   if(a.y===b.y||a.x===b.x)lanes[Number(a.y===b.y)].insert({...box(rect(a,b)),a,b});
+  }
+ }
+}
+function routeBatch(boxes,links,graph,spacing,slots){
+ const A=AvoidLib.getInstance(),router=new A.Router(A.RouterFlag.OrthogonalRouting);
+ try{
+  router.setRoutingParameter(A.RoutingParameter.shapeBufferDistance,Math.min(16,spacing/4));
+  router.setRoutingParameter(A.RoutingParameter.idealNudgingDistance,12);
+  router.setRoutingParameter(A.RoutingParameter.segmentPenalty,35);
+  router.setRoutingOption(A.RoutingOption.nudgeOrthogonalSegmentsConnectedToShapes,true);
+  router.setRoutingOption(A.RoutingOption.nudgeSharedPathsWithCommonEndPoint,true);
+  router.setRoutingOption(A.RoutingOption.performUnifyingNudgingPreprocessingStep,false);
+  const shapes=new Map(),pins=new Map();
+  for(const [id,g] of boxes)shapes.set(id,router.addShape({x:g.x,y:g.y,width:g.w,height:g.h}));
+  const dirs=['Up','Right','Down','Left'];
+  let pin=0;
+  for(const e of links)for(const source of [true,false]){
+   const key=(source?'s':'t')+e.id,shape=shapes.get(source?e.from:e.to);
+   const {side:i,f}=slots.get(key);
+   shape.addPin({classId:++pin,x:[f,1,f,0][i],y:[0,f,1,f][i],directions:A.ConnDirFlag['ConnDir'+dirs[i]]});
+   pins.set(key,{shape,pin});
+  }
+  const conns=links.map(e=>router.addConnector(pins.get('s'+e.id),pins.get('t'+e.id)));
+  router.processTransaction();
+  const paths=new Map();
+  conns.forEach((conn,i)=>{
+   const e=links[i],a=boxes.get(e.from),b=boxes.get(e.to);
+   const points=conn.displayRoute().map(p=>({x:p.x,y:p.y}));
+   if(points.length<2||points.length>34||points.some(p=>!Number.isFinite(p.x+p.y)))return;
+   for(const [id,g,k] of [[e.from,a,0],[e.to,b,points.length-1]]){
+    const node=graph.nodes.get(id),p=points[k],q=perimeter(g,node.shape??node.legacy?.kind??'rect',p);
+    if(Math.hypot(p.x-q.x,p.y-q.y)>.01)points[k]=q;
+   }
+   if(!routeClear(points,[...boxes.values()].filter(g=>g!==a&&g!==b),4))return;
+   paths.set(e.id,{points,stamp:layoutStamp(a,b)});
+  });
+  return paths;
+ }finally{router.delete();}
+}
+function grade(boxes,paths,edges,measure,ratio){
+ const tree=new RBush(),area=boundsOf([...boxes.values()]);
+ let crossings=0,shared=0,length=0,bends=0,collisions=0;
+ for(const [id,r] of paths){
+  const p=r.points;bends+=p.length-2;
+  for(let i=1;i<p.length;i++){
+   const g=rect(p[i-1],p[i]),s=box(g,3);length+=g.w+g.h;
+   for(const v of tree.search(s)){
+    if(id===v.id)continue;
+    const h=v.g;
+    if((g.w>g.h)!==(h.w>h.h))crossings++;
+    else if(Math.min(s.maxX,v.maxX)-Math.max(s.minX,v.minX)>12||Math.min(s.maxY,v.maxY)-Math.max(s.minY,v.minY)>12)shared++;
+   }
+   tree.insert({...s,id,g:{lane:true,x:g.x-3,y:g.y-3,w:g.w+6,h:g.h+6}});
+  }
+ }
+ for(const g of boxes.values())tree.insert(box(g));
+
+ for(const e of edges){
+  const p=paths.get(e.id)?.points;if(!p||!e.label)continue;
+  const fs=e.appearance?.fontSize??12,metric=s=>measure(s)*fs/14;
+  const lines=boundedText(e.label,Math.min(340,Math.max(176,fs*12)),metric,8).lines;
+  const pos=routeLabelPosition(p,{w:Math.max(86,...lines.map(t=>metric(t)+18)),h:fs*1.25*lines.length+25},{obstacles:b=>tree.search(box(b)).filter(o=>o.id!==e.id).map(o=>o.g),extended:true});
+  if(tree.search(box(pos)).some(o=>o.id!==e.id))collisions++;
+  tree.insert(box(pos));
+ }
+ const span=Math.max(area.w/ratio,area.h);
+ const score=span+(length*.28+span*(crossings*.08+shared*.4+bends*.03))/Math.max(1,edges.length)+
+  (edges.length-paths.size)*1e7+collisions*1100;
+ return {score,area,crossings,shared,collisions};
+}
+export async function optimize(input){
+ const {sheet,frame,mode,root,angle,ids,keepCustom,autoOrientation}=input;
+ if(!Object.hasOwn(modes,mode)||!Array.isArray(sheet?.elements)||sheet.elements.length>6000)throw Error('Перевірте аркуш');
+ const graph=buildGraph(sheet),pins=graphLayoutPins(sheet,graph),scope=ids&&new Set(ids);
+ if(graph.nodes.size>500||graph.edges.size>1200)throw Error('Оптимізація доступна до 500 карток і 1200 зв’язків. Скористайтеся звичайним розміщенням.');
+ if(scope)for(const id of graph.nodes.keys())if(!scope.has(id))pins.add(id);
+ const locked=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
+ const edges=[...graph.edges.values()].filter(e=>!locked.has(e.layerId)&&editable(e)&&!(pins.has(e.from)&&pins.has(e.to)));
+ const fixed=new Map([...pins].map(id=>[id,graph.nodes.get(id).geometry]));
+ for(const e of sheet.elements)if(['visual','component','rasterImage'].includes(e.kind)&&e.geometry?.w)fixed.set(e.id,e.geometry);
+ const moving=[...graph.nodes.values()].filter(n=>!pins.has(n.id));
+ if(!moving.length)throw Error('Немає вільних карток для оптимізації');
+ const font=metric(),measure=font??(s=>Array.from(s).length*7.5);
+ const [w,h]=frame?dimensions(frame):[16,10],margin=frame?.margin??0;
+ const ratio=(w-2*margin)/(h-2*margin);
+ const size=cardSizer({entities:input.entities},measure);
+ const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
+ const variants=mode==='auto'?['hub','tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
+ await (loading??=AvoidLib.load());
+ let best,attempts=0;
+ const errors=[];
+ for(let pass=0;pass<2;pass++){
+  const factor=pass?Math.min(1.8,Math.max(1.13,8.5/best.pt)):1;
+  const gap=Math.round((Math.max(60,input.gap||48)+28)*factor);
+  const nodes=moving.map(e=>{
+   if(!canStyle(e))return e;
+   const detailed=e.cardDisplay?.mode==='detailed';
+   const a={...e.appearance,fontSize:Math.round((detailed?19:17)*factor)};
+   if(detailed){
+    const styles=new Map((a.cardText??[]).map(t=>[t.part,t]));
+    for(const part of ['summary','category','badge','sources',...(e.cardDisplay.fields??[]).map(k=>'field:'+k)]){
+     if(styles.size>=105&&!styles.has(part))continue;
+     const base=styles.get(part)??{part,weight:part==='category'?600:400,ink:e.photo?.layout==='background'&&part!=='badge'?'#ffffff':'#20384b'};
+     styles.set(part,{...base,size:Math.round(14*factor)});
+    }
+    a.cardText=[...styles.values()];
+   }
+   const b={...e.geometry};
+   if(detailed){b.w=Math.round((e.photo?344:302)*(1+(factor-1)*.55));b.h=150;}
+   else if(e.cardDisplay?.mode!=='minimal'&&['rect','round','person','document'].includes(e.shape??'rect')){
+    b.w=Math.round((e.photo?244:194)*factor);b.h=Math.round((e.photo?104:68)*factor);
+   }
+   const card={...e,geometry:b,appearance:a};
+   card.geometry=size(card);return card;
+  });
+  const styled=edges.map(e=>canStyle(e)&&(!scope||scope.has(e.id)||scope.has(e.from)&&scope.has(e.to))?
+   {...e,appearance:{...e.appearance,fontSize:Math.round(14*factor),strokeWidth:Math.round(22*factor)/10,tipSize:100}}:e);
+  const map=new Map(nodes.map(n=>[n.id,n]));
+  for(const type of pass?[best.type]:variants){
+   try{
+    let pos;
+    if(type==='hub')pos=hubLayout(graph,nodes,gap,ratio);
+    else if(['tree','side','force'].includes(type)&&nodes.length>1)pos=await layout(type,nodes,[...graph.edges.values()],gap,ratio);
+    else{
+     const arr=arrangeGraph({...sheet,elements:sheet.elements.map(e=>map.get(e.id)??e)},{mode:type==='wrapped'?(mode==='side'?'side':'tree'):type,ratio,gap,angle,root,ids:new Set(map.keys())});
+     pos=new Map(arr.elements.filter(e=>map.has(e.id)).map(e=>[e.id,e.geometry]));
+    }
+    if(nodes.some(n=>!Number.isFinite(pos.get(n.id)?.x+pos.get(n.id)?.y)))throw Error('Некоректна геометрія');
+    const boxes=deconflict(nodes,fixed,pos,gap);
+    const paths=routeAll(boxes,styled,graph,gap);
+    const frames=frame&&autoOrientation?[frame,{...frame,landscape:!frame.landscape}]:[frame];
+    const grade0=grade(boxes,paths,styled,measure,ratio);
+    attempts++;
+    for(const f of frames){
+     const {area,score}=grade0;
+     const page=f?frameBounds(area,f):area;
+     const pt=f&&screens[f.paper]?14*factor*screens[f.paper][f.landscape?1:2]/page.w*8/12:
+      f&&/^A[0-5]$/.test(f.paper)?14*factor*dimensions(f)[0]*72/(25.4*page.w):Infinity;
+     const cost=score/factor+Math.max(0,8-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
+     if(best&&best.cost<=cost)continue;
+     const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(n.appearance?{appearance:n.appearance}:{})}));
+     for(const e of styled){
+      const patch={id:e.id,connection:{...e.connection,mode:'auto',waypoints:[]},layoutRoute:paths.get(e.id)??null};
+      if(e.appearance)patch.appearance=e.appearance;
+      changes.push(patch);
+     }
+     best={cost,type,frame:f,pt,changes,crossings:grade0.crossings,shared:grade0.shared,missing:edges.length-paths.size,routed:paths.size};
+    }
+   }catch(err){errors.push(type+' · '+err.message);if(mode!=='auto'&&!best)throw err;}
+  }
+  if(!best)throw Error(errors[0]??'Оптимізація недоступна');
+  if(best.pt>=8)break;
+ }
+ return {...best,type:best.type==='hub'?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};
+}
+if(parentPort&&workerData?.atlasLayout)optimize(workerData.input).then(result=>parentPort.postMessage({result}),err=>parentPort.postMessage({error:err.message}));

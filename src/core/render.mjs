@@ -12,7 +12,7 @@ import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
 import {boundsOf,perimeter,shapePolygon} from './canvas.mjs';
-import {connectionRoute,connectionPath,routeClear,routeLabelPosition,parallelConnection} from './routing.mjs';
+import {activeLayoutPath,bridgePath,connectionRoute,connectionPath,routeClear,routeLabelPosition,parallelConnection} from './routing.mjs';
 import {wrapText,fontMeasure,boundedText} from './text-fit.mjs';
 import {DETAILED_CARD_SHAPES,compactCardLayout} from './object-card.mjs';
 const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'�').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -36,15 +36,33 @@ function photoBox(e,b){
  return {x:b.x-b.w*(z-1)*fx,y:b.y-b.h*(z-1)*fy,width:b.w*z,height:b.h*z,
   preserveAspectRatio:'x'+align(fx)+'Y'+align(fy)+(e.photo.fit==='cover'?' slice':' meet')};
 }
-function connectionLabel(points,text,confidence,score,{measure,viewport,obstacles,register,warnings,id,paint={}}){
+function connectionLabel(points,text,confidence,score,{measure,viewport,obstacles,register,warnings,id,paint={},extended=false}){
  if(!text)return '';
- const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),limit=Math.min(340,Math.max(176,size*12)),fit=boundedText(text,limit,metric,8),lines=fit.lines;
- if(fit.overflow)warnings.push('Connector label truncated: '+id);
+ const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),limit=Math.min(340,Math.max(176,size*12));
  const badge=certaintyBadge[confidence],short0={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence],short=short0?(short0+(Number.isFinite(score)?' · '+score.toFixed(2):'')):'';
- const bw=short?Math.max(46,short.length*6+14):0,w=Math.max(36,bw,Math.min(limit+18,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?17:0);
- const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles});if(!position)return '';
- const {x,y}=position;register(position);
- return '<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51',...fontExtras(paint)})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:15},{rx:6,fill:badge.fill})+label(x+w/2,y+h+13,short,{'text-anchor':'middle','font-size':10,'font-weight':650,fill:badge.ink}):'');
+ const badgeSize=extended?Math.max(10,Math.round(size*.9)):10;
+ const bw=short?Math.max(46,short.length*badgeSize*.6+14):0;
+ let placement;
+ // A tall gutter sometimes has room for a wrapped caption only. A long
+ // horizontal run may instead need a single line. Keep the complete text.
+ for(const width of extended?[limit,limit*.66,limit*.45,limit*1.55]:[limit]){
+  const fit=boundedText(text,width,metric,8),lines=fit.lines;
+  if(placement&&fit.overflow)continue;
+  const w=Math.max(36,bw,Math.min(width+18,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?badgeSize+7:0);
+  const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles,extended});
+  if(!position)return '';
+  const {x,y}=position;
+  const conflict=extended&&obstacles(position).some(o=>o.x<x+w-.01&&o.x+o.w>x+.01&&o.y<y+total-.01&&o.y+o.h>y+.01);
+  if(!placement||!conflict||placement.overflow)placement={position,lines,w,h,conflict,overflow:fit.overflow};
+  if(!conflict&&!fit.overflow)break;
+ }
+ const {position,lines,w,h,conflict,overflow}=placement,{x,y}=position;
+ if(overflow)warnings.push('Connector label truncated: '+id);
+ if(conflict)warnings.push('Caption overlap: '+id);
+ register(position);
+ const leader=position.leader;
+ const pointer=leader?'<path'+attrs({d:'M '+leader.ax+' '+leader.ay+' L '+leader.tx+' '+leader.ty,stroke:'#607789','stroke-width':1.4,fill:'none'})+'/>'+ '<circle'+attrs({cx:leader.ax,cy:leader.ay,r:3,fill:'#46677e'})+'/>':'';
+ return pointer+'<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51',...fontExtras(paint)})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:badgeSize+5},{rx:6,fill:badge.fill})+label(x+w/2,y+h+badgeSize+3,short,{'text-anchor':'middle','font-size':badgeSize,'font-weight':650,fill:badge.ink}):'');
 }
 function shape(g,k,a){
  if(k==='ellipse'||k==='circle')return `<ellipse${attrs({cx:g.x+g.w/2,cy:g.y+g.h/2,rx:g.w/2,ry:g.h/2,...a})}/>`;
@@ -260,14 +278,35 @@ function prepareScene(project,sheet){
   }
   for(const list of parallel.values())if(list.length>1){list.sort((a,b)=>a.id.localeCompare(b.id));list.forEach((v,i)=>parallelSlots.set(v.id,{index:i,count:list.length,reverse:v.reverse}));}
   for(const e of sheet.elements)if(shown(e)&&!['shape','group','connector','flowLane','planMark','visual','component','rasterImage'].includes(e.kind)||shown(e)&&e.kind==='shape'&&(!validBox(e.geometry)||kind(e)==='image'))warnings.push('Unsupported element: '+e.id);
+  const planned=new Map(),lanes=[],bridges=new Map();
+  for(const e of sheet.elements)if(e.kind==='connector'&&e.layoutRoute&&shown(e)){
+   const p=activeLayoutPath(e,shapeMap.get(e.from),shapeMap.get(e.to),obstaclesIn);
+   if(!p)continue;
+   planned.set(e.id,p);
+   const pad=(e.appearance?.strokeWidth??2)/2+3;
+   for(let i=1;i<p.length;i++){
+    const a=p[i-1],b=p[i];
+    lanes.push({lane:true,id:e.id,i,a,b,x:Math.min(a.x,b.x)-pad,y:Math.min(a.y,b.y)-pad,w:Math.abs(a.x-b.x)+2*pad,h:Math.abs(a.y-b.y)+2*pad});
+   }
+  }
+  if(lanes.length<=5000){
+   const vertical=lanes.filter(s=>s.a.x===s.b.x);
+   for(const s of lanes)if(s.a.y===s.b.y)for(const t of vertical){
+    const x=t.a.x,y=s.a.y;
+    if(s.id===t.id||x<=Math.min(s.a.x,s.b.x)+10||x>=Math.max(s.a.x,s.b.x)-10||
+       y<=Math.min(t.a.y,t.b.y)+10||y>=Math.max(t.a.y,t.b.y)-10)continue;
+    const hops=bridges.get(s.id)??new Map(),xs=hops.get(s.i)??[];
+    xs.push(x);hops.set(s.i,xs);bridges.set(s.id,hops);
+   }
+  }
   const routeBounds=sheet.elements.filter(e=>e.kind==='connector'&&shown(e)&&e.connection&&['manual','curve','orthogonal','auto'].includes(e.connection.mode)&&e.connection.waypoints.length&&((hiddenBy.get(e.from)??e.from)!==(hiddenBy.get(e.to)??e.to))&&(shapeMap.has(e.from)||groups.has(hiddenBy.get(e.from)??e.from))&&(shapeMap.has(e.to)||groups.has(hiddenBy.get(e.to)??e.to))).flatMap(e=>e.connection.waypoints.map(p=>({...p,w:1,h:1})));
   const effects=shapes.flatMap(e=>{const a=e.appearance;if(!a?.shadow&&!a?.halo)return [];const b=e.geometry,pad=Math.max((a.strokeWidth??2)/2,...[a.shadow,a.halo].filter(Boolean).map(v=>v.radius*2+Math.max(Math.abs(v.dx??0),Math.abs(v.dy??0))+16));return [{x:b.x-pad,y:b.y-pad,w:b.w+2*pad,h:b.h+2*pad}];});
-  const boxes=[...shapeMap.values(),...groups.values(),...routeBounds,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])];
+  const boxes=[...shapeMap.values(),...groups.values(),...routeBounds,...lanes,...sheet.elements.filter(shown).map(e=>['visual','component','rasterImage'].includes(e.kind)&&validBox(e.geometry)?e.geometry:extraBox(e)).filter(Boolean),...(sheet.page?[{x:0,y:0,...sheet.page}]:[])];
   const legend=sheet.legendConfig?.visible?legendRows(project,sheet):[];const lp=sheet.legendConfig?.position??{x:0,y:0};
   const legendCols=Math.min(sheet.legendConfig?.columns??(legend.length>10?2:1),Math.max(1,legend.length)),legendRowsPerCol=Math.ceil(Math.min(legend.length,200)/legendCols),legendW=248*legendCols,legendH=40+legendRowsPerCol*22;
   const areaFor=extra=>boundsOf([boundsOf([...boxes,...extra])??{x:0,y:0,w:1000,h:650},...(legend.length?[{...lp,w:legendW,h:legendH}]:[])]);
   const screenArea=areaFor([]),exportArea=effects.length?areaFor(effects):screenArea;
-  return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
+  return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot,geoSnapshots}={}){
@@ -279,13 +318,14 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   const recent=immutable?recentScenes.get(project):undefined;
   const scene=recent?.sheet===sheet?recent.scene:prepareScene(project,sheet);
   if(immutable&&recent?.sheet!==sheet)recentScenes.set(project,{sheet,scene});
-  const {warnings:baseWarnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache}=scene;
+  const {warnings:baseWarnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache}=scene;
   const warnings=[...baseWarnings],defs=[],parts=[],edgeHandles=[];
   const area=target==='export'?exportArea:screenArea;
   // Indexed occupied caption rectangles avoid quadratic label collisions.
   const captionBins=new Map(),cell=220;
   function captionCells(b){const keys=[];for(let x=Math.floor(b.x/cell);x<=Math.floor((b.x+b.w)/cell);x++)for(let y=Math.floor(b.y/cell);y<=Math.floor((b.y+b.h)/cell);y++)keys.push(x+','+y);return keys;}
   function registerCaption(b){for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
+  for(const lane of lanes)if(lane.w+lane.h<60000)registerCaption(lane);
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
   const frame=sheet.printFrame&&!sheet.slideFrame?frameBounds(exportArea,sheet.printFrame):null;
@@ -329,8 +369,9 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       if(!routed){
         obs??=automatic?localObstacles(a,b,aId,bId,stops):[];
         const ak=groups.has(aId)?'rect':kind(items.get(aId)),bk=groups.has(bId)?'rect':kind(items.get(bId));
-        routed=connectionRoute(a,ak,b,bk,connection,obs);
-        if(automatic&&routed.ok){
+        const path=planned.get(e.id);
+        routed=path?{ok:true,points:path,start:path[0],end:path.at(-1)}:connectionRoute(a,ak,b,bk,connection,obs);
+        if(!path&&automatic&&routed.ok){
           // A long detour can extend outside its original spatial query.
           // Verify against every obstacle along the actual path, then retry once.
           const p=routed.points,x0=Math.min(...p.map(v=>v.x))-8,y0=Math.min(...p.map(v=>v.y))-8,x1=Math.max(...p.map(v=>v.x))+8,y1=Math.max(...p.map(v=>v.y))+8;
@@ -346,7 +387,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       }
       const {start,end}=routed,points=routed.points;if(cull&&disjoint(...cached.bounds))continue;
       if(!routed.ok)warnings.push('Route fallback: '+e.id);
-      const radius=e.appearance?.bendRadius,d=connectionPath(points,radius==null?connection?.mode==='curve':radius>0,radius??28),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
+      const radius=e.appearance?.bendRadius,d=planned.has(e.id)?bridgePath(points,bridges.get(e.id)):connectionPath(points,radius==null?connection?.mode==='curve':radius>0,radius??28),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
       const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');
       const edgeWidth=e.appearance?.strokeWidth??2.2,edgeDash=e.appearance?.dash;const caption=getLabel(e);
       if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
@@ -360,7 +401,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
       };
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail,e.appearance?.tipStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip,e.appearance?.tipEnd):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:captionObstacles,register:registerCaption,warnings,id:e.id,paint:e.appearance})}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail,e.appearance?.tipStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip,e.appearance?.tipEnd):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:b=>captionObstacles(b).filter(o=>!o.lane||o.id!==e.id),register:registerCaption,warnings,id:e.id,paint:e.appearance,extended:planned.has(e.id)})}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;

@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('atlasDesktop', Object.freeze({
 }))
 
 contextBridge.exposeInMainWorld('atlasStudio', Object.freeze({
+  optimizeLayout: input=>ipcRenderer.invoke('atlas:layout:optimize',input),
+  cancelLayout: ()=>ipcRenderer.invoke('atlas:layout:cancel'),
   open: password => ipcRenderer.invoke('atlas:next:open',password),
   save: (request,saveAs) => ipcRenderer.invoke('atlas:next:save',request,saveAs),
   checkpoint: request => ipcRenderer.invoke('atlas:next:checkpoint',request),

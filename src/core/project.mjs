@@ -1,7 +1,7 @@
 import {dimensions} from './composition.mjs';
 import {validateEventDetails,validateTimelineSettings} from './time-structure.mjs';
 import {validateGeo,validateGeoDrawing,validateGeoView,circleZone,GEO_WORLD,GEO_MAX_ZOOM} from './geo.mjs';
-import {validateConnection} from './routing.mjs';
+import {validateConnection,validateLayoutRoute} from './routing.mjs';
 import {validatePresentation} from './show-settings.mjs';
 import {validateMedia} from './media.mjs';
 import {validateObjectDetails,validateCard} from './object-card.mjs';
@@ -85,6 +85,7 @@ export function validateProject(p) {
       if (!layers.has(e.layerId)) fail('Missing layer');
       validateMedia(e,s);
       validateObjectDetails(e,s);
+      if(e.layoutRoute!==undefined)validateLayoutRoute(e);
       if(e.connection!==undefined){if(e.kind!=='connector')fail('Routing requires a connector');validateConnection(e.connection);}
       if(e.geoDraw!==undefined){if(e.kind!=='geo'||s.module!=='GEO')fail('GEO drawing requires geographic element');validateGeoDrawing(e.geoDraw,validateGeo(e.geometry));}
       if(e.geoMeta!==undefined){if(e.kind!=='geo')fail('GEO metadata requires geographic element');validateGeoMeta(e.geoMeta);}
