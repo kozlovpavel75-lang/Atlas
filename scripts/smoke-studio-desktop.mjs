@@ -276,7 +276,7 @@ try {
   await window.locator('#loupeToggle').click();
   equal(await window.locator('#loupeToggle').getAttribute('aria-pressed'),'true');
   await window.locator('#loupeToggle').click();
-  check('dev.58 module controls and magnifier toggle');
+  check('dev.59 module controls and magnifier toggle');
   const beforeTheme=await window.locator('#canvas').innerHTML();
   await window.locator('.view-settings > summary').click();
   await window.locator('#schemeTheme').selectOption('warm');

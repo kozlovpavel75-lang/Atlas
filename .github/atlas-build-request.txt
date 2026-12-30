@@ -1,4 +1,3 @@
-ATLAS Engineering dev.58
+ATLAS Engineering dev.59
 Standard + Portable x64
-Verify offline layout optimization, print and screen sizes in both Windows editions.
-Reset optimization mode immediately when changing manual preview settings
+Verify analytical groups, A2 export and simplified workspace.
