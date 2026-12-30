@@ -60,9 +60,9 @@ jobs:
       - name: Verify package identities and SHA256
         shell: pwsh
         run: |
-          $expected = @('ATLAS-Engineering-1.0.0-dev.59-Portable-x64.zip')
+          $expected = @('ATLAS-Engineering-1.0.0-dev.60-Portable-x64.zip')
           if ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.include_standard }}' -eq 'true') {
-            $expected += 'ATLAS-Engineering-1.0.0-dev.59-Standard-x64.exe'
+            $expected += 'ATLAS-Engineering-1.0.0-dev.60-Standard-x64.exe'
           }
           $seen = @()
           foreach ($line in (Get-Content out/engineering/SHA256SUMS.txt)) {
@@ -123,7 +123,7 @@ jobs:
       - name: Upload verified Windows Engineering packages
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-Engineering-dev59-Windows-x64
+          name: ATLAS-Engineering-dev60-Windows-x64
           path: |
             out/engineering/*Standard-x64.exe
             out/engineering/*Portable-x64.zip
