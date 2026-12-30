@@ -32,7 +32,7 @@ test('live card input preserves controls, previews each field, commits on change
  refresh(e,s,true);
  const props=root.children.at(-1),panel=props.children.find(c=>c.tagName==='details');
  const control=name=>panel.children.find(c=>c.tagName==='label'&&c.children[0].textContent===name).children[1];
- const part=control('Частина картки'),size=control('Розмір тексту'),width=control('Ширина'),ink=control('Текст');
+ const part=control('Частина картки'),size=control('Розмір тексту'),width=control('Ширина'),ink=control('Колір тексту');
  assert.ok(part.options.some(o=>o.value==='field:Port'));
  part.value='field:Port';panel.onchange({target:part});
  size.value='28';panel.oninput({target:size});assert.equal(calls.at(-1).preview,true);

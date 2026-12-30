@@ -1,3 +1,5 @@
 ATLAS Engineering dev.59
 Standard + Portable x64
 Verify analytical groups, A2 export and simplified workspace.
+
+Retry with updated text color control label.
