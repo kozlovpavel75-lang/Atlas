@@ -1,3 +1,4 @@
+import {layoutQuality,fillTypography,expandCards} from '../src/studio/design.mjs';
 import {parseDatabasePackage,insertDatabasePackage} from '../src/core/package-import.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -153,4 +154,54 @@ test('Auto alternatives are isolated proposals, skipped for manual or partial la
  assert.deepEqual((await optimize({...input,ids:[input.sheet.elements[0].id]})).alternatives,[]);
  input.sheet.elements[12].connection={mode:'manual',waypoints:[{x:50,y:50}]};
  assert.deepEqual((await optimize(input)).alternatives,[]);
+});
+
+
+test('Adaptive page sizing is opt-in at worker boundary and leaves manual layouts alone',async()=>{
+ const p=sample(9),input={...job(p),adaptive:true,compare:true},before=structuredClone(input);
+ const proposals=(await optimize(input)).alternatives.filter(a=>a.method==='adaptive');
+ assert.equal(proposals.length,3);
+ for(const option of proposals){
+  const sheet=apply(p,option).sheets[0],captions=[];
+  renderSheet({...p,sheets:[sheet]},sheet.id,{target:'export',onCaption:b=>captions.push(b)});
+  const expanded=expandCards(option,p.sheets[0],captions,true);
+  const fitted=fillTypography(expanded,p.sheets[0],p,s=>s.length*7.5,true);
+  const result=apply(p,fitted).sheets[0];
+  const shapes=result.elements.filter(e=>e.kind==='shape');
+  for(const [i,{geometry:a}] of shapes.entries())for(const {geometry:b} of shapes.slice(i+1))
+   assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y);
+  for(const e of result.elements.filter(e=>e.layoutRoute)){
+   const g=id=>shapes.find(n=>n.id===id).geometry;
+   assert.ok(activeLayoutPath(e,g(e.from),g(e.to),()=>shapes.filter(n=>n.id!==e.from&&n.id!==e.to).map(n=>n.geometry)));
+  }
+ }
+ assert.deepEqual(input,before);
+ for(const override of [{mode:'circle'},{adaptive:false},{ids:[input.sheet.elements[0].id]}]){
+  const r=await optimize({...input,...override});
+  assert.ok(!r.alternatives.some(a=>a.method==='adaptive'));
+ }
+});
+
+test('Adaptive cards fill spare print space and respect screen orientation and custom styling',async()=>{
+ const p=sample(6),s=p.sheets[0];
+ s.elements=s.elements.slice(0,6);
+ for(const e of s.elements){delete e.cardDisplay;e.label='АТЛАС';}
+ const input={...job(p),adaptive:true,keepCustom:true};
+ for(const frame of [{paper:'A2',margin:10,landscape:true},{paper:'FHD',margin:0,landscape:false},null]){
+  const r=await optimize({...input,frame,canvasRatio:.65});
+  const options=r.alternatives.filter(a=>a.method==='adaptive');
+  assert.ok(options.length);
+  const metrics=info=>{
+   const next=apply(p,info);
+   return layoutQuality(renderSheet(next,s.id,{target:'export'}),info);
+  };
+  if(frame){
+   const start=metrics(r),scores=options.map(metrics);
+   assert.ok(scores.some(q=>q.fill>start.fill&&q.size>start.size&&!q.cut),JSON.stringify({start,scores}));
+  }else assert.ok(options.every(o=>!o.frame));
+ }
+ s.elements[0].designCustom=true;
+ const custom=(await optimize(input)).alternatives[0].changes.find(e=>e.id===s.elements[0].id);
+ assert.equal(custom.geometry.w,s.elements[0].geometry.w);
+ assert.equal(custom.geometry.h,s.elements[0].geometry.h);
 });

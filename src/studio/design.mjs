@@ -1,3 +1,4 @@
+import {layoutStamp} from '../core/routing.mjs';
 import {openGroups} from './analytical-groups.mjs';
 import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
@@ -8,12 +9,17 @@ import {renderSheet,cardSizer} from '../core/render.mjs';
 // Compare the rendered sheet, including badges, long captions and real margins.
 export function layoutQuality(result,info){
  const frame=info.frame;
- let min=Infinity;
- for(const m of result.svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g))min=Math.min(min,Number(m[1]));
- const scale=!frame?1:papers.includes(frame.paper)?dimensions(frame)[0]*72/25.4:
+ let min=Infinity,sum=0,lines=0;
+ for(const m of result.svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g)){const fs=Number(m[1]);min=Math.min(min,fs);sum+=fs;lines++;}
+ const scale=!frame?Math.min(info.canvasWidth??1,(info.canvasHeight??Infinity)*result.bounds.w/result.bounds.h):papers.includes(frame.paper)?dimensions(frame)[0]*72/25.4:
   screens[frame.paper]?.[frame.landscape?1:2]??1;
  const count=re=>result.warnings.filter(w=>re.test(w)).length;
- return {size:min*scale/result.bounds.w,cut:count(/overflow:|truncated:/),labels:count(/Caption overlap/),
+ const cards=info.changes?.filter(e=>e.geometry)??[];
+ const [w,h]=frame?dimensions(frame):[1,1],margin=frame?.margin??0;
+ const usable=!frame&&info.canvasHeight?info.canvasWidth*info.canvasHeight*(result.bounds.w/scale)**2:
+  result.bounds.w*(result.bounds.h??result.bounds.w)*(1-2*margin/w)*(1-2*margin/h);
+ const fill=cards.reduce((v,e)=>v+e.geometry.w*e.geometry.h,0)/usable;
+ return {fill,mean:lines?sum/lines*scale/result.bounds.w:0,size:min*scale/result.bounds.w,cut:count(/overflow:|truncated:/),labels:count(/Caption overlap/),
   fallback:count(/Route fallback/),missing:info.missing,crossings:info.crossings,shared:info.shared,cost:info.cost};
 }
 export function preferLayout(a,b){
@@ -28,6 +34,97 @@ export function rankLayout(a,b,paper){
  const da=paper?Math.min(a.size,9):0,db=paper?Math.min(b.size,9):0;
  return a.cut-b.cut||a.labels-b.labels||a.fallback-b.fallback||a.missing-b.missing||
   db-da||a.crossings-b.crossings||a.shared-b.shared||a.cost-b.cost;
+}
+
+// Grow into unused space only. Keep each bend fixed, and slide a port
+// along its own straight segment. A rounded corner or short stub is fixed.
+export function expandCards(info,sheet,captions,keepCustom){
+ if(info.missing||(!info.frame&&!info.canvasHeight))return info;
+ const source=new Map(sheet.elements.map(e=>[e.id,e])),cards=new Map(),lines=[];
+ const occupied=[...captions],stubs=new Map(),shapes=new Map();
+ for(const p of info.changes){
+  if(p.geometry){shapes.set(p.id,p.shape??source.get(p.id).shape);cards.set(p.id,{...p.geometry});stubs.set(p.id,[]);}
+  else if(p.layoutRoute)lines.push({...p,layoutRoute:{...p.layoutRoute,points:p.layoutRoute.points.map(q=>({...q}))}});
+  else return info;
+ }
+ if(!cards.size)return info;
+ for(const p of lines){
+  const pts=p.layoutRoute.points,e=source.get(p.id);
+  if(!cards.has(e.from)||!cards.has(e.to))return info;
+  for(let i=1;i<pts.length;i++){
+   const a=pts[i-1],b=pts[i];
+   occupied.push({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y),lane:true,
+    from:i===1?e.from:null,to:i===pts.length-1?e.to:null});
+  }
+  stubs.get(e.from).push([pts[0],pts[1]]);
+  stubs.get(e.to).push([pts.at(-1),pts.at(-2)]);
+ }
+ const all=[...cards.values()],left=Math.min(...all.map(g=>g.x)),right=Math.max(...all.map(g=>g.x+g.w));
+ const top=Math.min(...all.map(g=>g.y)),bottom=Math.max(...all.map(g=>g.y+g.h));
+ const [w,h]=info.frame?dimensions(info.frame):[info.canvasWidth,info.canvasHeight],m=info.frame?.margin??0,ratio=(w-2*m)/(h-2*m);
+ const extraX=Math.max(0,((bottom-top+48)*ratio-(right-left+48))/2);
+ const extraY=Math.max(0,((right-left+48)/ratio-(bottom-top+48))/2);
+ for(const [id,g] of cards){
+  const e=source.get(id);
+  if(g.w>7600||g.h>6800||e.designLocked||keepCustom&&e.designCustom||!['rect','round'].includes(shapes.get(id)??'rect'))continue;
+  const ports=stubs.get(id).map(([a,b])=>{
+   const dx=b.x-a.x,dy=b.y-a.y;
+   if(Math.abs(dy)<.01&&Math.abs(a.x-(dx>0?g.x+g.w:g.x))<.01)return {a,side:dx>0?1:0,len:Math.abs(dx)};
+   if(Math.abs(dx)<.01&&Math.abs(a.y-(dy>0?g.y+g.h:g.y))<.01)return {a,side:dy>0?3:2,len:Math.abs(dy)};
+  });
+  if(ports.some(p=>!p))continue;
+  const limits=[g.x-left+extraX,right+extraX-g.x-g.w,g.y-top+extraY,bottom+extraY-g.y-g.h];
+  const blockers=occupied.filter(o=>o.from!==id&&o.to!==id);
+  for(const other of all)if(other!==g)blockers.push(other);
+  const maxX=g.w*.15,maxY=g.h*.22;
+  for(const side of [0,1,2,3]){
+   let delta=Math.min(limits[side],side<2?maxX:maxY);
+   for(const p of ports)if(p.side===side)delta=Math.min(delta,p.len/2-18);
+   for(const o of blockers){
+    const pad=o.lane?14:20;
+    if(side<2?(o.y+o.h+pad<=g.y||o.y>=g.y+g.h+pad):(o.x+o.w+pad<=g.x||o.x>=g.x+g.w+pad))continue;
+    const dist=side===0?g.x-o.x-o.w:side===1?o.x-g.x-g.w:side===2?g.y-o.y-o.h:o.y-g.y-g.h;
+    if(dist>=0)delta=Math.min(delta,dist-pad);
+   }
+   delta=Math.floor(delta);
+   if(delta<2)continue;
+   if(side===0)g.x-=delta;
+   if(side===2)g.y-=delta;
+   if(side<2)g.w+=delta;else g.h+=delta;
+   for(const p of ports)if(p.side===side)p.a[side<2?'x':'y']+=side%2?delta:-delta;
+  }
+ }
+ for(const p of lines){
+  const e=source.get(p.id);
+  p.layoutRoute.stamp=layoutStamp(cards.get(e.from),cards.get(e.to));
+ }
+ return {...info,changes:[...info.changes.filter(e=>cards.has(e.id)).map(e=>({...e,geometry:cards.get(e.id)})),...lines]};
+}
+
+
+// Refine only inside the winning boxes. A change of type size cannot
+// invalidate a route stamp. Use the same measurement as the export.
+export function fillTypography(info,sheet,project,measure,keepCustom){
+ const items=new Map(sheet.elements.map(e=>[e.id,e])),size=cardSizer(project,measure);
+ let enlarged=0;
+ const changes=info.changes.map(patch=>{
+  const e=items.get(patch.id),a=patch.appearance;
+  if(!e||!a?.fontSize||!patch.geometry||e.designLocked||keepCustom&&e.designCustom||
+     !['rect','round','person','document'].includes(patch.shape??e.shape??'rect'))return patch;
+  const card={...e,...patch},g=patch.geometry;
+  for(const k of [1.32,1.2,1.12,1.06]){
+   const grow=v=>Math.min(96,Math.max(v,Math.round(v*k)));
+   const appearance={...a,fontSize:grow(a.fontSize)};
+   if(a.cardText)appearance.cardText=a.cardText.map(t=>({...t,size:grow(t.size)}));
+   const fit=size({...card,appearance});
+   if(fit.w<=g.w&&fit.h<=g.h&&appearance.fontSize>a.fontSize){
+    enlarged++;
+    return {...patch,appearance};
+   }
+  }
+  return patch;
+ });
+ return enlarged?{...info,changes,enlarged}:info;
 }
 
 export function openDesign({project,sheet,selection,measure,save,initial=sheet}){
@@ -87,6 +184,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <div class="layoutHint">Підбирає розміри карток і шрифтів та прокладає зв’язки. Перегляньте результат перед застосуванням.</div>
  <button id="compare">Порівняти 6 варіантів</button>
  <details id="extraLayout"><summary>Додаткові параметри</summary>
+ <label id="adaptiveRow">Адаптивне заповнення аркуша<input type="checkbox" id="adaptiveFill" checked aria-describedby="adaptiveHelp"></label>
+ <small id="adaptiveHelp">У режимі «Автоматично» підбирає розмір карток і тексту під формат або пропорції полотна.</small>
  <label>Автопідбір тексту й ліній<input type="checkbox" id="fitLayout" aria-describedby="fitHelp"></label>
  <small id="fitHelp" hidden>Збільшує дрібні написи, товщину ліній і стрілки. За потреби розширює картки та проміжки.</small>
  <label>Інтервал<select id="dg"><option value="24">Щільний</option><option value="48" selected>Звичайний</option><option value="88">Вільний</option></select></label>
@@ -454,7 +553,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
-  if(info.method)messages[0]=info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
+  if(info.method)messages[0]=info.method==='adaptive'?'Адаптивне заповнення':info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
+  if(info.enlarged)messages.push('Збільшено текст у картках · '+info.enlarged);
   if(info.frame&&$('do').value==='auto')messages.push(info.frame.landscape?'Альбомна':'Книжкова');
   if(info.missing)messages.push('Резервні маршрути · '+info.missing);
   const blocked=result.warnings.filter(w=>w.startsWith('Route fallback:')).length;
@@ -506,7 +606,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      cardDisplay:e.cardDisplay,card:e.card,fact:e.fact,connection:e.connection,from:e.from,to:e.to};
    });
    const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,tags,cardFields,confidence,sourceIds})=>({id,label,category,tags,cardFields,confidence,sourceIds}));
-   const request={compare:true,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
+   const canvas=document.getElementById('canvas');
+   const request={compare:true,canvasRatio:canvas?.clientHeight?canvas.clientWidth/canvas.clientHeight:1.6,adaptive:$('adaptiveFill').checked&&$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
     keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
     root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
    // Candidate previews need photo dimensions and layout, not repeated
@@ -524,19 +625,63 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     });
     if(info.frame)next.printFrame=info.frame;
     const sample=light?{...next,elements:next.elements.map(e=>e.photo?{...e,photo:{...e.photo,data:pixel}}:e)}:next;
-    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?sample:s)},sheet.id,{target:'export',measure});
+    const captions=[];
+    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?sample:s)},sheet.id,{target:'export',measure,onCaption:b=>captions.push(b)});
     const conflicts=result.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
-    return {next,info,result,conflicts,quality:layoutQuality(result,info)};
+    return {next,info,result,conflicts,captions,quality:layoutQuality(result,info)};
    }
    function choose(proposal){
     const {alternatives=[],...baseInfo}=proposal;
+    if(!baseInfo.frame&&request.adaptive){
+     baseInfo.canvasWidth=canvas?.clientWidth||1200;
+     baseInfo.canvasHeight=canvas?.clientHeight||750;
+    }
     let current=evaluate(baseInfo,alternatives.length>0);
     const baseline=current.quality,paper=papers.includes(baseInfo.frame?.paper);
-    for(const option of alternatives){
+    const flexible=alternatives.filter(o=>o.method==='adaptive');
+    for(const option of alternatives.filter(o=>o.method!=='adaptive')){
      try{
       const alt=evaluate({...baseInfo,...option},true);
       if(preferLayout(alt.quality,baseline)&&rankLayout(alt.quality,current.quality,paper)<0)current=alt;
      }catch{baseInfo.errors.push(option.method);}
+    }
+    // Require improvements over the existing winner, including the
+    // compact / community proposals, before replacing it.
+    const reference=current.quality;
+    for(const option of flexible){
+     try{
+      if(option.missing>reference.missing||option.crossings>reference.crossings||option.shared>reference.shared)continue;
+      const alt=evaluate({...baseInfo,...option},true),q=alt.quality;
+      if(!preferLayout(q,reference)||q.mean<reference.mean||q.fill<reference.fill)continue;
+      if(q.size>current.quality.size||q.size===current.quality.size&&q.fill>current.quality.fill)current=alt;
+     }catch{baseInfo.errors.push(option.method);}
+    }
+    if(flexible.length){
+     const winner=current;
+     for(const expand of [false,true]){
+      try{
+       const input=expand?expandCards(winner.info,base,winner.captions,request.keepCustom):winner.info;
+       const boosted=fillTypography(input,base,project,measure,request.keepCustom);
+       if(!boosted.enlarged&&boosted===winner.info)continue;
+       const alt=evaluate(boosted,true),q=alt.quality,b=current.quality;
+       if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&q.size>=b.size-1e-6&&
+          q.mean>=b.mean&&q.fill>=b.fill-1e-6)current=alt;
+      }catch{baseInfo.errors.push('adaptive');}
+     }
+    }
+    if(flexible.length&&current.info.routed&&current.quality.size<(paper?10:16)){
+     // Allow a larger caption only after the renderer checks all labels.
+     try{
+      const byId=new Map(base.elements.map(e=>[e.id,e]));
+      const changes=current.info.changes.map(p=>{
+       const e=byId.get(p.id),a=p.appearance;
+       if(!p.layoutRoute||!a?.fontSize||e.designLocked||request.keepCustom&&e.designCustom)return p;
+       return {...p,appearance:{...a,fontSize:Math.min(96,Math.ceil(a.fontSize*1.08)),
+        strokeWidth:Math.min(30,Math.round(a.fontSize*1.6)/10),tipSize:105}};
+      });
+      const alt=evaluate({...current.info,changes},true),q=alt.quality,b=current.quality;
+      if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&q.size>=b.size&&q.mean>b.mean)current=alt;
+     }catch{baseInfo.errors.push('captions');}
     }
     return alternatives.length?evaluate(current.info):current;
    }
@@ -549,7 +694,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      const second=await window.atlasStudio.optimizeLayout({...request,gap:request.gap+70});
      if(token!==serial||!d.open)return;
      const alt=choose(second);
-     if(alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality))chosen=alt;
+     if(alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality)&&
+        (!request.adaptive||alt.quality.mean>=chosen.quality.mean&&alt.quality.fill>=chosen.quality.fill))chosen=alt;
      chosen.info.attempts=proposal.attempts+second.attempts;
     }catch{
      if(token!==serial||!d.open)return;
@@ -586,11 +732,17 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    draft=next;$('designApply').disabled=false;
   }catch(error){out.textContent=error.message;img.removeAttribute('src');}
  }
+ function syncAdaptive(){
+  const visible=!optimize.hidden&&!sheet.slideFrame&&!sheet.page&&['auto','keep'].includes($('dm').value)&&!$('ds').checked;
+  $('adaptiveRow').hidden=$('adaptiveHelp').hidden=!visible;
+ }
+ syncAdaptive();
  d.oninput=event=>{
+  syncAdaptive();
   cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
   // Switch to manual preview immediately, before a second input can
   // replace the pending timer and revive a previous optimization.
-  if(!['df','do','dp','dm','dg','da','ds'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
+  if(!['df','do','dp','dm','dg','da','ds','adaptiveFill'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
   timer=setTimeout(()=>{if(optimized)optimize.click();else preview()},130);
  };
  d.onchange=()=>{if(timer&&!optimized)preview()};

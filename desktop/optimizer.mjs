@@ -50,10 +50,10 @@ function deconflict(nodes,fixed,positions,gap){
  }
  return out;
 }
-function hubLayout(graph,nodes,gap,ratio,refine,groups){
+function hubLayout(graph,nodes,gap,ratio,refine,groups,columns){
  const w=Math.max(...nodes.map(n=>n.geometry.w))+gap;
  const h=Math.max(...nodes.map(n=>n.geometry.h))+gap;
- const cols=Math.max(1,Math.round(Math.sqrt(nodes.length*h*ratio/w))),rows=Math.ceil(nodes.length/cols);
+ const cols=columns??Math.max(1,Math.round(Math.sqrt(nodes.length*h*ratio/w))),rows=Math.ceil(nodes.length/cols);
  const slots=Array.from({length:rows*cols},(_,i)=>({x:(i%cols-(cols-1)/2)*w,y:(Math.floor(i/cols)-(rows-1)/2)*h}));
  const pos=new Map(),remaining=new Set(nodes.map(n=>n.id));
  const neighbors=id=>[...graph.adjacency.get(id)].map(k=>pos.get(k)).filter(Boolean);
@@ -100,6 +100,74 @@ function hubLayout(graph,nodes,gap,ratio,refine,groups){
  }
  return pos;
 }
+// Try several line lengths. Keep the neighbour ordering, but do not let
+// one unusually tall card set the height of every row on the sheet.
+function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space){
+ const {nodes,styled,factor}=seed;
+ const body=Math.max(21,Math.round(16*factor));
+ const gap=Math.round(body*space);
+ const resize=(n,scale=1)=>{
+  if(!canStyle(n))return n;
+  const detailed=n.cardDisplay?.mode==='detailed';
+  const a={...n.appearance,fontSize:Math.round(body*scale*(detailed?1.32:1.15))};
+  if(detailed)a.cardText=a.cardText.map(t=>({...t,size:Math.round(body*scale)}));
+  return {...n,appearance:a};
+ };
+ const cards=nodes.map(n=>{
+  if(!canStyle(n))return n;
+  const card=resize(n),detailed=n.cardDisplay?.mode==='detailed';
+  const width=Math.round(body*widthFactor*(detailed?17:9)+(n.photo?92:0));
+  card.geometry={...n.geometry,w:Math.min(840,width),h:detailed?150:n.photo?112:60};
+  card.geometry=size(card);
+  return card;
+ });
+ const avgH=cards.reduce((v,c)=>v+c.geometry.h,0)/cards.length;
+ const maxW=Math.max(...cards.map(n=>n.geometry.w));
+ const cols=Math.max(1,Math.min(cards.length,Math.round(Math.sqrt(cards.length*(avgH+gap)*ratio/(maxW+gap)))));
+ const pos=hubLayout(graph,cards,gap,ratio,true,null,cols);
+ const rows=new Map();
+ for(const n of cards){
+  const {y}=pos.get(n.id);
+  if(!rows.has(y))rows.set(y,[]);
+  rows.get(y).push(n);
+ }
+ const lines=[...rows].sort(([a],[b])=>a-b).map(([,row])=>{
+  row.sort((a,b)=>pos.get(a.id).x-pos.get(b.id).x);
+  return {row,h:Math.max(...row.map(n=>n.geometry.h)),w:row.reduce((w,n)=>w+n.geometry.w+gap,-gap)};
+ });
+ const w=Math.max(...lines.map(r=>r.w)),h=lines.reduce((h,r)=>h+r.h+gap,-gap);
+ const targetW=Math.max(w,Math.min(w*1.45,h*ratio));
+ const targetH=Math.max(h,Math.min(h*1.45,w/ratio));
+ const boxes=new Map(),adjusted=[];
+ let y=0;
+ for(const line of lines){
+  const extraH=(targetH-h)/lines.length;
+  const extraW=Math.min((targetW-line.w)/line.row.length,maxW*.45);
+  let x=(targetW-line.w-extraW*line.row.length)/2;
+  for(const n of line.row){
+   const b=n.geometry;
+   const flexible=canStyle(n);
+   const width=flexible?Math.min(10000,b.w+extraW):b.w;
+   const height=flexible?Math.min(line.h+extraH,b.h*1.45):b.h;
+   const g={...b,x:x+(b.w+extraW-width)/2,y:y+(line.h+extraH-height)/2,w:width,h:height};
+   let fitted={...n,geometry:g};
+   if(flexible){
+    for(const scale of [1.28,1.14,1.06]){
+     const bigger=resize(fitted,scale),needed=size(bigger);
+     if(needed.w<=width&&needed.h<=height){fitted=bigger;break;}
+    }
+   }
+   adjusted.push(fitted);boxes.set(n.id,g);
+   x+=b.w+extraW+gap;
+  }
+  y+=line.h+extraH+gap;
+ }
+ // The renderer scales arrowheads with stroke width already.
+ const links=styled.map(e=>canStyle(e)?{...e,appearance:{...e.appearance,
+  fontSize:body,strokeWidth:Math.round(body*1.45)/10,tipSize:100}}:e);
+ return {boxes,links,adjusted,gap,scale:body/14};
+}
+
 async function layout(type,nodes,links,gap,ratio){
  const ids=new Map(nodes.map((e,i)=>[e.id,'n'+i]));
  const edges=links.filter(e=>ids.has(e.from)&&ids.has(e.to)).map((e,i)=>({id:'e'+i,source:ids.get(e.from),target:ids.get(e.to)}));
@@ -425,6 +493,19 @@ export async function optimize(input){
      }
     }
    }catch{errors.push(method);}
+  }
+ }
+ if(input.adaptive&&mode==='auto'&&!scope&&!fixed.size&&edges.length===graph.edges.size&&
+    moving.length<=200&&edges.length<=450&&moving.every(n=>['rect','round','person','document'].includes(n.shape??'rect'))){
+  const aspect=!frame&&Number.isFinite(input.canvasRatio)?Math.min(4,Math.max(.25,input.canvasRatio)):ratio;
+  const density=Math.max(0.7,Math.min(1.6,(input.gap||48)/48));
+  const plans=[[.85,3.5],[1,4.5],[1.22,5.5]];
+  for(const [width,space] of plans){
+   try{
+    const r=adaptiveGrid(graph,seed,size,canStyle,aspect,width,(edges.length?space:1.3)*density);
+    const alt=assess(r.boxes,r.links,r.adjusted,r.gap,r.scale,'auto');
+    alternatives.push({...alt,method:'adaptive'});
+   }catch{errors.push('adaptive');}
   }
  }
  return {...best,alternatives,type:['hub','neighbors'].includes(best.type)?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};

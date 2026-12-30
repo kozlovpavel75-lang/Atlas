@@ -315,7 +315,7 @@ function prepareScene(project,sheet){
   return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
-export function renderSheet(project,sheetId,{target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot,geoSnapshots}={}){
+export function renderSheet(project,sheetId,{onCaption,target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot,geoSnapshots}={}){
   const immutable=isHistorySnapshot(project);if(!immutable)validateProject(project);const sheet=project.sheets.find(s=>s.id===sheetId);if(!sheet)throw Error('Unknown sheet');
   geoSnapshot??=geoSnapshots?.[sheetId];
   if(target==='export'&&sheet.slideFrame&&!skipFrame)return renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot,geoSnapshots});
@@ -330,7 +330,7 @@ export function renderSheet(project,sheetId,{target='screen',selection=[],measur
   // Indexed occupied caption rectangles avoid quadratic label collisions.
   const captionBins=new Map(),cell=220;
   function captionCells(b){const keys=[];for(let x=Math.floor(b.x/cell);x<=Math.floor((b.x+b.w)/cell);x++)for(let y=Math.floor(b.y/cell);y<=Math.floor((b.y+b.h)/cell);y++)keys.push(x+','+y);return keys;}
-  function registerCaption(b){for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
+  function registerCaption(b){if(!b.lane)onCaption?.(b);for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
   for(const lane of lanes)if(lane.w+lane.h<60000)registerCaption(lane);
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
