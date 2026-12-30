@@ -25,8 +25,8 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
   const nav=el('nav'),body=el('div'),props=el('section');
   nav.className='detail-nav';body.className='detail-body';
   right.prepend(nav);right.append(body);context.after(props);props.className='detail-body';
-  let page='props',previous,refresh;
-  const items=['Властивості','Зв’язки','Джерела'].map((text,i)=>{
+  let page='props',previous,refresh,expanded=false;
+  const items=['Вигляд','Зв’язки','Джерела'].map((text,i)=>{
     const key=['props','edges','sources'][i],b=button(text,()=>{page=key;refresh();});
     b.dataset.detail=key;nav.append(b);return b;
   });
@@ -37,7 +37,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
   function update(e,s,pro){
     const project=api.project(),kind=e?.fact?.kind,list=collection[kind],fact=list&&project[list].find(f=>f.id===e.fact.id);
     const id=e?.id;
-    if(previous!==id){page='props';previous=id;right.scrollTop=0;}
+    if(previous!==id){page='props';expanded=false;previous=id;right.scrollTop=0;}
     const layer=s.layers.find(l=>l.id===e?.layerId),locked=!!e&&(!layer?.visible||layer.locked||!layer.opacity);
     nav.hidden=!fact;
     if(!fact)page='props';
@@ -84,6 +84,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
     if(kind==='relation'&&s.module==='LINK')contextAction.hidden=false;
     contextAction.onclick=()=>kind==='relation'?api.editRelation(e):api.openSelected();
     if(main){
+      if(locked)props.append(el('p','Шар заблоковано. Розблокуйте його в інструментах, щоб редагувати.'));
       if(e.kind==='shape'){
         const panel=el('details');panel.dataset.liveStyle='true';panel.className='detail-body';panel.open=true;panel.append(el('summary','Оформлення об’єкта'));
         const field=(name,input)=>{const row=el('label');row.className='field';row.append(el('span',name),input);panel.append(row);return input;};
@@ -100,7 +101,7 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         for(const [key,name] of choices){const o=el('option',name);o.value=key;part.append(o);}
         part.value='title';
         if(detailed)field('Частина картки',part);
-        const ink=color('Текст',title.ink,'#172d3f'),fontSize=number('Розмір тексту',title.size,8,96,'any'),fontWeight=el('select');
+        const ink=color('Колір тексту',title.ink,'#172d3f'),fontSize=number('Розмір тексту',title.size,8,96,'any'),fontWeight=el('select');
         for(const [v,t] of [[400,'Звичайний'],[600,'Напівжирний'],[700,'Жирний']]){const o=el('option',t);o.value=String(v);fontWeight.append(o);}
         fontWeight.value=String(title.weight);field('Накреслення',fontWeight);
         const loadPart=()=>{
@@ -122,7 +123,6 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         }
         panel.oninput=event=>apply(event,true);
         panel.onchange=event=>apply(event,false);
-        baseline=remember();
         panel.onkeydown=event=>{
           if(event.key!=='Escape')return;
           event.preventDefault();event.stopPropagation();
@@ -138,9 +138,11 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
         if(!pro){
           const advanced=el('details');advanced.append(el('summary','Додаткові параметри'));
-          for(const control of [width,opacity,fontWeight])advanced.append(control.closest('label'));
+          for(const control of [w,h,width,opacity,fontWeight])advanced.append(control.closest('label'));
+          advanced.open=expanded;advanced.ontoggle=()=>{if(advanced.isConnected)expanded=advanced.open;};
           panel.append(advanced);
         }
+        baseline=remember();
         props.append(panel);
       }
       if(e.kind==='connector'){
@@ -158,6 +160,12 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         };
         panel.oninput=()=>update(true);panel.onchange=()=>update(false);
         for(const control of panel.querySelectorAll('input,select,button'))control.disabled=!!locked;
+        if(!pro){
+          const more=el('details');more.append(el('summary','Додаткові параметри'));
+          for(const input of [dash,opacity])more.append(input.closest('label'));
+          more.open=expanded;more.ontoggle=()=>{if(more.isConnected)expanded=more.open;};
+          panel.append(more);
+        }
         props.append(panel);
       }
       if(kind==='event'&&fact?.date){
@@ -165,10 +173,11 @@ export function selectionPanel({api,el,button,icon,right,context,inspector,conte
         item('Точність',({unknown:'Невідома',exact:'Точна',approximate:'Приблизна',interval:'Період'})[d.kind]);
         if(d.kind!=='unknown'){item(d.end?'Дата / початок':'Дата / час',d.start?.replace('T',' '));if(d.end)item('Завершення',d.end.replace('T',' '));}
       }
-      item('Виміри',measurement(e,s));
+      if(pro||e.kind!=='shape')item('Виміри',measurement(e,s));
       item('На схемі',e.cardDisplay?.summary);
       item('Достовірність',fact?.confidence&&confidence[fact.confidence]+(Number.isFinite(fact.confidenceScore)?' · '+fact.confidenceScore.toFixed(2):''));
-      if(fact?.tags?.length)item('Теги',fact.tags.join(' · '));
+      const tags=fact?.tags?.filter(t=>pro||!/^type:\d+$/.test(t));
+      if(tags?.length)item('Теги',tags.join(' · '));
       if(kind==='entity'&&s.module==='LINK'&&!locked){
         const b=button('Додати пов’язану картку',api.neighbour);b.prepend(icon('plus'));props.append(b);
       }

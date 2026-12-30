@@ -48,18 +48,19 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  </style>
  <header><b>Оформлення аркуша</b><span style="flex:1"></span><button id="designReset">Скинути зміни</button><button id="designClose">Закрити</button></header>
  <section><article>
- <details><summary>Варіанти цього аркуша</summary>
+ <details id="designVariants"><summary>Збережені варіанти</summary>
  <label>Переглянути<select id="savedDesign"><option value="">Поточний вигляд</option></select></label>
  <label>Назва<input id="variantName" maxlength="60" placeholder="Наприклад, для друку"></label>
  <button id="saveVariant">Зберегти варіант і застосувати</button>
  </details>
- <details open><summary>01　Компонування та аркуш</summary>
+ <details open><summary>Компонування та друк</summary>
  <label>Розміщення<select id="dm"></select></label>
  <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
  <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
  <button id="optimizeLayout">Оптимізувати схему</button>
  <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
  <div class="layoutHint">Підбирає розміри карток і шрифтів та прокладає зв’язки. Перегляньте результат перед застосуванням.</div>
+ <button id="compare">Порівняти 6 варіантів</button>
  <details id="extraLayout"><summary>Додаткові параметри</summary>
  <label>Автопідбір тексту й ліній<input type="checkbox" id="fitLayout" aria-describedby="fitHelp"></label>
  <small id="fitHelp" hidden>Збільшує дрібні написи, товщину ліній і стрілки. За потреби розширює картки та проміжки.</small>
@@ -67,10 +68,9 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Початковий кут °<input id="da" type="number" min="-360" max="360" value="0"></label>
  <label>Рухати лише вибрані<input type="checkbox" id="ds"></label>
  <label>Поля, мм<input type="number" id="dp" min="0" max="50" value="10"></label>
- <button id="compare">Порівняти 6 варіантів</button>
  </details>
  </details>
- <details open><summary>02　Стиль і палітра</summary>
+ <details open><summary>Стиль і кольори</summary>
  <label>Застосувати до<select id="scope"><option value="sheet">Аркуша</option><option value="selection">Вибраного</option><option value="shape">Карток</option><option value="connector">Зв’язків</option></select></label>
  <label>Лише кольори<input type="checkbox" id="colors"></label>
  <label>Зберегти ручні зміни<input type="checkbox" id="keep" checked></label>
@@ -87,9 +87,9 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Назва<input id="ownName" maxlength="50"></label>
  <button id="savePalette">Зберегти тему</button>
  </details>
- <details id="individual"><summary>03　Деталі вибраного (${selected.size})</summary>
+ <details id="individual"><summary>Деталі вибраного (${selected.size})</summary>
  <div id="fields"></div></details>
- <details id="legendEdit"><summary>04　Легенда</summary>
+ <details id="legendEdit"><summary>Легенда</summary>
  <label>Назва<input id="legendName" maxlength="28"></label>
  <label>Стовпці<input id="legendCols" type="number" min="1" max="4"></label>
  <label>Заливка<input type="color" id="legendFill"></label>
@@ -101,6 +101,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  document.body.append(d);
  const $=id=>d.querySelector('#'+id),img=d.querySelector('img'),out=d.querySelector('output');
  const original=initial;
+ d.querySelector('article').append($('designVariants'));
  for(const [i,v] of (original.designVariants??[]).entries())$('savedDesign').add(new Option(v.name,String(i+1)));
  const patch={},buttons=new Map(),layers=new Map(sheet.layers.map(l=>[l.id,l]));
  let theme='',draft,timer,url;
@@ -116,7 +117,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  }
  function syncFrame(){
   for(const opt of $('df').options)if(opt.value)opt.text=sizeLabel(opt.value,$('do').value!=='tall');
-  $('dp').parentElement.hidden=Object.hasOwn(screens,$('df').value);
+  $('dp').parentElement.hidden=!$('df').value||Object.hasOwn(screens,$('df').value);
+  $('do').parentElement.hidden=!$('df').value;
  }
  $('df').oninput=$('do').oninput=syncFrame;
  $('df').value=frame?.paper??'';$('do').value=frame?.landscape===false?'tall':'wide';$('dp').value=frame?.margin??10;
@@ -454,6 +456,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   return messages.join('  ·  ');
  }
  optimize.hidden=!window.atlasStudio?.optimizeLayout||!canArrange;
+ d.querySelector('.layoutHint').hidden=optimize.hidden;
  optimize.onclick=async()=>{
   if(busy){cancel();preview();return;}
   clearTimeout(timer);clearChoices();figure.classList.remove('enlarged');
@@ -463,6 +466,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   out.textContent='Підбираємо розмір карток, маршрути та підписи…';
   try{
    if($('dm').value==='keep')$('dm').value='auto';
+   previousLayout=$('dm').value;
    const {next:base}=compose('keep');
    const labels=new Map([...project.entities,...project.relations].map(e=>[e.id,e.label]));
    const facts=new Set();

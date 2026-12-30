@@ -1,3 +1,4 @@
+import {openGroups} from './analytical-groups.mjs';
 import {sizedSvg} from '../core/export-tools.mjs';
 import {mountQuickEdit} from './quick-edit.mjs';
 import {openDesign} from './design.mjs';
@@ -123,7 +124,7 @@ function fullDemo(){
   fileToken=null;fileProtected=false;history=new ProjectHistory(createStudioDemo());
   sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;draw();fit();
 }
-function demo(){fileToken=null;fileProtected=false;history=new ProjectHistory(createProject('ATLAS · Демонстрація','FLOW'));sheetId=sheet().id;layerId=sheet().layers[0].id;const a=create('Вхідні дані','round',80,100),b=create('Перевірка джерел','rect',360,100),c=create('Підтверджено?','diamond',650,100),d=create('Аналітичний висновок','round',900,100),e=create('Уточнення','rect',650,300);for(const [from,to] of [[a,b],[b,c],[c,d],[c,e]])edit('connect',{layerId,from,to},false);selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();fit();}
+function demo(){fileToken=null;fileProtected=false;history=new ProjectHistory(createProject('ATLAS · Демонстрація','FLOW'));sheetId=sheet().id;layerId=sheet().layers[0].id;const a=create('Вхідні дані','round',80,100),b=create('Перевірка джерел','rect',360,100),c=create('Є докази?','diamond',650,100),d=create('Аналітичний висновок','round',900,100),e=create('Уточнення','rect',650,300);for(const [from,to] of [[a,b],[b,c],[c,d],[c,e]])edit('connect',{layerId,from,to},false);selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();fit();}
 function newProject(){if(dirty&&!confirm('Поточні зміни буде втрачено. Продовжити?'))return;fileToken=null;fileProtected=false;const project=createProject('Новий проєкт',$('module').value);if($('module').value==='TIME')project.sheets[0].timelineView='lanes';project.sheets[0].name=defaultSheetNames[$('module').value];history=new ProjectHistory(project);sheetId=sheet().id;layerId=sheet().layers[0].id;selected=[];dirty=false;camera={x:0,y:0,zoom:1};draw();if(sheet().module==='GEO')fit();}
 function canvasInsets(){
   const canvas=ui.getBoundingClientRect();
@@ -135,6 +136,7 @@ function canvasInsets(){
     bottom:Math.min(limit,Math.max(16,canvas.bottom-actions.top+12)),
   };
 }
+let fitted;
 function fit(){
   const active=sheet();
   const b=renderSheet(history.project,active.id,{measure,boundsOnly:true}).bounds;
@@ -150,6 +152,7 @@ function fit(){
     camera={zoom,x:(ui.clientWidth-b.w*zoom)/2-b.x*zoom,y:top+(height-b.h*zoom)/2-b.y*zoom};
   }
   drawCanvas();
+  fitted={...camera,sheetId,revision:history.project.revision};
 }
 function containsViewport(outer,inner){
   return outer.x<=inner.x&&outer.y<=inner.y&&outer.x+outer.w>=inner.x+inner.w&&outer.y+outer.h>=inner.y+inner.h;
@@ -1683,6 +1686,15 @@ mountExport({history:()=>history,sheet,measure,visibleMap:visibleExportMap,openS
 const refreshShow=mountShow({history:()=>history,sheet,selection:chosen,measure,changed:()=>{dirty=true;draw();}});
 const refreshMedia=mountMedia({history:()=>history,sheet,layerId:()=>layerId,selection:chosen,changed:ids=>{dirty=true;selected=ids;draw();},fit,locate:(id,elementId)=>navigateSheet(id,{elementId})});
 const refreshWorkspace=mountWorkspace({
+  openGroups:()=>act(()=>{
+   finishInline();cancelGesture({resetDraft:true});
+   const project=history.project,active=sheet();
+   openGroups({project,sheet:active,closeDesign:()=>{},save:record=>{
+    if(history.project!==project||sheetId!==active.id)throw Error('Аркуш змінився. Відкрийте групи ще раз.');
+    dirty=history.commit('Аналітичні групи',[{action:'replace',collection:'sheets',id:sheetId,record}])||dirty;
+    draw();
+   }});
+  }),
   openSelected:()=>{const e=chosen()[0];if(chosen().length!==1||!editable(e))return;if(e.kind==='group')styleGroup();else if(e.kind==='shape')openObjectCard(e);else if(e.kind==='time')refreshTS.open(e);else if(e.kind==='geo')geoEditStyle(e);else if(e.kind==='planMark'){$('planMore').open=true;if(e.mark==='room')$('planZone').value=e.zone??'neutral';if(e.mark==='furniture')$('planSymbol').value=e.symbol??'generic';if(e.mark==='route')$('planRouteColor').value=e.routeColor??'#b24e45';}else if(e.kind==='visual'){refreshWorkspace.openPanel('if-label');$('if-read').click();}},
   firstCard:key=>act(()=>placePreset(key,screenToWorld({x:Math.max(180,ui.clientWidth*.37),y:ui.clientHeight*.48},camera))),
   neighbour:()=>act(()=>openRelationDialog(chosen()[0])),
@@ -1705,7 +1717,20 @@ const refreshWorkspace=mountWorkspace({
   create:module=>replaceProject(()=>{$('module').value=module;newProject();fit();}),
   addSheet:module=>act(()=>{$('module').value=module;buttons.addSheet();}),locate:(id,elementId)=>navigateSheet(id,{elementId})});
 let lastCanvasSize=null;
-const canvasObserver=new ResizeObserver(()=>{if(!history)return;const next={w:ui.clientWidth,h:ui.clientHeight};if(lastCanvasSize&&next.w&&next.h){camera.x+=(next.w-lastCanvasSize.w)/2;camera.y+=(next.h-lastCanvasSize.h)/2;}lastCanvasSize=next;drawCanvas();});
+const canvasObserver=new ResizeObserver(()=>{
+ if(!history)return;
+ const next={w:ui.clientWidth,h:ui.clientHeight},old=lastCanvasSize;
+ lastCanvasSize=next;
+ if(old&&next.w&&next.h&&(old.w!==next.w||old.h!==next.h)){
+  // Keep an explicitly fitted view fitted. A manual zoom or pan takes priority.
+  if(!gesture&&fitted?.sheetId===sheetId&&fitted.revision===history.project.revision&&
+     camera.x===fitted.x&&camera.y===fitted.y&&camera.zoom===fitted.zoom&&sheet().module!=='GEO'){
+   fit();return;
+  }
+  camera.x+=(next.w-old.w)/2;camera.y+=(next.h-old.h)/2;
+ }
+ drawCanvas();
+});
 canvasObserver.observe(ui);
 canvasObserver.observe(document.querySelector('.panel.right'));
 if(native){
@@ -1723,7 +1748,7 @@ const designButton=document.createElement('button');
 designButton.id='designStudio';
 designButton.textContent='Оформлення';
 designButton.title='Компонування, формат аркуша, теми та вибране';
-schemeTheme.before(designButton);
+document.querySelector('.canvas-toolbar').append(designButton);
 designButton.onclick=()=>act(()=>{
  finishInline();cancelGesture({resetDraft:true});
  const owner=history,project=history.project,active=sheet();

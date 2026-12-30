@@ -278,7 +278,9 @@ try {
   await window.locator('#loupeToggle').click();
   check('dev.58 module controls and magnifier toggle');
   const beforeTheme=await window.locator('#canvas').innerHTML();
+  await window.locator('.view-settings > summary').click();
   await window.locator('#schemeTheme').selectOption('warm');
+  await window.locator('.view-settings > summary').click();
   equal(await window.locator('#schemeTheme').inputValue(),'warm');
   ok(await window.locator('#canvas').innerHTML()!==beforeTheme);
   await window.locator('#undo').click();
@@ -318,8 +320,9 @@ try {
   const tiled=(await readFile(paths.pdf)).toString('latin1');
   const counts=[...tiled.matchAll(/\/Count\s+(\d+)/g)].map(m=>Number(m[1]));
   ok(counts.includes(pages));
-  await window.locator('#ex-mode').selectOption('fit');
   await window.locator('#ex-overlap').fill('0');
+  await window.locator('#ex-mode').selectOption('fit');
+  equal(await window.locator('#ex-overlap').isVisible(),false);
   await window.locator('#ex-format').selectOption('PNG');
   await window.locator('#ex-size').selectOption('8K');
   await window.locator('#ex-landscape').check();
