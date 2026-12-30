@@ -36,3 +36,23 @@ test('export includes full halo and displaced shadow extents, even on distant ca
  const p=createProject('P','FLOW'),s=p.sheets[0],layerId=s.layers[0].id;s.elements=[{id:'a',kind:'shape',shape:'rect',label:'A',layerId,geometry:{x:-900000,y:0,w:100,h:80},appearance:{shadow:{color:'#202020',opacity:1,radius:80,dx:-100,dy:0}},resourceIds:[]},{id:'b',kind:'shape',shape:'rect',label:'B',layerId,geometry:{x:900000,y:0,w:100,h:80},resourceIds:[]}];
  const r=renderSheet(p,s.id,{target:'export'});assert.ok(r.bounds.w>1800000);assert.ok(r.bounds.x<=-900000-276);assert.match(r.svg,/filterUnits="userSpaceOnUse"/);assert.deepEqual(renderSheet(p,s.id,{target:'export',boundsOnly:true}).bounds,r.bounds);
 });
+
+test('Link overview fits a multiline name in screen pixels and keeps the document unchanged',()=>{
+ const {p,s,v}=setup();
+ p.entities[0].label='Коваленко Олена Іванівна';
+ v.geometry={x:0,y:0,w:520,h:410};
+ v.appearance={fontSize:14};
+ const saved=structuredClone(p);
+ const render=(z,extra={})=>renderSheet(p,s.id,{pixelsPerUnit:z,...extra}).svg;
+ const output=render(.3);
+ assert.match(output,/data-card-view="overview"/);
+ assert.match(output,/aria-label="Коваленко Олена Іванівна"/);
+ const lines=[...output.matchAll(/<text [^>]*font-size="([\d.]+)"[^>]*>(Коваленко[^<]*|Олена[^<]*|Іванівна)<\/text>/g)];
+ assert.ok(lines.length>=2);
+ assert.equal(lines.map(m=>m[2]).join(' '),p.entities[0].label);
+ assert.ok(lines.every(m=>Number(m[1])*.3>=11));
+ assert.match(render(.04),/>К[^<]*<\/text>/);
+ assert.doesNotMatch(render(1),/data-card-view="overview"/);
+ assert.equal(render(.04,{target:'export'}),render(1,{target:'export'}));
+ assert.deepEqual(p,saved);
+});

@@ -188,6 +188,60 @@ ui.addEventListener('pointermove',ev=>{
  loupe.style.top=Math.max(0,Math.min(innerHeight-206,ev.clientY-103))+'px';
  loupe.hidden=false;
 });
+// The canvas can be zoomed out much further than a readable name can
+// shrink. Keep the hover readout in screen coordinates, outside the SVG.
+const readout=document.createElement('div');
+readout.id='atlasReadout';
+readout.hidden=true;
+readout.style.cssText='position:fixed;pointer-events:none;z-index:94;max-width:min(360px,85vw);max-height:75vh;overflow:hidden;padding:10px 14px;border:1px solid #9eb7c3;border-radius:8px;background:#fff;color:#142b40;box-shadow:0 4px 18px #19344530;overflow-wrap:anywhere;white-space:pre-line;font:600 16px/1.4 "Segoe UI",sans-serif';
+document.body.append(readout);
+let readTimer,readTarget;
+function clearReadout(){
+ clearTimeout(readTimer);readTarget=null;readout.hidden=true;
+}
+for(const event of ['pointerleave','pointerdown','wheel'])ui.addEventListener(event,clearReadout);
+window.addEventListener('blur',clearReadout);
+window.addEventListener('keydown',clearReadout);
+ui.addEventListener('pointermove',ev=>{
+ if(ev.buttons||ev.pointerType==='touch'||sheet().module!=='LINK'||$('loupeToggle').getAttribute('aria-pressed')==='true')return clearReadout();
+ const node=ev.target.closest('[data-element]');
+ if(node===readTarget)return;
+ clearReadout();
+ if(!node)return;
+ const e=get(node.dataset.element);
+ if(!e||!['shape','connector'].includes(e.kind))return;
+ if(!node.hasAttribute('data-card-view')&&e.kind!=='connector')return;
+ if(node.dataset.cardView!=='overview'&&(e.appearance?.fontSize??14)*camera.zoom>=13)return;
+ readTarget=node;
+ readTimer=setTimeout(()=>{
+  if(!node.isConnected||!node.matches(':hover'))return;
+  const name=item=>item?resolvedLabel(history.project,item).trim():'';
+  const label=name(e);
+  if(!label)return;
+  let value=label;
+  if(e.kind==='connector'){
+   const fact=e.fact?.kind==='relation'?history.project.relations.find(r=>r.id===e.fact.id):null;
+   const arrow=e.connection?.arrow??(e.legacy?.arrow===false||fact?.direction==='undirected'?'none':'end');
+   const direction={start:'←',end:'→',both:'↔',none:'—'}[arrow];
+   value+='\n'+name(get(e.from))+' '+direction+' '+name(get(e.to));
+  }
+  if(e.kind==='shape'&&e.cardDisplay?.mode==='detailed'){
+   const fact=e.fact?.kind==='entity'?history.project.entities.find(r=>r.id===e.fact.id):null;
+   const fields=fact?.cardFields??e.card?.fields??[];
+   const selectedFields=fields.filter(f=>f.value&&e.cardDisplay.fields?.includes(f.name)&&
+    fields.filter(v=>v.name===f.name).length===1);
+   const rows=selectedFields.map(f=>f.name+': '+f.value);
+   if(e.cardDisplay.summary?.trim())rows.push(e.cardDisplay.summary.trim());
+   if(rows.length)value+='\n'+rows.slice(0,5).join('\n')+(rows.length>5?'\n…':'');
+  }
+  readout.textContent=value;
+  readout.hidden=false;
+  const w=readout.offsetWidth,h=readout.offsetHeight;
+  readout.style.left=Math.max(6,Math.min(innerWidth-w-6,ev.clientX+15))+'px';
+  readout.style.top=Math.max(6,ev.clientY+h+22<innerHeight?ev.clientY+16:ev.clientY-h-16)+'px';
+ },180);
+});
+
 let miniVisible=false,miniCache=null,miniProjection=null;
 function miniUpdate(project,view){
  const active=project.sheets.find(s=>s.id===sheetId),supported=['LINK','STRUCTURE','FLOW','PLAN','INFO','FREE'].includes(active?.module),panel=$('miniMap'),toggle=$('miniMapToggle');toggle.hidden=!supported;toggle.setAttribute('aria-pressed',String(supported&&miniVisible));panel.hidden=!supported||!miniVisible;if(panel.hidden)return;
@@ -259,6 +313,7 @@ function setGraphFocus(root,depth){
   if(root)status('Фокус: '+neighborhood(buildGraph(sheet()),root,depth).size+' об’єктів · '+depth+' рівні');
 }
 function drawCanvas(project=history.project,cameraOnly=false){
+  clearReadout();
   const active=sheet(),geo=active.module==='GEO';
   // Resizing or undocking at minimum zoom can exceed the drawing renderer's bounds.
   const minimum=Math.max(ui.clientWidth,ui.clientHeight,1)/999999;

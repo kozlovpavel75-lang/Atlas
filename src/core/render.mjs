@@ -7,7 +7,7 @@ import {renderTime} from './time-render.mjs';
 import {renderGeo} from './geo-render.mjs';
 import {validateProject} from './project.mjs';
 import {isHistorySnapshot} from './history.mjs';
-import {contrastOutline,textContour} from './color-contrast.mjs';
+import {contrastColor,contrastOutline,textContour} from './color-contrast.mjs';
 import {shapePaint,backgroundPaint} from './appearance.mjs';
 import {groupBoundsIndex,groupDescendants,groupDisplayBox} from './groups.mjs';
 import {legendRows,slideLayout,SLIDE_THEMES} from './presentation.mjs';
@@ -80,6 +80,42 @@ const certaintyBadge={
 function cardExcerpt(text,width,measure,count){
  return boundedText(text,Math.max(1,width),measure,count).lines;
 }
+// At low zoom a fixed document font collapses to a few pixels. Measure in
+// screen pixels and convert back only when emitting SVG. Never modify e.
+function overviewTitle(e,b,title,z,measure,fill){
+ const w=b.w*z,h=b.h*z;
+ const width=w-Math.min(14,w*.14),height=h-Math.min(10,h*.12);
+ const ink=contrastColor(safeColor(e.style?.ink,'#172d3f'),fill);
+ const words=title.trim().split(/\s+/u).filter(Boolean);
+ if(!words.length||width<7||height<8)return '';
+ const draw=(lines,size)=>lines.map((line,i)=>label(b.x+b.w/2,
+  b.y+b.h/2+((i-(lines.length-1)/2)*1.14+.34)*size/z,line,
+  {'font-size':size/z,'font-weight':700,'text-anchor':'middle',fill:ink,'data-text-part':'title'})).join('');
+ const max=Math.min(19,Math.floor(height/1.14));
+ const fits=(s,size)=>measure(s)*size*1.08/14<=width;
+ // Prefer complete names, with breaks only between words.
+ if(width>=38&&title.length<=180){
+  for(let size=max;size>=11;size--){
+   const lines=[];
+   let line='';
+   for(const word of words){
+    if(!fits(word,size)){line='';break;}
+    const joined=line?line+' '+word:word;
+    if(line&&!fits(joined,size)){lines.push(line);line=word;}else line=joined;
+   }
+   if(line&&lines.length<4&&(lines.length+1)*size*1.14<=height)return draw([...lines,line],size);
+  }
+ }
+ const initials=words.slice(0,3).map(word=>Array.from(word.replace(/^[«“"„(]+/u,''))[0]??'').join('');
+ const first=words[0];
+ const short=words.length>1&&initials.length>1?first+' '+Array.from(initials).slice(1).join('.')+'.':first;
+ for(const value of [short,first,initials,Array.from(initials).slice(0,2).join(''),Array.from(initials)[0]]){
+  if(!value)continue;
+  for(let size=max;size>=Math.min(10,Math.max(8,max));size--)if(fits(value,size))return draw([value],size);
+ }
+ return '';
+}
+
 // Minimal cards deliberately retain the element's original hit area and geometry.
 function minimalCard(e,b,id,title,measure,editor,defs,warnings,lowDetail=false,pixelsPerUnit=1){
  const fontSize=e.appearance?.fontSize??14,weight=e.appearance?.fontWeight??600,metric=fontMeasure(measure,fontSize,weight),step=fontSize*1.25;
@@ -397,6 +433,10 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');
       const edgeWidth=e.appearance?.strokeWidth??2.2,edgeDash=e.appearance?.dash;const caption=getLabel(e);
       if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
+        if(sheet.module==='LINK'&&caption&&pixelsPerUnit>0){
+          layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}><path${attrs({d,fill:'none',stroke:'transparent','stroke-width':7,'vector-effect':'non-scaling-stroke'})}/><path${attrs({d,fill:'none',stroke,'stroke-width':Math.max(edgeWidth,.75/pixelsPerUnit)})}/></g>`);
+          continue;
+        }
         layer.push(`<path${attrs({...selectAttrs(e),d,fill:'none',stroke,opacity:opacity(e.style?.opacity),'stroke-width':edgeWidth})}/>`);
         continue;
       }
@@ -422,6 +462,16 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       const hubMark=sheet.module==='LINK'&&hubIds.has(e.id)&&!e.appearance?.halo&&k!=='text'&&(!editor||b.w*pixelsPerUnit>35)
         ?shape({x:b.x-7,y:b.y-7,w:b.w+14,h:b.h+14},k,{fill:'none',stroke:'#b68b45','stroke-width':2.3,'stroke-opacity':.68,'pointer-events':'none'}):'';
+      const z=pixelsPerUnit;
+      const titlePx=(e.appearance?.fontSize??14)*z;
+      const overview=sheet.module==='LINK'&&editor&&z>0&&z<1&&!selectedIds.has(e.id)&&
+       DETAILED_CARD_SHAPES.includes(k)&&(titlePx<12||b.w*z<160&&shapes.length>=80);
+      if(overview){
+        const title=String(getLabel(e)).slice(0,500);
+        const content=overviewTitle(e,b,title,z,measure,style.fill);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview','aria-label':title,opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${content}</g>`);
+        continue;
+      }
       if(e.cardDisplay?.mode==='minimal'&&DETAILED_CARD_SHAPES.includes(k)){
         const lowDetail=editor&&!selectedIds.has(e.id)&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0&&Math.min(b.w,b.h)*pixelsPerUnit<56;
         const content=minimalCard(e,b,pid,String(getLabel(e)).slice(0,500),measure,editor,defs,warnings,lowDetail,pixelsPerUnit);
@@ -429,17 +479,6 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
         continue;
       }
       if(compact(e)&&k!=='text'){layer.push(shape(b,k,{...selectAttrs(e),fill:style.fill,stroke:style.stroke,opacity:opacity(e.style?.opacity)}));continue;}
-      // LINK overview: avoid decoding photos and rendering unreadable card metadata.
-      // Export and selected cards retain their original presentation.
-      const overview=sheet.module==='LINK'&&shapes.length>=80&&editor&&Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0&&!selectedIds.has(e.id)&&k!=='text'&&b.w*pixelsPerUnit<160;
-      if(overview){
-        const z=pixelsPerUnit,showLabel=b.w*z>=55&&b.h*z>=16;
-        const title=String(getLabel(e)).slice(0,500),available=Math.max(1,b.w-16);
-        const chars=Array.from(title),total=chars.length;while(chars.length&&measure(chars.join('')+(chars.length<total?'…':''))>available)chars.pop();
-        const short=chars.join('')+(chars.length<total?'…':'');
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${showLabel?label(b.x+b.w/2,b.y+b.h/2+5,short,{'text-anchor':'middle',fill:safeColor(e.style?.ink,'#172d3f'),'font-weight':600}):''}</g>`);
-        continue;
-      }
       const band=e.appearance?.stripe??'none',side=band==='left'||band==='right';
       const thick=Math.min(7,b.w*.045,b.h*.065);
       const stripe=band==='none'?'':box({x:b.x+(band==='right'?b.w-thick:0),y:b.y+(band==='bottom'?b.h-thick:0),w:side?thick:b.w,h:side?b.h:thick},{fill:safeColor(e.style?.stroke,'#345871'),'pointer-events':'none'});

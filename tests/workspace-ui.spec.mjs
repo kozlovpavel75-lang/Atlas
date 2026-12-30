@@ -60,3 +60,17 @@ test('Theme, undo and inspector details stay accessible',async({page})=>{
  await style.locator('details summary').click();
  await expect(width).toBeVisible();
 });
+
+test('readout on zoom',async({page})=>{
+ await page.addInitScript(()=>{window.atlasStudio={clear:async()=>{},checkpoint:async()=>{}};});
+ await page.goto('http://atlas.test/studio/index.html');
+ await page.click('[data-start=demo]'); await page.locator('#tabs button').filter({hasText:'Співпраця'}).first().click({timeout:4000});
+ const canvas=page.locator('#canvas');
+ await canvas.hover();
+ for(let k=0;k<4;k++){await page.mouse.wheel(0,240);await page.waitForTimeout(80);}
+ const node=canvas.locator('[data-card-view=overview]').first();
+ await node.hover({timeout:4000});
+ await expect(page.locator('#atlasReadout')).toBeVisible();
+ await page.mouse.move(1,1);
+ await expect(page.locator('#atlasReadout')).toBeHidden();
+});
