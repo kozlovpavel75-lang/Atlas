@@ -30,7 +30,7 @@ export async function openGroups({project,sheet,save,closeDesign}){
  <button id="zoom">Збільшити</button><select id="page" aria-label="Сторінка"></select>
  <span style="flex:1"></span><button id="reset">Згрупувати заново</button><button id="close">Закрити</button></div>
  <div class="bar"><span>Перетягніть картку до групи або виберіть</span><select id="card" aria-label="Картка"></select> → <select id="target" aria-label="Група"></select><button id="move">Перенести</button>
- <button id="help" title="Групи визначено за спільними адресатами та зв’язками. Перенесення впливає лише на цей вигляд. Номер після стрілки вказує на іншу картку. PDF містить усі сторінки, SVG і PNG — поточну.">?</button></div>
+ <button id="help" title="Зв’язок показано в обох картках. → від цієї картки, ← до неї, ↔ взаємний, — без напрямку. Номер вказує на іншу картку. Дружбу та партнерство показано як взаємні лише в цьому вигляді. PDF містить усі сторінки, SVG і PNG — поточну.">?</button></div>
  <div class="paper"><img draggable="false" alt="Аналітичні групи"></div>
  <div class="bar"><output aria-live="polite">Готуємо картки…</output><select id="format" aria-label="Формат експорту"><option>PDF</option><option>SVG</option><option>PNG</option></select><button id="export">Експортувати</button><button id="save" class="primary">Зберегти вигляд</button></div>`;
  document.body.append(d);
