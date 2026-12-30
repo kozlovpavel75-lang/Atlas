@@ -107,6 +107,8 @@ try {
       const inspector=window.locator('.panel.right');
       await inspector.waitFor({state:'visible'});
       const label=inspector.locator('label.field').filter({hasText:'Ширина'}).first();
+      const advanced=label.locator('xpath=ancestor::details[not(@open)][1]');
+      if(await advanced.count())await advanced.last().locator(':scope > summary').click();
       await label.waitFor({state:'visible'});
       ok(await label.evaluate(e=>{const span=e.querySelector('span'),input=e.querySelector('input');return span.getBoundingClientRect().width>=62&&input.getBoundingClientRect().width>=60;}));
       await window.locator('#shapePicker summary').click();

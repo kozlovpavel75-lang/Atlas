@@ -3,3 +3,4 @@ Standard + Portable x64
 Verify analytical groups, A2 export and simplified workspace.
 
 Retry with updated text color control label.
+Open additional properties before testing width at each Windows zoom level
