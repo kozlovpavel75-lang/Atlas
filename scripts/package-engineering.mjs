@@ -70,6 +70,7 @@ try {
     await mkdir(path.join(layoutRoot,'desktop'),{recursive:true});
     await cp(path.join(root,'docs','LAYOUT.uk.md'),path.join(layoutRoot,'LAYOUT.uk.md'));
     await cp(path.join(root,'desktop','optimizer.mjs'),path.join(layoutRoot,'desktop','optimizer.mjs'));
+    await cp(path.join(root,'desktop','layout-options.mjs'),path.join(layoutRoot,'desktop','layout-options.mjs'));
     const copied=new Set();
     async function copyLayoutPackage(name){
       if(copied.has(name))return;
@@ -79,8 +80,9 @@ try {
       await cp(folder,path.join(layoutRoot,'node_modules',name),{recursive:true,filter:f=>!f.endsWith('.map')});
       for(const dep of Object.keys(metadata.dependencies??{}))await copyLayoutPackage(dep);
     }
-    for(const name of ['cytoscape','cytoscape-fcose','elkjs','libavoid-js','rbush','fontkit'])await copyLayoutPackage(name);
+    for(const name of ['cytoscape','cytoscape-fcose','elkjs','libavoid-js','rbush','fontkit','highs','graphology','graphology-communities-louvain'])await copyLayoutPackage(name);
     await access(path.join(layoutRoot,'node_modules','libavoid-js','dist','libavoid.wasm'));
+    await access(path.join(layoutRoot,'node_modules','highs','build','highs.wasm'));
     for (const file of PACKAGE_DOCS) await cp(path.join(root, 'docs', file), path.join(standard, file));
     const toolkit = process.env.ATLAS_WINDOWS_TOOLS_DIR;
     if (toolkit) {

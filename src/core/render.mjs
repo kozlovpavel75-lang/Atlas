@@ -114,7 +114,7 @@ export function cardSizer(project,measure=s=>Array.from(s).length*7.5){
   const sample=e.photo?{...e,photo:{...e.photo,data:''}}:e;
   const b={...e.geometry,x:0,y:0},mode=e.cardDisplay?.mode;
   if(mode==='detailed'){b.w=Math.max(260,b.w);b.h=Math.max(150,b.h);}
-  for(let i=0;i<6;i++){
+  for(let i=0;i<(mode==='detailed'?10:6);i++){
    const warnings=[];
    if(mode==='detailed')detailedCard(sample,b,'fit',title.slice(0,500),fact,measure,true,[],warnings);
    else if(mode==='minimal')minimalCard(sample,b,'fit',title,measure,true,[],warnings);
@@ -125,6 +125,12 @@ export function cardSizer(project,measure=s=>Array.from(s).length*7.5){
    }
    const errors=warnings.filter(w=>w.includes('overflow'));
    if(!errors.length)break;
+   // At the previous six-step limit a long field could silently lose
+   // its final lines. Try room for the details before raising the whole row.
+   if(i>=5&&errors.some(w=>w.includes('details'))&&b.w<840){
+    b.w=Math.min(840,Math.ceil(b.w*1.14));
+    if(i>5)continue;
+   }
    if(errors.some(w=>/title|Text/.test(w)))b.w=Math.max(b.w,Math.min(840,Math.ceil(b.w*1.22)));
    b.h=Math.max(b.h,Math.min(960,Math.ceil(b.h*1.26)));
   }

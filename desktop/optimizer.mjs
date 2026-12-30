@@ -50,7 +50,7 @@ function deconflict(nodes,fixed,positions,gap){
  }
  return out;
 }
-function hubLayout(graph,nodes,gap,ratio,refine){
+function hubLayout(graph,nodes,gap,ratio,refine,groups){
  const w=Math.max(...nodes.map(n=>n.geometry.w))+gap;
  const h=Math.max(...nodes.map(n=>n.geometry.h))+gap;
  const cols=Math.max(1,Math.round(Math.sqrt(nodes.length*h*ratio/w))),rows=Math.ceil(nodes.length/cols);
@@ -79,7 +79,7 @@ function hubLayout(graph,nodes,gap,ratio,refine){
     const q=pos.get(k);
     if(!q||k===other||k===id)continue;
     const x=Math.abs(q.x-p.x)/w,y=Math.abs(q.y-p.y)/h;
-    total+=x+y+.35*(x*x+y*y)+(x&&y ? .6 : 0);
+    total+=(x+y+.35*(x*x+y*y)+(x&&y ? .6 : 0))*(groups&&groups.get(id)===groups.get(k)?2:1);
    }
    return total;
   };
@@ -320,7 +320,30 @@ export async function optimize(input){
  const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
  const variants=mode==='auto'?['hub',...(moving.length>=4&&moving.length<=200?['neighbors']:[]),'tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
  await (loading??=AvoidLib.load());
- let best,attempts=0;
+ function assess(boxes,styled,nodes,gap,factor,type){
+    let candidate;
+    const paths=routeAll(boxes,styled,graph,gap);
+    const frames=frame&&autoOrientation?[frame,{...frame,landscape:!frame.landscape}]:[frame];
+    const grade0=grade(boxes,paths,styled,measure,ratio);
+    attempts++;
+    for(const f of frames){
+     const {area,score}=grade0;
+     const page=f?frameBounds(area,f):area;
+     const pt=f&&screens[f.paper]?14*factor*screens[f.paper][f.landscape?1:2]/page.w*8/12:
+      f&&/^A[0-5]$/.test(f.paper)?14*factor*dimensions(f)[0]*72/(25.4*page.w):Infinity;
+     const cost=score/factor+Math.max(0,8-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
+     if(candidate&&candidate.cost<=cost)continue;
+     const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(converted.has(n.id)?{shape:'round'}:{}),...(n.appearance?{appearance:n.appearance}:{})}));
+     for(const e of styled){
+      const patch={id:e.id,connection:{...e.connection,mode:'auto',waypoints:[]},layoutRoute:paths.get(e.id)??null};
+      if(e.appearance)patch.appearance=e.appearance;
+      changes.push(patch);
+     }
+     candidate={cost,type,frame:f,pt,changes,crossings:grade0.crossings,shared:grade0.shared,missing:edges.length-paths.size,routed:paths.size};
+    }
+    return candidate;
+ }
+ let best,seed,attempts=0;
  const errors=[];
  for(let pass=0;pass<2;pass++){
   const factor=pass?Math.min(1.8,Math.max(1.13,8.5/best.pt)):1;
@@ -360,30 +383,50 @@ export async function optimize(input){
     }
     if(nodes.some(n=>!Number.isFinite(pos.get(n.id)?.x+pos.get(n.id)?.y)))throw Error('Некоректна геометрія');
     const boxes=deconflict(nodes,fixed,pos,gap);
-    const paths=routeAll(boxes,styled,graph,gap);
-    const frames=frame&&autoOrientation?[frame,{...frame,landscape:!frame.landscape}]:[frame];
-    const grade0=grade(boxes,paths,styled,measure,ratio);
-    attempts++;
-    for(const f of frames){
-     const {area,score}=grade0;
-     const page=f?frameBounds(area,f):area;
-     const pt=f&&screens[f.paper]?14*factor*screens[f.paper][f.landscape?1:2]/page.w*8/12:
-      f&&/^A[0-5]$/.test(f.paper)?14*factor*dimensions(f)[0]*72/(25.4*page.w):Infinity;
-     const cost=score/factor+Math.max(0,8-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
-     if(best&&best.cost<=cost)continue;
-     const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(converted.has(n.id)?{shape:'round'}:{}),...(n.appearance?{appearance:n.appearance}:{})}));
-     for(const e of styled){
-      const patch={id:e.id,connection:{...e.connection,mode:'auto',waypoints:[]},layoutRoute:paths.get(e.id)??null};
-      if(e.appearance)patch.appearance=e.appearance;
-      changes.push(patch);
-     }
-     best={cost,type,frame:f,pt,changes,crossings:grade0.crossings,shared:grade0.shared,missing:edges.length-paths.size,routed:paths.size};
+    const candidate=assess(boxes,styled,nodes,gap,factor,type);
+    if(!best||candidate.cost<best.cost){
+     best=candidate;
+     seed={boxes,styled,nodes,gap,factor};
     }
    }catch(err){errors.push(type+' · '+err.message);if(mode!=='auto'&&!best)throw err;}
   }
   if(!best)throw Error(errors[0]??'Оптимізація недоступна');
   if(best.pt>=8)break;
  }
- return {...best,type:['hub','neighbors'].includes(best.type)?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};
+ // Only compare whole-sheet automatic layouts. A manual route, locked
+ // obstacle or partial selection stays with the existing constrained engine.
+ const alternatives=[];
+ if(input.compare&&mode==='auto'&&!scope&&!fixed.size&&edges.length===graph.edges.size&&
+    moving.length>=8&&moving.length<=200&&edges.length&&edges.length<=450){
+  const {boxes,styled,nodes,gap,factor}=seed;
+  for(const method of ['communities','compact']){
+   try{
+    const {compactBoxes,communityLabels}=await import('./layout-options.mjs');
+    let pos;
+    if(method==='communities'){
+     const groups=await communityLabels(graph,nodes);
+     if(!groups)continue;
+     pos=hubLayout(graph,nodes,nodes.length>34?gap+54:gap,ratio,true,groups);
+    }else{
+     pos=await compactBoxes(boxes,styled,gap,ratio);
+     if(!pos)continue;
+    }
+    const option=assess(deconflict(nodes,fixed,pos,gap),styled,nodes,gap,factor,'auto');
+    alternatives.push({...option,method});
+    if(method==='compact'&&nodes.length>=35){
+     // Interpolation preserves the seed's separating inequalities while
+     // leaving wider channels for labels than the minimum-distance solution.
+     for(const t of [.25,.5,.75]){
+      const blend=new Map([...boxes].map(([id,b])=>{
+       const q=pos.get(id);
+       return [id,{x:b.x+t*(q.x-b.x),y:b.y+t*(q.y-b.y)}];
+      }));
+      alternatives.push({...assess(deconflict(nodes,fixed,blend,gap),styled,nodes,gap,factor,'auto'),method,t});
+     }
+    }
+   }catch{errors.push(method);}
+  }
+ }
+ return {...best,alternatives,type:['hub','neighbors'].includes(best.type)?'auto':best.type==='wrapped'?(mode==='side'?'side':'tree'):best.type,attempts,errors,fonts:!!font};
 }
 if(parentPort&&workerData?.atlasLayout)optimize(workerData.input).then(result=>parentPort.postMessage({result}),err=>parentPort.postMessage({error:err.message}));

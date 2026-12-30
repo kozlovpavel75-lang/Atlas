@@ -31,6 +31,44 @@ export function parseBrief(text){
   }
   return {rows,warnings};
 }
+// A single edit or adjacent transposition. Never infer matches for codes,
+// phone numbers, emails or dates. Suggestions cannot trigger a merge.
+export function similarName(a,b){
+ if(a===b||Math.min(a.length,b.length)<5||Math.max(a.length,b.length)>140||
+  Math.abs(a.length-b.length)>1||/[0-9@]/.test(a+b))return false;
+ if(a.length>b.length)[a,b]=[b,a];
+ let i=0;
+ while(i<a.length&&a[i]===b[i])i++;
+ if(a.length<b.length)return a.slice(i)===b.slice(i+1);
+ return a.slice(i+1)===b.slice(i+1)||
+  (a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
+}
+export function similarSuggestions(p,rows){
+ const buckets=new Map(),out=[],seen=new Set();
+ for(const e of p.entities){
+  const k=norm(e.label);
+  if(k.length<5||k.length>140)continue;
+  if(!buckets.has(k.length))buckets.set(k.length,new Map());
+  buckets.get(k.length).set(k,e.label);
+ }
+ let budget=50000;
+ for(const r of rows){
+  for(const label of r.kind==='relation'?[r.from,r.to]:[r.label]){
+   if(typeof label!=='string')continue;
+   const k=norm(label);
+   if(seen.has(k)||buckets.get(k.length)?.has(k))continue;
+   seen.add(k);
+   for(const length of [k.length,k.length-1,k.length+1]){
+    for(const [key,existing] of buckets.get(length)??[]){
+     if(--budget<0)return out;
+     if(similarName(k,key))out.push({label,existing});
+     if(out.length===8)return out;
+    }
+   }
+  }
+ }
+ return out;
+}
 export function duplicateSuggestions(p,rows){const by=new Map();for(const e of p.entities){const k=norm(e.label);if(!by.has(k))by.set(k,[]);by.get(k).push(e.id);}return rows.flatMap(r=>[r.label,...(r.kind==='relation'?[r.from,r.to]:[])].filter(v=>typeof v==='string').flatMap(label=>by.has(norm(label))?[{candidateId:r.id,label,existingIds:by.get(norm(label))}]:[]));}
 // No match against existing facts. The optional exact-name grouping is explicit and limited to this import.
 export function applyBrief(h,{revision,rows,mergeNames=false,sourceTitle='Текстова довідка'}){

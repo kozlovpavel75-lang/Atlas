@@ -5,6 +5,31 @@ import {arrangeGraph,modes,formats,dimensions,papers,screens,sizeLabel} from '..
 import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
 import {renderSheet,cardSizer} from '../core/render.mjs';
 
+// Compare the rendered sheet, including badges, long captions and real margins.
+export function layoutQuality(result,info){
+ const frame=info.frame;
+ let min=Infinity;
+ for(const m of result.svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g))min=Math.min(min,Number(m[1]));
+ const scale=!frame?1:papers.includes(frame.paper)?dimensions(frame)[0]*72/25.4:
+  screens[frame.paper]?.[frame.landscape?1:2]??1;
+ const count=re=>result.warnings.filter(w=>re.test(w)).length;
+ return {size:min*scale/result.bounds.w,cut:count(/overflow:|truncated:/),labels:count(/Caption overlap/),
+  fallback:count(/Route fallback/),missing:info.missing,crossings:info.crossings,shared:info.shared,cost:info.cost};
+}
+export function preferLayout(a,b){
+ const risks=['cut','labels','fallback','missing','crossings','shared'];
+ if(a.size<b.size||risks.some(k=>a[k]>b[k]))return false;
+ return risks.some(k=>a[k]<b[k])||a.size>b.size+.01||a.cost<b.cost;
+}
+
+// Guard against regressions relative to the original proposal, not the
+// previously visited alternative. Prioritize legibility on small prints.
+export function rankLayout(a,b,paper){
+ const da=paper?Math.min(a.size,9):0,db=paper?Math.min(b.size,9):0;
+ return a.cut-b.cut||a.labels-b.labels||a.fallback-b.fallback||a.missing-b.missing||
+  db-da||a.crossings-b.crossings||a.shared-b.shared||a.cost-b.cost;
+}
+
 export function openDesign({project,sheet,selection,measure,save,initial=sheet}){
  const d=document.createElement('dialog'),selected=new Set(selection.map(e=>e.id));
  const canArrange=['LINK','FLOW','STRUCTURE','FREE','INFO'].includes(sheet.module);
@@ -429,6 +454,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
+  if(info.method)messages[0]=info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
   if(info.frame&&$('do').value==='auto')messages.push(info.frame.landscape?'Альбомна':'Книжкова');
   if(info.missing)messages.push('Резервні маршрути · '+info.missing);
   const blocked=result.warnings.filter(w=>w.startsWith('Route fallback:')).length;
@@ -446,7 +472,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       const f={...frame,paper:id},[w,h]=dimensions(f);
       return small*72/25.4*Math.min((w-2*f.margin)/result.bounds.w,(h-2*f.margin)/result.bounds.h)>=8;
      });
-     messages.push(next?'Для читання спробуйте '+next:'Дрібний текст. Розділіть на аркуші або друкуйте частинами.');
+     if(canArrange&&frame.paper==='A2')messages.push('Для деталей виберіть «Аналітичні групи» або друк частинами.');
+     else messages.push(next?'Для читання спробуйте '+next:'Дрібний текст. Розділіть на аркуші або друкуйте частинами.');
     }
    }else if(screens[frame.paper]){
     const px=small*screens[frame.paper][frame.landscape?1:2]/result.bounds.w;
@@ -479,10 +506,13 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      cardDisplay:e.cardDisplay,card:e.card,fact:e.fact,connection:e.connection,from:e.from,to:e.to};
    });
    const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,tags,cardFields,confidence,sourceIds})=>({id,label,category,tags,cardFields,confidence,sourceIds}));
-   const request={sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
+   const request={compare:true,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
     keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
     root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
-   function evaluate(info){
+   // Candidate previews need photo dimensions and layout, not repeated
+   // multi-megabyte PNG strings. Only the full sheet can become the draft.
+   const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+   function evaluate(info,light=false){
     const next={...base};
     const updates=new Map(info.changes.map(e=>[e.id,e]));
     next.elements=next.elements.map(e=>{
@@ -493,21 +523,33 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      return updated;
     });
     if(info.frame)next.printFrame=info.frame;
-    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?next:s)},sheet.id,{target:'export',measure});
+    const sample=light?{...next,elements:next.elements.map(e=>e.photo?{...e,photo:{...e.photo,data:pixel}}:e)}:next;
+    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?sample:s)},sheet.id,{target:'export',measure});
     const conflicts=result.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
-    return {next,info,result,conflicts};
+    return {next,info,result,conflicts,quality:layoutQuality(result,info)};
+   }
+   function choose(proposal){
+    const {alternatives=[],...baseInfo}=proposal;
+    let current=evaluate(baseInfo,alternatives.length>0);
+    const baseline=current.quality,paper=papers.includes(baseInfo.frame?.paper);
+    for(const option of alternatives){
+     try{
+      const alt=evaluate({...baseInfo,...option},true);
+      if(preferLayout(alt.quality,baseline)&&rankLayout(alt.quality,current.quality,paper)<0)current=alt;
+     }catch{baseInfo.errors.push(option.method);}
+    }
+    return alternatives.length?evaluate(current.info):current;
    }
    const proposal=await window.atlasStudio.optimizeLayout(request);
    if(token!==serial||!d.open)return;
-   let chosen=evaluate(proposal);
-   if(chosen.conflicts&&elements.length<=700){
+   let chosen=choose(proposal);
+   if((chosen.quality.labels||chosen.quality.fallback)&&elements.length<=700){
     out.textContent='Перевіряємо підписи з більшими проміжками…';
     try{
      const second=await window.atlasStudio.optimizeLayout({...request,gap:request.gap+70});
      if(token!==serial||!d.open)return;
-     const alt=evaluate(second);
-     if(alt.conflicts<chosen.conflicts&&alt.info.missing<=chosen.info.missing&&
-        !(proposal.pt>=8&&second.pt<8))chosen=alt;
+     const alt=choose(second);
+     if(alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality))chosen=alt;
      chosen.info.attempts=proposal.attempts+second.attempts;
     }catch{
      if(token!==serial||!d.open)return;

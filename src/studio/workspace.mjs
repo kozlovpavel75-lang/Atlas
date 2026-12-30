@@ -1,3 +1,4 @@
+import {similarName} from '../core/text-parser.mjs';
 import {selectionPanel} from './selection-panel.mjs';
 import {UI_THEMES,readTheme,writeTheme} from './ui-theme.mjs';
 import {visibleElementIds} from './interaction.mjs';
@@ -1001,6 +1002,7 @@ export function mountWorkspace(api){
     }
     if(!q)return;
     let count=0;
+    const nearby=[];
     const add=(name,action)=>{
       if(!count)results.append(el('h3','Збіги у проєкті'));
       if(count++<80)results.append(button(name,action));
@@ -1011,7 +1013,15 @@ export function mountWorkspace(api){
       if(match(s.name+' '+s.module))add('Аркуш · '+s.name,()=>{search.close();api.locate(s.id,null);});
       for(const e of s.elements){
         const name=e.labelOverride??(e.fact?facts.get(e.fact.kind+':'+e.fact.id):e.label)??'';
-        if(name&&match(name))add(s.name+' · '+name+(visible.has(e.id)?'':' · приховано'),()=>{search.close();api.locate(s.id,e.id);});
+        if(!name)continue;
+        if(!match(name)){
+          if(!count&&!found.length&&nearby.length<10&&q.length>=5&&q.length<=140&&name.length<=250){
+            const key=normalize(name);
+            if(similarName(q,key)||key.split(/\s+/).some(word=>similarName(q,word)))nearby.push({s,e,name,hidden:!visible.has(e.id)});
+          }
+          continue;
+        }
+        add(s.name+' · '+name+(visible.has(e.id)?'':' · приховано'),()=>{search.close();api.locate(s.id,e.id);});
       }
     }
     const seen=new Set(found.map(([label])=>normalize(label)));
@@ -1021,7 +1031,10 @@ export function mountWorkspace(api){
       if(node.closest('[hidden]:not(.atlas-section):not(.panel)')||!node.textContent.trim()||!match(node.textContent))continue;
       seen.add(key);add('Команда · '+node.textContent.trim(),()=>reveal(node));
     }
-    if(!count&&!found.length)results.append(el('p','Збігів немає. Спробуйте коротшу назву.'));
+    if(!count&&!found.length&&nearby.length){
+      results.append(el('h3','Можливо, ви шукали'));
+      for(const {s,e,name,hidden} of nearby)results.append(button(s.name+' · '+name+(hidden?' · приховано':''),()=>{search.close();api.locate(s.id,e.id);}));
+    }else if(!count&&!found.length)results.append(el('p','Збігів немає. Спробуйте коротшу назву.'));
     else if(count>80)results.append(el('p','Показано перші 80 збігів'));
   }
   query.oninput=paint;

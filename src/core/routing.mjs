@@ -211,6 +211,29 @@ export function routeLabelPosition(points,size,{viewport,obstacles=()=>[],extend
  if(extended&&best&&obstacles(best.box).some(o=>overlapArea(best.box,o)>.01)){
   const inside=b=>!viewport||b.x>=viewport.x&&b.y>=viewport.y&&b.x+b.w<=viewport.x+viewport.w&&b.y+b.h<=viewport.y+viewport.h;
   const clear=b=>inside(b)&&!obstacles(b).some(o=>overlapArea(b,o)>0);
+  // Before sending a label off its line, try the exact free intervals
+  // between neighbouring cards. Preserve every previously clear placement.
+  for(const {a,b,length} of segments.slice(0,6)){
+   if(length<2||a.x!==b.x&&a.y!==b.y)continue;
+   const horizontal=a.y===b.y,key=horizontal?'x':'y',dim=horizontal?'w':'h';
+   const lo=Math.min(a[key],b[key]),hi=lo+length,mid=(lo+hi)/2;
+   for(const side of [-1,1]){
+    const start={...size,x:horizontal?lo-size.w/2:a.x+(side>0?8:-8-size.w),
+     y:horizontal?a.y+(side>0?8:-8-size.h):lo-size.h/2};
+    const band={...start,[dim]:length+size[dim]};
+    const slots=new Set();
+    for(const obstacle of obstacles(band).slice(0,80)){
+     slots.add(obstacle[key]-size[dim]-2);
+     slots.add(obstacle[key]+obstacle[dim]+2);
+    }
+    const distance=t=>Math.abs(t+size[dim]/2-mid);
+    for(const v of [...slots].sort((u,v)=>distance(u)-distance(v)).slice(0,24)){
+     if(distance(v)>length/2)continue;
+     const candidate={...start,[key]:v};
+     if(clear(candidate))return candidate;
+    }
+   }
+  }
   for(let ring=1;ring<=10;ring++)for(const {a,b,length} of segments.slice(0,5)){
    if(length<2)continue;
    for(const t of [.5,.2,.8,.05,.95,.35,.65]){
@@ -241,7 +264,8 @@ export function routeLabelPosition(points,size,{viewport,obstacles=()=>[],extend
     if(!clear(candidate))continue;
     const tx=Math.max(x,Math.min(x+size.w,ax)),ty=Math.max(y,Math.min(y+size.h,ay));
     if(Math.hypot(ax-tx,ay-ty)>250)continue;
-    if(near.some(o=>!o.lane&&blocked({x:ax,y:ay},{x:tx,y:ty},o)))continue;
+    const line={x:Math.min(ax,tx)-1,y:Math.min(ay,ty)-1,w:Math.abs(ax-tx)+2,h:Math.abs(ay-ty)+2};
+    if(obstacles(line).some(o=>!o.lane&&blocked({x:ax,y:ay},{x:tx,y:ty},o)))continue;
     return {...candidate,leader:{ax,ay,tx,ty}};
    }
   }

@@ -28,6 +28,30 @@ function withinRing(point, ring) {
   return inside;
 }
 
+// Find an interior anchor in the visible portion of a concave polygon.
+// Fixed sample budget prevents very complex coastlines from blocking pan.
+function interiorAnchor(ring,view,center){
+ if(ring.length>2500||ring.length<4)return null;
+ let best=null,clearance=0;
+ function probe(x,y){
+  if(!inside({x,y},view)||!withinRing({x,y},ring))return;
+  let d=Math.min(x-view.x,view.x+view.w-x,y-view.y,view.y+view.h-y);
+  for(let i=1;i<ring.length&&d>clearance;i++){
+   const a=ring[i-1],b=ring[i],dx=b.x-a.x,dy=b.y-a.y;
+   const t=Math.min(1,Math.max(0,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)));
+   d=Math.min(d,Math.hypot(x-a.x-t*dx,y-a.y-t*dy));
+  }
+  if(d>clearance){clearance=d;best={x,y};}
+ }
+ probe(center.x,center.y);
+ for(let k=0;k<3;k++){
+  const origin=best??center;
+  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)
+   probe(origin.x+view.w*i/(7*4**k),origin.y+view.h*j/(7*4**k));
+ }
+ return best;
+}
+
 export function geoLabelAnchors(type, points, view) {
   if (type === 'Point') return inside(points[0], view) ? points : [];
   let longest;
@@ -51,6 +75,13 @@ export function geoLabelAnchors(type, points, view) {
       y: (Math.max(view.y, top) + Math.min(view.y + view.h, bottom)) / 2,
     };
     if (inside(center, view) && withinRing(center, points)) anchors.unshift(center);
+    const clipped={x:Math.max(view.x,left),y:Math.max(view.y,top)};
+    clipped.w=Math.min(view.x+view.w,right)-clipped.x;
+    clipped.h=Math.min(view.y+view.h,bottom)-clipped.y;
+    if(clipped.w>0&&clipped.h>0){
+      const inner=interiorAnchor(points,clipped,center);
+      if(inner&&(inner.x!==anchors[0]?.x||inner.y!==anchors[0]?.y))anchors.unshift({...inner,automatic:true});
+    }
   }
   return anchors;
 }
@@ -96,7 +127,8 @@ export function geoLabelLayout(view, unit, measure) {
     if (!text) return null;
     const width = Math.max(widthOf(text),detail?widthOf(detail)*.8:0) * unit + 2 * padding;
     const space = gap * unit;
-    for (const {x, y} of anchors) {
+    for (const {x, y, automatic} of anchors) {
+      if(offset&&automatic)continue;
       if(offset){const box={x:x+offset[0]*unit,y:y+offset[1]*unit,w:width,h:height};if(inside({x:box.x,y:box.y},view)&&inside({x:box.x+width,y:box.y+height},view)){reserve(box);return {text,x:box.x+padding,y:box.y+(size+(detail?7:2))*unit,size,box,anchor:{x,y},detail};}}
       const sides = [
         [x + space, y - height - space / 2], [x - width - space, y - height - space / 2],

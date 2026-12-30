@@ -141,3 +141,16 @@ test('A2 overview keeps the visible graph, minimum point size and a separate lin
  const large=sample(122);
  assert.throws(()=>a2Request(large,large.sheets[0]));
 });
+
+test('Auto alternatives are isolated proposals, skipped for manual or partial layouts',async()=>{
+ const p=sample(12),input={...job(p),compare:true},copy=structuredClone(input);
+ const result=await optimize(input);
+ assert.deepEqual(input,copy);
+ assert.deepEqual(result.errors,[]);
+ assert.ok(result.alternatives.some(x=>x.method==='compact'));
+ for(const variant of result.alternatives)apply(p,variant);
+ assert.deepEqual((await optimize({...input,mode:'grid'})).alternatives,[]);
+ assert.deepEqual((await optimize({...input,ids:[input.sheet.elements[0].id]})).alternatives,[]);
+ input.sheet.elements[12].connection={mode:'manual',waypoints:[{x:50,y:50}]};
+ assert.deepEqual((await optimize(input)).alternatives,[]);
+});

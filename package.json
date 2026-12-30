@@ -33,7 +33,10 @@
     "elkjs": "0.12.2",
     "fontkit": "3.1.1",
     "libavoid-js": "0.5.0",
-    "rbush": "4.0.1"
+    "rbush": "4.0.1",
+    "graphology": "0.26.0",
+    "graphology-communities-louvain": "2.0.2",
+    "highs": "1.16.1"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
