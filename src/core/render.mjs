@@ -47,7 +47,7 @@ function connectionLabel(points,text,confidence,score,{measure,viewport,obstacle
  let placement;
  // A tall gutter sometimes has room for a wrapped caption only. A long
  // horizontal run may instead need a single line. Keep the complete text.
- for(const width of extended?[limit,limit*.66,limit*.45,limit*1.55]:[limit]){
+ for(const width of extended?[limit,limit*.66,limit*.45,limit*1.55,limit*.34,limit*2]:[limit]){
   const fit=boundedText(text,width,metric,8),lines=fit.lines;
   if(placement&&fit.overflow)continue;
   const w=Math.max(36,bw,Math.min(width+18,Math.max(...lines.map(line=>metric(line)))+18)),h=lines.length*step+8,total=h+(badge&&short?badgeSize+7:0);
@@ -62,7 +62,7 @@ function connectionLabel(points,text,confidence,score,{measure,viewport,obstacle
  const {position,lines,w,h,conflict,overflow}=placement,{x,y}=position;
  if(overflow)warnings.push('Connector label truncated: '+id);
  if(conflict)warnings.push('Caption overlap: '+id);
- register(position);
+ register(position,id);
  const leader=position.leader;
  const pointer=leader?'<path'+attrs({d:'M '+leader.ax+' '+leader.ay+' L '+leader.tx+' '+leader.ty,stroke:'#607789','stroke-width':1.4,fill:'none'})+'/>'+ '<circle'+attrs({cx:leader.ax,cy:leader.ay,r:3,fill:'#46677e'})+'/>':'';
  return pointer+'<title>'+esc(text)+'</title>'+box({x,y,w,h},{rx:Math.min(8,h/2),fill:paint.labelBackground??'#ffffff',stroke:'#c6d2d9','stroke-width':.8})+lines.map((line,i)=>label(x+w/2,y+step+i*step,line,{'text-anchor':'middle','font-size':size,'font-weight':weight,fill:paint.labelInk??'#233b51',...fontExtras(paint)})).join('')+(badge&&short?box({x:x+(w-bw)/2,y:y+h+2,w:bw,h:badgeSize+5},{rx:6,fill:badge.fill})+label(x+w/2,y+h+badgeSize+3,short,{'text-anchor':'middle','font-size':badgeSize,'font-weight':650,fill:badge.ink}):'');
@@ -317,6 +317,46 @@ function obstacleIndex(entries){
 // Keep one recent sheet scene per live immutable project; mutable previews never
 // enter the cache. Selection, viewport, text measurement and paint stay local.
 const recentScenes=new WeakMap();
+// Share only a clear terminal corridor at one side of a card. Keep every
+// original route so filtering, moving or relabelling a member is reversible.
+export function fanRoutes(planned,items,codes,boxes){
+ const buckets=new Map(),joints=new Map();
+ if(planned.size>450)return joints;
+ for(const [id,p] of planned){
+  const e=items.get(id),code=codes.get(id)?.match(/^\[\d+\]/)?.[0];
+  if(!code||e.layoutRoute?.fan!==true||p.length>31)continue;
+  for(const end of [true,false]){
+   const a=end?p.at(-1):p[0],b=end?p.at(-2):p[1],side=end?e.to:e.from;
+   const axis=a.x===b.x?'y':a.y===b.y?'x':null;
+   if(!axis||Math.abs(a[axis]-b[axis])<60)continue;
+   const dir=Math.sign(b[axis]-a[axis]);
+   const key=JSON.stringify([code,side,end,axis,dir,a[axis],e.style?.stroke,e.style?.opacity,e.appearance?.dash,e.appearance?.strokeWidth,e.appearance?.tipStart,e.appearance?.tipEnd]);
+   if(!buckets.has(key))buckets.set(key,[]);
+   buckets.get(key).push({id,a,end,axis,dir,side});
+  }
+ }
+ for(const rows of buckets.values()){
+  if(rows.length<3||rows.some(r=>joints.has(r.id)))continue;
+  const {axis,side,dir,end}=rows[0],across=axis==='x'?'y':'x';
+  rows.sort((a,b)=>a.a[across]-b.a[across]);
+  const port=rows[rows.length>>1].a;
+  const branch=a=>({...a,[axis]:a[axis]+dir*32});
+  const spine=[branch(rows[0].a),branch(rows.at(-1).a)];
+  if(rows.some((r,i)=>i&&r.a[across]-rows[i-1].a[across]<9))continue;
+  if(!routeClear(spine,[...boxes].filter(([id])=>id!==side).map(([,b])=>b),10))continue;
+  const members=new Set(rows.map(r=>r.id));
+  const zone={x:Math.min(...spine.map(p=>p.x),port.x)-6,y:Math.min(...spine.map(p=>p.y),port.y)-6,
+   w:Math.abs(spine[1].x-spine[0].x)+12+(axis==='x'?32:0),h:Math.abs(spine[1].y-spine[0].y)+12+(axis==='y'?32:0)};
+  if([...planned].some(([id,p])=>!members.has(id)&&!routeClear(p,[zone])))continue;
+  for(const {id,a} of rows){
+   const p=planned.get(id),join=branch(a),hub=branch(port);
+   if(a!==port)planned.set(id,end?[...p.slice(0,-1),join,hub,port]:[port,hub,join,...p.slice(1)]);
+   joints.set(id,join);
+  }
+ }
+ return joints;
+}
+
 function prepareScene(project,sheet){
   const warnings=[],layers=new Map(sheet.layers.map(l=>[l.id,l])),items=new Map(sheet.elements.map(e=>[e.id,e]));
   const facts=new Map(['entities','relations','events'].flatMap((key,i)=>project[key].map(f=>[(['entity','relation','event'][i])+':'+f.id,f])));
@@ -362,6 +402,11 @@ function prepareScene(project,sheet){
    const p=activeLayoutPath(e,shapeMap.get(e.from),shapeMap.get(e.to),obstaclesIn);
    if(!p)continue;
    planned.set(e.id,p);
+  }
+  const codes=sharedCaptions(sheet.elements.filter(e=>e.kind==='connector'&&e.layoutCodes&&shown(e)&&shapeMap.has(e.from)&&shapeMap.has(e.to)),getLabel,e=>facts.get('relation:'+e.fact?.id));
+  const joints=fanRoutes(planned,items,codes,shapeMap);
+  for(const [id,p] of planned){
+   const e=items.get(id);
    const pad=(e.appearance?.strokeWidth??2)/2+3;
    for(let i=1;i<p.length;i++){
     const a=p[i-1],b=p[i];
@@ -385,7 +430,7 @@ function prepareScene(project,sheet){
   const legendCols=Math.min(sheet.legendConfig?.columns??(legend.length>10?2:1),Math.max(1,legend.length)),legendRowsPerCol=Math.ceil(Math.min(legend.length,200)/legendCols),legendW=248*legendCols,legendH=40+legendRowsPerCol*22;
   const areaFor=extra=>boundsOf([boundsOf([...boxes,...extra])??{x:0,y:0,w:1000,h:650},...(legend.length?[{...lp,w:legendW,h:legendH}]:[])]);
   const screenArea=areaFor([]),exportArea=effects.length?areaFor(effects):screenArea;
-  return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
+  return {warnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,codes,joints,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache:new Map()};
 }
 // Safe static SVG shared by preview and export. No external URLs or embedded resource bytes.
 export function renderSheet(project,sheetId,{onCaption,target='screen',selection=[],measure=s=>Array.from(s).length*7.5,viewport,onlineRaster,boundsOnly=false,pixelsPerUnit,geoLabelExclusions,componentContext={depth:0,budget:{count:12,chars:5000000}},skipFrame=false,geoSnapshot,geoSnapshots}={}){
@@ -397,13 +442,13 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
   const recent=immutable?recentScenes.get(project):undefined;
   const scene=recent?.sheet===sheet?recent.scene:prepareScene(project,sheet);
   if(immutable&&recent?.sheet!==sheet)recentScenes.set(project,{sheet,scene});
-  const {warnings:baseWarnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache}=scene;
+  const {warnings:baseWarnings,layers,items,facts,getLabel,shown,hiddenBy,groups,shapes,shapeMap,byLayer,shapesByLayer,hubIds,obstaclesIn,localObstacles,parallelSlots,planned,lanes,bridges,codes,joints,screenArea,exportArea,legend,lp,legendRowsPerCol,legendW,legendH,routeCache}=scene;
   const warnings=[...baseWarnings],defs=[],parts=[],edgeHandles=[];
   const area=target==='export'?exportArea:screenArea;
   // Indexed occupied caption rectangles avoid quadratic label collisions.
   const captionBins=new Map(),cell=220;
   function captionCells(b){const keys=[];for(let x=Math.floor(b.x/cell);x<=Math.floor((b.x+b.w)/cell);x++)for(let y=Math.floor(b.y/cell);y<=Math.floor((b.y+b.h)/cell);y++)keys.push(x+','+y);return keys;}
-  function registerCaption(b){if(!b.lane)onCaption?.(b);for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
+  function registerCaption(b,id){if(!b.lane)onCaption?.(b,id);for(const key of captionCells(b)){const list=captionBins.get(key)??[];list.push(b);captionBins.set(key,list);}}
   for(const lane of lanes)if(lane.w+lane.h<60000)registerCaption(lane);
   function captionObstacles(b){const nearby=new Set();for(const key of captionCells(b))for(const g of captionBins.get(key)??[])nearby.add(g);return [...obstaclesIn(b.x,b.y,b.x+b.w,b.y+b.h),...nearby];}
   if(sheet.page&&target==='export'&&(area.x<0||area.y<0||area.x+area.w>sheet.page.w||area.y+area.h>sheet.page.h))warnings.push('Objects outside page will be clipped');
@@ -425,7 +470,6 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
   if(sheet.page)parts.push(box({x:0,y:0,...sheet.page},{fill:'none',stroke:editor?'#8da5b7':'none'}));
   // LINK uses a global foreground pass so a later edge layer cannot obscure names.
   const cardLayers=[];
-  const codes=sharedCaptions(sheet.elements.filter(e=>e.kind==='connector'&&e.layoutCodes&&shown(e)&&shapeMap.has(e.from)&&shapeMap.has(e.to)),getLabel,e=>facts.get('relation:'+e.fact?.id));
   for(const l of sheet.layers){if(!l.visible||opacity(l.opacity)===0)continue;const layer=[],members=byLayer.get(l.id)??[];
     for(const e of members.filter(e=>shown(e)&&e.kind==='rasterImage'))layer.push(renderMedia(e,editor,selectedIds.has(e.id)));
     for(const e of members.filter(e=>shown(e)&&extraBox(e)).sort((a,b)=>planOrder(a)-planOrder(b)))layer.push(renderExtra(e,sheet,editor,selectedIds.has(e.id)));
@@ -484,6 +528,8 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
         return '<path'+attrs({d:tipPaths[kind],fill:open?'none':border?'#ffffff':stroke,...(border?{stroke,'stroke-width':1.6,'stroke-linejoin':'round'}:{}),transform:'translate('+p.x+' '+p.y+') rotate('+angle+') scale('+scale+')'})+'/>';
       };
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
+      const joint=joints.get(e.id);
+      if(joint)layer.push('<circle'+attrs({cx:joint.x,cy:joint.y,r:Math.max(3,edgeWidth),fill:stroke,'pointer-events':'none'})+'/>');
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
       layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${codes.has(e.id)?'<title>'+esc(getLabel(e))+'</title>':''}${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail,e.appearance?.tipStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip,e.appearance?.tipEnd):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:b=>captionObstacles(b).filter(o=>!o.lane||o.id!==e.id),register:registerCaption,warnings,id:e.id,paint:e.appearance,extended:planned.has(e.id)})}</g>`);
       if(editing&&!l.locked){
@@ -565,7 +611,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
   if(editor&&edgeHandles.length)parts.push('<g data-editor="true">'+edgeHandles.join('')+'</g>');
   const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};
-  return {contentBounds:exportArea,svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
+  return {branches:joints.size,contentBounds:exportArea,svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }
 
 function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot,geoSnapshots}){

@@ -41,8 +41,7 @@ function smallestText(svg){
  return size;
 }
 // Use the unframed artwork. Re-scaling a framed SVG would count its margins twice.
-export function suggestPaper(result,margin=10,preferred=true){
- const size=smallestText(result.svg);
+export function suggestPaper(result,margin=10,preferred=true,size=smallestText(result.svg)){
  if(!result.contentBounds||!Number.isFinite(size)||size<=0)return null;
  for(const paper of papers){
   let best;
@@ -69,7 +68,10 @@ export function layoutQuality(result,info){
  const usable=!frame&&info.canvasHeight?info.canvasWidth*info.canvasHeight*(result.bounds.w/scale)**2:
   result.bounds.w*(result.bounds.h??result.bounds.w)*(1-2*margin/w)*(1-2*margin/h);
  const fill=cards.reduce((v,e)=>v+e.geometry.w*e.geometry.h,0)/usable;
- return {fill,mean:lines?sum/lines*scale/result.bounds.w:0,size:min*scale/result.bounds.w,cut:count(/overflow:|truncated:/),labels:count(/Caption overlap/),
+ const print=papers.includes(frame?.paper)&&result.contentBounds&&lines;
+ const pick=print?suggestPaper(result,margin,frame.landscape,min):null;
+ const paperRank=print?(pick?papers.indexOf(pick.frame.paper):papers.length):0;
+ return {fill,paperRank,mean:lines?sum/lines*scale/result.bounds.w:0,size:min*scale/result.bounds.w,cut:count(/overflow:|truncated:/),labels:count(/Caption overlap/),
   fallback:count(/Route fallback/),missing:info.missing,crossings:info.crossings,shared:info.shared,cost:info.cost};
 }
 export function preferLayout(a,b){
@@ -92,12 +94,12 @@ export function portfolioRank(a,b,goal,links){
  const merit=q=>5*Math.min(1,q.size/goal)+1.2*Math.min(1,q.mean/(goal*1.45))+
   Math.min(.75,q.fill)-1.15*(q.crossings+3*q.shared)/Math.max(1,links);
  return a.cut-b.cut||a.missing-b.missing||a.fallback-b.fallback||a.labels-b.labels||
-  merit(b)-merit(a)||a.cost-b.cost;
+  (a.paperRank??0)-(b.paperRank??0)||merit(b)-merit(a)||a.cost-b.cost;
 }
 
 // Grow into unused space only. Keep each bend fixed, and slide a port
 // along its own straight segment. A rounded corner or short stub is fixed.
-export function expandCards(info,sheet,captions,keepCustom){
+export function expandCards(info,sheet,captions,keepCustom,growth=1,hold=new Set()){
  if(info.missing||(!info.frame&&!info.canvasHeight))return info;
  const source=new Map(sheet.elements.map(e=>[e.id,e])),cards=new Map(),lines=[];
  const occupied=[...captions],stubs=new Map(),shapes=new Map();
@@ -125,7 +127,7 @@ export function expandCards(info,sheet,captions,keepCustom){
  const extraY=Math.max(0,((right-left+48)/ratio-(bottom-top+48))/2);
  for(const [id,g] of cards){
   const e=source.get(id);
-  if(g.w>7600||g.h>6800||e.designLocked||keepCustom&&e.designCustom||!['rect','round'].includes(shapes.get(id)??'rect'))continue;
+  if(hold.has(id)||g.w>7600||g.h>6800||e.designLocked||keepCustom&&e.designCustom||!['rect','round'].includes(shapes.get(id)??'rect'))continue;
   const ports=stubs.get(id).map(([a,b])=>{
    const dx=b.x-a.x,dy=b.y-a.y;
    if(Math.abs(dy)<.01&&Math.abs(a.x-(dx>0?g.x+g.w:g.x))<.01)return {a,side:dx>0?1:0,len:Math.abs(dx)};
@@ -135,7 +137,7 @@ export function expandCards(info,sheet,captions,keepCustom){
   const limits=[g.x-left+extraX,right+extraX-g.x-g.w,g.y-top+extraY,bottom+extraY-g.y-g.h];
   const blockers=occupied.filter(o=>o.from!==id&&o.to!==id);
   for(const other of all)if(other!==g)blockers.push(other);
-  const maxX=g.w*.15,maxY=g.h*.22;
+  const maxX=g.w*.15*growth,maxY=g.h*.22*growth;
   for(const side of [0,1,2,3]){
    let delta=Math.min(limits[side],side<2?maxX:maxY);
    for(const p of ports)if(p.side===side)delta=Math.min(delta,p.len/2-18);
@@ -664,9 +666,11 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
-  const methodNames={rows:'За сусідніми зв’язками',dot:'Ієрархія · Graphviz',sfdp:'Мережа · Graphviz',cola:'Групи · WebCola',pack:'Компактні групи'};
+  const methodNames={tracks:'Уточнені маршрути',local:'Локальний пошук',districts:'Групи та зв’язки',rows:'За сусідніми зв’язками',dot:'Ієрархія · Graphviz',sfdp:'Мережа · Graphviz',cola:'Групи · WebCola',pack:'Компактні групи'};
   if(methodNames[info.method])messages[0]=methodNames[info.method];
   else if(info.method)messages[0]=info.method==='adaptive'?'Адаптивне заповнення':info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
+  if(result.branches)messages.push('Спільні відгалуження · '+result.branches);
+  if(info.tested)messages.push('Перевірено переміщень · '+info.tested);
   if(info.enlarged)messages.push('Збільшено текст у картках · '+info.enlarged);
   if(info.frame&&$('do').value==='auto')messages.push(info.frame.landscape?'Альбомна':'Книжкова');
   if(info.missing)messages.push('Резервні маршрути · '+info.missing);
@@ -731,7 +735,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     if(info.frame)next.printFrame=info.frame;
     const sample=light?{...next,elements:next.elements.map(e=>e.photo?{...e,photo:{...e.photo,data:pixel}}:e)}:next;
     const captions=[];
-    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?sample:s)},sheet.id,{target:'export',measure,onCaption:b=>captions.push(b)});
+    const result=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?sample:s)},sheet.id,{target:'export',measure,onCaption:(b,id)=>captions.push({...b,id})});
     const conflicts=result.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
     return {next,info,result,conflicts,captions,quality:layoutQuality(result,info)};
    }
@@ -749,7 +753,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     await new Promise(resolve=>setTimeout(resolve,0));
     if(token!==serial||!d.open)throw Error('Обчислення скасовано');
    }
-   async function choose(proposal){
+   async function choose(proposal,refine=true){
     const {alternatives=[],...baseInfo}=proposal;
     if(!baseInfo.frame&&request.adaptive){
      baseInfo.canvasWidth=canvas?.clientWidth||1200;
@@ -794,17 +798,50 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     }
     const best=pool.slice().sort(compare)[0];
     if(best&&compare(best,current)<0)current=evaluate(best.info,true);
+    if(refine&&portfolio&&flexible.length&&links&&current.info.changes.length>=6){
+     out.textContent='Уточнюємо розташування карток і зменшуємо перетини…';
+     try{
+      const pass=await window.atlasStudio.optimizeLayout({...request,frame:current.info.frame,refine:current.info.changes});
+      if(token!==serial||!d.open)throw Error('Обчислення скасовано');
+      const start=current;
+      for(const option of pass.alternatives){
+       await checkpoint();
+       if(option.missing>start.quality.missing)continue;
+       const alt=remember(evaluate({...start.info,...option},true));
+       const q=alt.quality,b=start.quality;
+       if(q.size+.001>=b.size&&q.fill>=b.fill-.003&&q.crossings<=b.crossings&&
+          q.shared<=b.shared&&q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&compare(alt,current)<0)current=alt;
+      }
+      current.info.tested=pass.tested;
+      current.info.attempts+=pass.attempts;
+      current.info.errors.push(...pass.errors);
+     }catch(error){
+      if(token!==serial||!d.open)throw error;
+      current.info.errors.push('Додатковий пошук');
+     }
+    }
     if(flexible.length){
      const winner=current;
-     for(const expand of [false,true]){
+     const hold=new Set();
+     for(const expand of portfolio?[0,4.2,3.5,2.2,1]:[0,1]){
       await checkpoint();
       try{
-       const input=expand?expandCards(winner.info,base,winner.captions,request.keepCustom):winner.info;
+       const input=expand?expandCards(winner.info,base,winner.captions,request.keepCustom,expand,hold):winner.info;
        const boosted=fillTypography(input,base,project,measure,request.keepCustom);
        if(!boosted.enlarged&&boosted===winner.info)continue;
        const alt=evaluate(boosted,true),q=alt.quality,b=current.quality;
        if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&q.size>=b.size-1e-6&&
-          q.mean>=b.mean&&q.fill>=b.fill-1e-6)current=alt;
+          q.mean>=b.mean&&q.fill>=b.fill-1e-6){
+        current=alt;
+        if(expand>1)break;
+       }else if(expand&&q.labels>b.labels){
+        // Freeze only the vicinity of a failed caption on the next pass.
+        const ids=new Set(alt.result.warnings.filter(w=>w.startsWith('Caption overlap: ')).map(w=>w.slice(17)));
+        const near=[...alt.captions,...winner.captions].filter(c=>ids.has(c.id));
+        for(const e of base.elements)if(ids.has(e.id)){hold.add(e.from);hold.add(e.to);}
+        for(const {id,geometry:g} of boosted.changes)if(g&&near.some(c=>
+          Math.max(g.x-c.x-c.w,c.x-g.x-g.w,g.y-c.y-c.h,c.y-g.y-g.h)<220))hold.add(id);
+       }
       }catch{baseInfo.errors.push('adaptive');}
      }
     }
@@ -818,7 +855,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       for(const multiplier of [1.32,1.16,1.08,1.04]){
        await checkpoint();
        const hold=new Set();
-       for(let retry=0;retry<2;retry++){
+       for(let retry=0;retry<(portfolio?3:2);retry++){
         const changes=initial.info.changes.map(p=>{
          const e=byId.get(p.id),a=p.appearance;
          if(hold.has(p.id)||!p.layoutRoute||!a?.fontSize||e.designLocked||request.keepCustom&&e.designCustom)return p;
@@ -834,10 +871,24 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
          if(m)hold.add(m[1]);
         }
         if(hold.size===before)break;
+        if(portfolio){
+         // A later caption can be forced out of its slot by an earlier
+         // enlarged one. Retry that neighbourhood at its previous size.
+         const blocked=initial.captions.filter(c=>hold.has(c.id));
+         for(const c of alt.captions)if(blocked.some(o=>
+          Math.max(o.x-c.x-c.w,c.x-o.x-o.w,o.y-c.y-c.h,c.y-o.y-o.h)<55))hold.add(c.id);
+        }
        }
-       if(current!==initial&&current.quality.size>initial.quality.size)break;
+       if(current!==initial&&(current.quality.size>initial.quality.size||current.quality.mean>initial.quality.mean*1.08))break;
       }
      }catch{baseInfo.errors.push('captions');}
+    }
+    if(portfolio&&base.elements.some(e=>e.layoutCodes)){
+     await checkpoint();
+     const changes=current.info.changes.map(p=>p.layoutRoute?{...p,layoutRoute:{...p.layoutRoute,fan:true}}:p);
+     const fan=evaluate({...current.info,changes},true);
+     if(fan.result.branches&&fan.conflicts<=current.conflicts&&fan.quality.size>=current.quality.size&&
+        fan.quality.labels<=current.quality.labels&&fan.quality.cut<=current.quality.cut)current=fan;
     }
     return current;
    }
@@ -850,11 +901,12 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     try{
      const second=await window.atlasStudio.optimizeLayout({...request,gap:request.gap+70});
      if(token!==serial||!d.open)return;
-     const alt=await choose(second);
+     const alt=await choose(second,false);
      if(token!==serial||!d.open)return;
+     const total=chosen.info.attempts+alt.info.attempts;
      if(portfolio?compare(alt,chosen)<0:alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality)&&
         (!request.adaptive||alt.quality.mean>=chosen.quality.mean&&alt.quality.fill>=chosen.quality.fill))chosen=alt;
-     chosen.info.attempts=proposal.attempts+second.attempts;
+     chosen.info.attempts=total;
     }catch{
      if(token!==serial||!d.open)return;
      chosen.info.errors.push('Не вдалося перевірити більший інтервал');
@@ -869,7 +921,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    const readable=clear.filter(({quality:q})=>q.size>=Math.min(goal,chosen.quality.size*.8));
    const titles=['Рекомендовано'];
    const lineCost=q=>q.crossings+3*q.shared;
-   const simpler=readable.slice().sort((a,b)=>lineCost(a.quality)-lineCost(b.quality)||compare(a,b));
+   const simpler=readable.filter(a=>a.quality.crossings<chosen.quality.crossings).sort((a,b)=>lineCost(a.quality)-lineCost(b.quality)||compare(a,b));
    for(const entry of [...simpler.slice(0,1),...readable.sort(compare),...clear.sort(compare)]){
     const {info,quality:q}=entry,key=geometry(info);
     if(used.has(key))continue;

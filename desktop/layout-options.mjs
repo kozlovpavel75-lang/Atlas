@@ -132,3 +132,67 @@ export async function packBlocks(nodes,edges,positions,components,gap,ratio){
   return out;
  }finally{cy.destroy();}
 }
+
+// The expensive router runs only on finalists. During the search score only
+// edges incident to moved cards, including their proper straight crossings.
+export function improvePlacement(graph,boxes,communities,gap){
+ const ids=[...boxes.keys()],n=ids.length,index=new Map(ids.map((id,i)=>[id,i]));
+ const positions=ids.map(id=>{const g=boxes.get(id);return {x:g.x+g.w/2,y:g.y+g.h/2,w:g.w,h:g.h};});
+ const scale=positions.reduce((s,g)=>s+g.w+g.h,0)/(2*n)+gap;
+ const edges=[],incident=ids.map(()=>[]);
+ for(const [id,list] of graph.adjacency)for(const next of list){
+  const a=index.get(id),b=index.get(next);
+  if(a>=b)continue;
+  const edge={a,b,weight:communities&&communities.get(id)===communities.get(next)?1.35:1};
+  edges.push(edge);incident[a].push(edge);incident[b].push(edge);
+ }
+ const orient=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+ function loss(changed){
+  let cost=0;
+  for(const e of changed){
+   const a=positions[e.a],b=positions[e.b],dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
+   cost+=e.weight*((dx+dy)/scale+.14*(dx*dx+dy*dy)/(scale*scale))+
+    (dx>(a.w+b.w)*.36&&dy>(a.h+b.h)*.36?.65:0);
+   for(const f of edges){
+    if(f.a===e.a||f.a===e.b||f.b===e.a||f.b===e.b)continue;
+    const c=positions[f.a],d=positions[f.b];
+    if(orient(a,b,c)*orient(a,b,d)<0&&orient(c,d,a)*orient(c,d,b)<0)cost+=changed.has(f)?1:2;
+   }
+  }
+  return cost;
+ }
+ const snapshot=()=>new Map(ids.map((id,i)=>{
+  const {x,y,w,h}=positions[i];return [id,{x:x-w/2,y:y-h/2,w,h}];
+ }));
+ let seed=65537+n;
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const rounds=Math.min(6000,Math.max(300,n*34));
+ let best=snapshot(),score=0,lowest=0,tested=0;
+ const free=a=>positions.every(b=>b===a||Math.abs(b.x-a.x)>=(a.w+b.w)/2+gap||Math.abs(b.y-a.y)>=(a.h+b.h)/2+gap);
+ for(let k=0;k<rounds;k++){
+  const i=Math.floor(random()*n),j=Math.floor(random()*n);
+  if(i===j||!incident[i].length)continue;
+  const a=positions[i],b=positions[j],ax=a.x,ay=a.y,bx=b.x,by=b.y;
+  const swap=k%4!==0;
+  const changed=new Set(swap?[...incident[i],...incident[j]]:incident[i]);
+  const before=loss(changed);
+  if(swap){a.x=bx;a.y=by;b.x=ax;b.y=ay;}
+  else{
+   const neighbors=incident[i].map(e=>positions[e.a===i?e.b:e.a]);
+   const fraction=.1+random()*.45;
+   const axis=random()<.5?'x':'y';
+   a[axis]+=fraction*(neighbors.reduce((s,p)=>s+p[axis],0)/neighbors.length-a[axis]);
+  }
+  if(free(a)&&(!swap||free(b))){
+   tested++;
+   const delta=loss(changed)-before,temperature=1.6*(1-k/rounds)**3;
+   if(delta<0||random()<Math.exp(-delta/temperature)){
+    score+=delta;
+    if(score<lowest){lowest=score;best=snapshot();}
+    continue;
+   }
+  }
+  a.x=ax;a.y=ay;b.x=bx;b.y=by;
+ }
+ return {boxes:best,tested};
+}

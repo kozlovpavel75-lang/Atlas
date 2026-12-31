@@ -102,14 +102,16 @@ function hubLayout(graph,nodes,gap,ratio,refine,groups,columns){
 }
 // Try several line lengths. Keep the neighbour ordering, but do not let
 // one unusually tall card set the height of every row on the sheet.
-function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks){
+function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,print=false){
  const {nodes,styled,factor}=seed;
- const body=Math.max(21,Math.round(16*factor));
+ // For the print candidate reserve three drawing units per point before
+ // measuring and packing. The final physical size is checked after render.
+ const body=print?30:Math.max(21,Math.round(16*factor));
  const gap=Math.round(body*space);
  const resize=(n,scale=1)=>{
   if(!canStyle(n))return n;
   const detailed=n.cardDisplay?.mode==='detailed';
-  const a={...n.appearance,fontSize:Math.round(body*scale*(detailed?1.32:1.15))};
+  const a={...n.appearance,fontSize:Math.round(body*scale*(print?1.2:detailed?1.32:1.15))};
   if(detailed)a.cardText=a.cardText.map(t=>({...t,size:Math.round(body*scale)}));
   return {...n,appearance:a};
  };
@@ -167,7 +169,7 @@ function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks){
  }
  // The renderer scales arrowheads with stroke width already.
  const links=styled.map(e=>canStyle(e)?{...e,appearance:{...e.appearance,
-  fontSize:body,strokeWidth:Math.round(body*1.45)/10,tipSize:100}}:e);
+  fontSize:print?27:body,strokeWidth:Math.round(body*1.45)/10,tipSize:100}}:e);
  return {boxes,links,adjusted,gap,scale:body/14};
 }
 
@@ -319,6 +321,94 @@ function routeBatch(boxes,links,graph,spacing,slots){
   return paths;
  }finally{router.delete();}
 }
+// Replace one orthogonal run at a time. Count interactions with the rest
+// of the drawing, reject new shared tracks and respect every obstacle.
+function polishRoutes(paths,boxes,graph){
+ const tracks=new RBush(),byId=new Map();
+ function segments(id,points){
+  return points.slice(1).map((p,i)=>({...box(rect(points[i],p),3),id,horizontal:Math.abs(points[i].x-p.x)>Math.abs(points[i].y-p.y)}));
+ }
+ function add(id,points){
+  const entries=segments(id,points);byId.set(id,entries);
+  for(const entry of entries)tracks.insert(entry);
+ }
+ for(const [id,r] of paths)add(id,r.points);
+ function cost(id,pts){
+  let crossings=0,shared=0,len=0;
+  for(const seg of segments(id,pts)){
+   len+=seg.maxX-seg.minX+seg.maxY-seg.minY;
+   for(const other of tracks.search(seg)){
+    if(id===other.id)continue;
+    if(seg.horizontal!==other.horizontal)crossings++;
+    else if(Math.min(seg.maxX,other.maxX)-Math.max(seg.minX,other.minX)>12||
+            Math.min(seg.maxY,other.maxY)-Math.max(seg.minY,other.minY)>12)shared++;
+   }
+  }
+  return {crossings,shared,len};
+ }
+ for(const [id,route] of paths){
+  const e=graph.edges.get(id),a=boxes.get(e.from),b=boxes.get(e.to);
+  if(![e.from,e.to].every(k=>['rect','round'].includes(graph.nodes.get(k).shape)))continue;
+  const pts=route.points;
+  let best=cost(id,pts);
+  if(!best.crossings&&!best.shared)continue;
+  const obstacles=[...boxes].filter(([k])=>k!==e.from&&k!==e.to).map(([,g])=>g);
+  for(let i=1;i<pts.length;i++){
+   const u=pts[i-1],v=pts[i],prev=pts[i-2],next=pts[i+1];
+   const axis=u.x===v.x?'x':u.y===v.y?'y':null;
+   if(!axis||!prev&&!next)continue;
+   const dim=axis==='x'?'w':'h',start=u[axis];
+   let chosen=start;
+   for(const dx of [-16,16,-38,38,-74,74,-120,120,-180,180]){
+    const x=start+dx;
+    if(prev?(x-prev[axis])*Math.sign(start-prev[axis])<16:x<a[axis]+24||x>a[axis]+a[dim]-24)continue;
+    if(next?(x-next[axis])*Math.sign(start-next[axis])<16:x<b[axis]+24||x>b[axis]+b[dim]-24)continue;
+    u[axis]=v[axis]=x;
+    const q=cost(id,pts);
+    if(q.shared>best.shared||q.crossings>best.crossings||q.len>best.len+250)continue;
+    if(q.shared===best.shared&&q.crossings===best.crossings&&q.len>=best.len-1)continue;
+    if(!routeClear(pts,obstacles,10)||!routeClear(pts.slice(1),[a],5)||!routeClear(pts.slice(0,-1),[b],5))continue;
+    best=q;chosen=x;
+   }
+   u[axis]=v[axis]=chosen;
+  }
+  for(const entry of byId.get(id))tracks.remove(entry);
+  add(id,pts);
+ }
+}
+
+// Lay out the community graph first, then use its slots for local grids.
+// Membership is temporary; no diagram objects or facts are merged.
+function districts(graph,nodes,groups,ratio,gap){
+ const bins=new Map();
+ for(const n of nodes){
+  const group=groups.get(n.id);
+  if(!bins.has(group))bins.set(group,[]);
+  bins.get(group).push(n);
+ }
+ const adjacency=new Map([...bins.keys()].map(k=>[k,new Set()]));
+ for(const e of graph.edges.values()){
+  const a=groups.get(e.from),b=groups.get(e.to);
+  if(a!==b){adjacency.get(a).add(b);adjacency.get(b).add(a);}
+ }
+ const blocks=[...bins].map(([id,members])=>{
+  const local=hubLayout(graph,members,gap,1.25,true);
+  const extent=boundsOf(members.map(n=>({...n.geometry,...local.get(n.id)})));
+  return {id,members,local,extent,geometry:extent};
+ });
+ const centers=hubLayout({adjacency},blocks,gap*1.3,ratio,true);
+ const ordered=blocks.sort((a,b)=>centers.get(a.id).y-centers.get(b.id).y||centers.get(a.id).x-centers.get(b.id).x);
+ const target=Math.sqrt(blocks.reduce((s,b)=>s+(b.extent.w+gap)*(b.extent.h+gap),0)*ratio);
+ let x=0,y=0,h=0;
+ const out=new Map();
+ for(const b of ordered){
+  if(x&&x+b.extent.w>target){x=0;y+=h+gap;h=0;}
+  for(const [id,p] of b.local)out.set(id,{x:x+p.x-b.extent.x,y:y+p.y-b.extent.y});
+  x+=b.extent.w+gap;h=Math.max(h,b.extent.h);
+ }
+ return out;
+}
+
 function grade(boxes,paths,edges,measure,ratio){
  const tree=new RBush(),area=boundsOf([...boxes.values()]);
  let crossings=0,shared=0,length=0,bends=0,collisions=0;
@@ -392,9 +482,10 @@ export async function optimize(input){
  const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
  const variants=mode==='auto'?['hub',...(moving.length>=4&&moving.length<=200?['neighbors']:[]),'tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
  await (loading??=AvoidLib.load());
- function assess(boxes,styled,nodes,gap,factor,type){
+ function assess(boxes,styled,nodes,gap,factor,type,polish=false){
     let candidate;
     const paths=routeAll(boxes,styled,graph,gap);
+    if(polish)polishRoutes(paths,boxes,graph);
     const frames=frame&&autoOrientation?[frame,{...frame,landscape:!frame.landscape}]:[frame];
     const grade0=grade(boxes,paths,styled,measure,ratio);
     attempts++;
@@ -417,6 +508,43 @@ export async function optimize(input){
  }
  let best,seed,attempts=0;
  const errors=[];
+ if(input.refine){
+  const changes=new Map(input.refine.map(p=>[p.id,p]));
+  const alternatives=[];
+  if(mode!=='auto'||scope||fixed.size||edges.length!==graph.edges.size||moving.length>200||
+    edges.length>450||!edges.length||!moving.every(n=>changes.get(n.id)?.geometry))return {alternatives,attempts,errors};
+  const nodes=moving.map(n=>({...n,...changes.get(n.id)}));
+  const styled=edges.map(e=>({...e,...changes.get(e.id)}));
+  const boxes=new Map(nodes.map(n=>[n.id,n.geometry]));
+  const {communityLabels,improvePlacement}=await import('./layout-options.mjs');
+  const groups=await communityLabels(graph,nodes);
+  const factor=Math.max(1,Math.min(1.8,(styled[0].appearance?.fontSize??14)/14));
+  const gap=Math.round(Math.max(50,input.gap||48)*factor);
+  // Preserve room for the current label height while exchanging cards.
+  let reserve=Math.max(gap,Math.round(6.8*(styled[0].appearance?.fontSize??14)));
+  for(const a of boxes.values())for(const b of boxes.values())if(a!==b){
+   const distance=Math.max(a.x-b.x-b.w,b.x-a.x-a.w,a.y-b.y-b.h,b.y-a.y-a.h);
+   reserve=Math.min(reserve,Math.max(4,Math.floor(distance-.01)));
+  }
+  const refined=improvePlacement(graph,boxes,groups,reserve);
+  const propose=(positions,method)=>{
+   try{
+    const candidate=assess(positions,styled,nodes,gap,factor,'auto',true);
+    alternatives.push({...candidate,method});
+   }catch{errors.push(method);}
+  };
+  propose(boxes,'tracks');
+  propose(refined.boxes,'local');
+  // Uniformly compress only while keeping cards and label corridors apart.
+  for(const scale of [.97,.93]){
+   const positions=new Map([...refined.boxes].map(([id,b])=>[id,{...b,x:cx(b)*scale-b.w/2,y:cy(b)*scale-b.h/2}]));
+   const array=[...positions.values()];
+   if(array.some((a,i)=>array.slice(i+1).some(b=>Math.max(a.x-b.x-b.w,b.x-a.x-a.w,a.y-b.y-b.h,b.y-a.y-a.h)<gap*.65)))continue;
+   propose(positions,'local');
+  }
+  if(groups)propose(deconflict(nodes,fixed,districts(graph,nodes,groups,ratio,gap*1.65),gap),'districts');
+  return {alternatives,attempts,errors,tested:refined.tested};
+ }
  for(let pass=0;pass<2;pass++){
   const factor=pass?Math.min(1.8,Math.max(1.13,(target===9?9:8.5)/best.pt)):1;
   const gap=Math.round((Math.max(60,input.gap||48)+28)*factor);
@@ -543,12 +671,13 @@ export async function optimize(input){
   const aspect=!frame&&Number.isFinite(input.canvasRatio)?Math.min(4,Math.max(.25,input.canvasRatio)):ratio;
   const density=Math.max(0.7,Math.min(1.6,(input.gap||48)/48));
   const plans=[[.85,3.5],[1,4.5],[1.22,5.5]];
+  if(input.portfolio&&target===9)plans.push([1.06,6.5,0,true]);
   if(input.portfolio&&edges.length&&moving.length>=24)plans.push([.95,5.2,0],[1.1,6,1],[1,7.2,0],[.9,8.4,1]);
-  for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space,tracks] of plans){
+  for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space,tracks,print] of plans){
    try{
-    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density,tracks);
+    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density,tracks,print);
     const alt=assess(r.boxes,r.links,r.adjusted,r.gap,r.scale,'auto');
-    alternatives.push({...alt,method:'adaptive'});
+    alternatives.push({...alt,method:'adaptive',print:!!print});
    }catch{errors.push('adaptive');}
   }
  }

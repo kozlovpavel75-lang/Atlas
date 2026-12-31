@@ -305,3 +305,65 @@ test('portfolio weighs readability and shared segments but rejects lost content'
  assert.ok(portfolioRank(larger,base,9,167)<0);
  for(const issue of ['cut','missing','fallback','labels'])assert.ok(portfolioRank({...larger,[issue]:1},base,9,167)>0);
 });
+
+test('local refinement uses the winning geometry and never edits the input or pinned routes',async()=>{
+ const p=sample(18),input={...job(p),portfolio:true,adaptive:true,keepCustom:true};
+ const first=await optimize(input);
+ const print=first.alternatives.find(a=>a.print);
+ assert.ok(print);
+ for(const patch of print.changes){
+  if(patch.geometry){
+   assert.ok(patch.appearance.fontSize>=36);
+   assert.ok(patch.appearance.cardText.every(t=>t.size>=30));
+  }else assert.equal(patch.appearance.fontSize,27);
+ }
+ const request={...input,refine:first.changes},snapshot=structuredClone(request);
+ const result=await optimize(request);
+ assert.deepEqual(request,snapshot);
+ assert.deepEqual(result.errors,[]);
+ assert.ok(result.tested>0);
+ assert.deepEqual(result.alternatives[0].changes.filter(e=>e.geometry).map(e=>e.geometry),
+  first.changes.filter(e=>e.geometry).map(e=>e.geometry));
+ assert.ok(result.alternatives.some(a=>a.method==='local'));
+ for(const option of result.alternatives){
+  const next=apply(p,option),items=next.sheets[0].elements,shapes=items.filter(e=>e.kind==='shape');
+  for(const [i,{geometry:a}] of shapes.entries())for(const {geometry:b} of shapes.slice(i+1))
+   assert.ok(a.x+a.w<=b.x||a.y+a.h<=b.y||b.x+b.w<=a.x||b.y+b.h<=a.y);
+  for(const e of items.filter(e=>e.layoutRoute)){
+   const others=shapes.filter(n=>n.id!==e.from&&n.id!==e.to).map(n=>n.geometry);
+   assert.ok(routeClear(e.layoutRoute.points,others,4));
+  }
+ }
+ assert.equal((await optimize({...request,ids:[input.sheet.elements[0].id]})).attempts,0);
+ input.sheet.elements[0].pinned=true;
+ assert.equal((await optimize(request)).attempts,0);
+});
+
+test('shared trunks are temporary and only join matching clear terminal segments',async()=>{
+ const {fanRoutes}=await import('../src/core/render.mjs');
+ const items=new Map(),paths=new Map(),codes=new Map();
+ for(const id of [1,2,3]){
+  items.set(id,{id,from:id,to:0,layoutRoute:{fan:true}});
+  paths.set(id,[{x:160,y:id*40},{x:0,y:id*40}]);
+  codes.set(id,id===1?'[1] partners':'[1]');
+ }
+ const original=structuredClone(paths);
+ assert.equal(fanRoutes(paths,items,codes,new Map([[4,{x:22,y:55,w:22,h:10}]])).size,0);
+ codes.set(3,'[2]');
+ assert.equal(fanRoutes(paths,items,codes,new Map()).size,0);
+ assert.deepEqual(paths,original);
+ codes.set(3,'[1]');
+ assert.equal(fanRoutes(paths,items,codes,new Map()).size,3);
+ for(const id of paths.keys()){
+  assert.deepEqual(paths.get(id)[0],original.get(id)[0]);
+  assert.deepEqual(paths.get(id).at(-1),original.get(2).at(-1));
+ }
+});
+
+test('a smaller readable paper wins over slight cosmetic gains, never over clipped text',async()=>{
+ const {portfolioRank}=await import('../src/studio/design.mjs');
+ const a={paperRank:1,cut:0,missing:0,fallback:0,labels:0,size:9,mean:11,fill:.47,crossings:4,shared:0,cost:200};
+ const b={...a,paperRank:2,fill:.53,crossings:3};
+ assert.ok(portfolioRank(a,b,9,12)<0);
+ assert.ok(portfolioRank({...a,cut:1},b,9,12)>0);
+});
