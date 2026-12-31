@@ -5,3 +5,4 @@ Preserve minimal portrait shapes at low zoom.
 Keep small-network photos visible in the desktop overview.
 Preserve all small-sheet card presentations while editing at fit zoom.
 Use screen text size for small detailed cards, retain automatic overview for ordinary names.
+Package scoped npm layout dependencies in Standard.

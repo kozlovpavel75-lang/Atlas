@@ -22,7 +22,7 @@ async function checksum(file) {
 async function makeUninstallManifest(directory, prefix = '') {
   const rows = [];
   for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
-    if (!/^[\w. -]+$/.test(item.name)) throw Error('Unsupported installer filename: ' + item.name);
+    if (!/^@?[\w. -]+$/.test(item.name)) throw Error('Unsupported installer filename: ' + item.name);
     const relative = prefix + '\\' + item.name;
     if (item.isDirectory()) {
       rows.push(...await makeUninstallManifest(path.join(directory, item.name), relative));
