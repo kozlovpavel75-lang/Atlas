@@ -143,11 +143,45 @@ function minimalCard(e,b,id,title,measure,editor,defs,warnings,lowDetail=false,p
  if(!lowDetail||fontSize*pixelsPerUnit>=8)out+=fit.lines.map((line,i)=>label(b.x+b.w/2,y+size+spacing+fontSize+i*step,line,{'text-anchor':'middle',...fontExtras(e.appearance,editor),'font-size':fontSize,'font-weight':weight,fill:ink,stroke:contrastOutline(ink),'stroke-width':Math.min(2,fontSize*.12),'stroke-linejoin':'round','paint-order':'stroke fill'})).join('');
  return out;
 }
+// Presentation overrides never replace the original fields or photo.
+export function layoutCard(e){
+ if(e.cardDisplay?.mode!=='detailed')return e;
+ if(e.layoutDetail==='brief')return {...e,cardDisplay:{...e.cardDisplay,fields:[],summary:''}};
+ if(e.layoutDetail==='name'||e.layoutDetail==='portrait')
+  return {...e,cardDisplay:{...e.cardDisplay,mode:'compact'},photo:e.layoutDetail==='name'?undefined:e.photo};
+ return e;
+}
+
+// A code is local to one exact caption, endpoint, direction and confidence.
+// Recompute after edits or filters, so a hidden edge can never carry the key.
+export function sharedCaptions(edges,label,relation){
+ const buckets=new Map(),result=new Map();
+ for(const e of edges){
+  if(!e.layoutCodes||e.from===e.to)continue;
+  const text=label(e),fact=relation(e);
+  if(!text||text.length<6)continue;
+  for(const side of ['from','to']){
+   const key=JSON.stringify([side,e[side],e.connection?.arrow??'end',text,fact?.confidence,fact?.confidenceScore,e.layerId]);
+   if(!buckets.has(key))buckets.set(key,[]);
+   buckets.get(key).push(e);
+  }
+ }
+ let code=0;
+ for(const bucket of [...buckets.values()].sort((a,b)=>b.length-a.length)){
+  const rows=bucket.filter(e=>!result.has(e.id));
+  if(rows.length<3)continue;
+  const prefix='['+(++code)+']';
+  rows.forEach((e,i)=>result.set(e.id,i?prefix:prefix+' '+label(e)));
+ }
+ return result;
+}
+
 // Use exactly the same line wrapping, margins and photo slots as the renderer.
 // Test only the text layout, without encoding project images for each trial.
 export function cardSizer(project,measure=s=>Array.from(s).length*7.5){
  const facts=new Map(project.entities.map(e=>[e.id,e]));
  return e=>{
+  e=layoutCard(e);
   const fact=e.fact?.kind==='entity'?facts.get(e.fact.id):undefined;
   const title=String(e.labelOverride??fact?.label??e.label??'').slice(0,10000);
   const sample=e.photo?{...e,photo:{...e.photo,data:''}}:e;
@@ -391,6 +425,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
   if(sheet.page)parts.push(box({x:0,y:0,...sheet.page},{fill:'none',stroke:editor?'#8da5b7':'none'}));
   // LINK uses a global foreground pass so a later edge layer cannot obscure names.
   const cardLayers=[];
+  const codes=sharedCaptions(sheet.elements.filter(e=>e.kind==='connector'&&e.layoutCodes&&shown(e)&&shapeMap.has(e.from)&&shapeMap.has(e.to)),getLabel,e=>facts.get('relation:'+e.fact?.id));
   for(const l of sheet.layers){if(!l.visible||opacity(l.opacity)===0)continue;const layer=[],members=byLayer.get(l.id)??[];
     for(const e of members.filter(e=>shown(e)&&e.kind==='rasterImage'))layer.push(renderMedia(e,editor,selectedIds.has(e.id)));
     for(const e of members.filter(e=>shown(e)&&extraBox(e)).sort((a,b)=>planOrder(a)-planOrder(b)))layer.push(renderExtra(e,sheet,editor,selectedIds.has(e.id)));
@@ -434,7 +469,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       if(!routed.ok)warnings.push('Route fallback: '+e.id);
       const radius=e.appearance?.bendRadius,d=planned.has(e.id)?bridgePath(points,bridges.get(e.id)):connectionPath(points,radius==null?connection?.mode==='curve':radius>0,radius??28),tip=points.at(-2)??start,tail=points[1]??end,theta=Math.atan2(end.y-tip.y,end.x-tip.x)*180/Math.PI,thetaStart=Math.atan2(start.y-tail.y,start.x-tail.x)*180/Math.PI;
       const relation=e.fact?.kind==='relation'?facts.get('relation:'+e.fact.id):null,stroke=safeColor(e.style?.stroke??e.legacy?.stroke,'#46677e'),arrow=connection?.arrow??(e.legacy?.arrow===false||relation?.direction==='undirected'?'none':'end');
-      const edgeWidth=e.appearance?.strokeWidth??2.2,edgeDash=e.appearance?.dash;const caption=getLabel(e);
+      const edgeWidth=e.appearance?.strokeWidth??2.2,edgeDash=e.appearance?.dash;const caption=codes.get(e.id)??getLabel(e);
       if(cull&&(pixelsPerUnit<.22||tiny(a)&&tiny(b)&&!caption)){
         if(sheet.module==='LINK'&&caption&&pixelsPerUnit>0){
           layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity)})}><path${attrs({d,fill:'none',stroke:'transparent','stroke-width':7,'vector-effect':'non-scaling-stroke'})}/><path${attrs({d,fill:'none',stroke,'stroke-width':Math.max(edgeWidth,.75/pixelsPerUnit)})}/></g>`);
@@ -450,7 +485,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       };
       const editing=editor&&selectedIds.has(e.id)&&aId===e.from&&bId===e.to;
       const hit=editor?`<path${attrs({d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke'})}/>`:'';
-      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail,e.appearance?.tipStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip,e.appearance?.tipEnd):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:b=>captionObstacles(b).filter(o=>!o.lane||o.id!==e.id),register:registerCaption,warnings,id:e.id,paint:e.appearance,extended:planned.has(e.id)})}</g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),opacity:opacity(e.style?.opacity),...(editing?{'data-route-points':JSON.stringify(points)}:{}),...(editor&&!routed.ok?{'data-routing-fallback':'true'}:{})})}>${codes.has(e.id)?'<title>'+esc(getLabel(e))+'</title>':''}${hit}<path${attrs({d,fill:'none',stroke,'stroke-width':editing?Math.max(3,edgeWidth):edgeWidth,'stroke-linecap':'round','stroke-linejoin':'round',...(!routed.ok&&editor?{'stroke-dasharray':'5 4'}:edgeDash==='dash'?{'stroke-dasharray':'8 5'}:edgeDash==='dot'?{'stroke-dasharray':'2 4'}:edgeDash==='solid'?{}:(relation&&relation.confidence!=='confirmed'||!routed.ok&&editor)?{'stroke-dasharray':'5 4'}:{})})}/>${['start','both'].includes(arrow)?arrowAt(start,thetaStart,tail,e.appearance?.tipStart):''}${['end','both'].includes(arrow)?arrowAt(end,theta,tip,e.appearance?.tipEnd):''}${connectionLabel(points,caption,relation?.confidence,relation?.confidenceScore,{measure,viewport:g,obstacles:b=>captionObstacles(b).filter(o=>!o.lane||o.id!==e.id),register:registerCaption,warnings,id:e.id,paint:e.appearance,extended:planned.has(e.id)})}</g>`);
       if(editing&&!l.locked){
         const z=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:1;
         const handle=(p,name,fill='#ffffff')=>`<circle${attrs({cx:p.x,cy:p.y,r:5/z,fill,stroke:'#a47a36','stroke-width':1.6/z,'data-edge-id':e.id,'data-edge-handle':name})}/>`;
@@ -461,7 +496,8 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       }
     }
     const cardStart=layer.length;
-    for(const e of shapesByLayer.get(l.id)??[]){
+    for(const original of shapesByLayer.get(l.id)??[]){
+      const e=layoutCard(original);
       if(!inView(e))continue;const b=e.geometry,k=kind(e),pid=next(),style={fill:safeColor(e.style?.fill,'#dbe8f0'),stroke:safeColor(e.style?.stroke,'#315b71'),opacity:1};
       const hubMark=sheet.module==='LINK'&&hubIds.has(e.id)&&!e.appearance?.halo&&k!=='text'&&(!editor||b.w*pixelsPerUnit>35)
         ?shape({x:b.x-7,y:b.y-7,w:b.w+14,h:b.h+14},k,{fill:'none',stroke:'#b68b45','stroke-width':2.3,'stroke-opacity':.68,'pointer-events':'none'}):'';

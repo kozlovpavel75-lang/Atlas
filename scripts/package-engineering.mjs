@@ -78,9 +78,11 @@ try {
       const folder=path.join(root,'node_modules',name);
       const metadata=JSON.parse(await readFile(path.join(folder,'package.json'),'utf8'));
       await cp(folder,path.join(layoutRoot,'node_modules',name),{recursive:true,filter:f=>!f.endsWith('.map')});
+      // Layout Utilities ships a self-contained UMD file (including Turf).
+      if(name==='cytoscape-layout-utilities')return;
       for(const dep of Object.keys(metadata.dependencies??{}))await copyLayoutPackage(dep);
     }
-    for(const name of ['cytoscape','cytoscape-fcose','elkjs','libavoid-js','rbush','fontkit','highs','graphology','graphology-communities-louvain'])await copyLayoutPackage(name);
+    for(const name of ['@viz-js/viz','webcola','cytoscape-layout-utilities','cytoscape','cytoscape-fcose','elkjs','libavoid-js','rbush','fontkit','highs','graphology','graphology-communities-louvain'])await copyLayoutPackage(name);
     await access(path.join(layoutRoot,'node_modules','libavoid-js','dist','libavoid.wasm'));
     await access(path.join(layoutRoot,'node_modules','highs','build','highs.wasm'));
     for (const file of PACKAGE_DOCS) await cp(path.join(root, 'docs', file), path.join(standard, file));

@@ -4,7 +4,35 @@ import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
 import {arrangeGraph,modes,formats,dimensions,frameBounds,papers,screens,sizeLabel} from '../core/composition.mjs';
 import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
-import {renderSheet,cardSizer} from '../core/render.mjs';
+import {buildGraph,graphBrokers} from '../core/graph-intelligence.mjs';
+import {graphLayoutPins} from '../core/graph-layout.mjs';
+import {renderSheet,cardSizer,layoutCard} from '../core/render.mjs';
+
+export function profiledSheet(sheet,profile,keepCustom,codes){
+ const graph=buildGraph(sheet),pins=graphLayoutPins(sheet,graph);
+ const {articulation}=graphBrokers(graph),locked=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
+ const simple=profile==='presentation',full=profile==='detailed'||(!simple&&graph.nodes.size<=12);
+ const top=Math.max(4,...Array.from(graph.adjacency.values(),v=>v.size));
+ const elements=sheet.elements.map(e=>{
+  if(locked.has(e.layerId)||e.designLocked||keepCustom&&e.designCustom)return e;
+  if(graph.edges.has(e.id)&&e.connection?.start==null&&e.connection?.end==null&&!e.connection?.waypoints?.length&&!['manual','curve'].includes(e.connection?.mode)){
+   const edge={...e};
+   if(!full&&codes)edge.layoutCodes=true;else delete edge.layoutCodes;
+   return edge;
+  }
+  if(!graph.nodes.has(e.id)||pins.has(e.id)||e.cardDisplay?.mode!=='detailed')return e;
+  const card={...e},degree=graph.adjacency.get(e.id).size;
+  delete card.layoutDetail;
+  if(full)return card;
+  const hub=degree>=Math.max(4,top*.4);
+  if(!simple&&hub)return card;
+  if(hub||!simple&&(articulation.has(e.id)||degree>=3))card.layoutDetail='brief';
+  else if(e.photo&&(!simple||degree>=2))card.layoutDetail='portrait';
+  else card.layoutDetail='name';
+  return card;
+ });
+ return {...sheet,elements};
+}
 
 const printFloor=9;
 function smallestText(svg){
@@ -56,6 +84,15 @@ export function rankLayout(a,b,paper){
  const da=paper?Math.min(a.size,9):0,db=paper?Math.min(b.size,9):0;
  return a.cut-b.cut||a.labels-b.labels||a.fallback-b.fallback||a.missing-b.missing||
   db-da||a.crossings-b.crossings||a.shared-b.shared||a.cost-b.cost;
+}
+
+// Never trade unreadable or lost content for a denser arrangement.
+// Among complete routes compare visible type, page usage and line clutter.
+export function portfolioRank(a,b,goal,links){
+ const merit=q=>5*Math.min(1,q.size/goal)+1.2*Math.min(1,q.mean/(goal*1.45))+
+  Math.min(.75,q.fill)-1.15*(q.crossings+3*q.shared)/Math.max(1,links);
+ return a.cut-b.cut||a.missing-b.missing||a.fallback-b.fallback||a.labels-b.labels||
+  merit(b)-merit(a)||a.cost-b.cost;
 }
 
 // Grow into unused space only. Keep each bend fixed, and slide a port
@@ -180,6 +217,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  #atlasDesign figure.enlarged{display:block;overflow:auto}
  #atlasDesign figure.enlarged img{width:300%;height:300%;max-width:none;max-height:none;cursor:zoom-out}
  #atlasDesign #optimizeLayout{background:#185963;color:white;width:100%;max-width:100%;padding:10px;font-weight:600}
+ #atlasDesign #bestLayouts{margin:6px 0;display:flex;gap:4px;flex-wrap:wrap}
+ #atlasDesign #bestLayouts button{padding:6px;font-size:13px}
  #atlasDesign #paperAdvice{width:100%;max-width:100%;margin:4px 0 8px;background:#e2f2ef;color:#144f50}
  #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
  #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
@@ -202,12 +241,16 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Розміщення<select id="dm"></select></label>
  <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
  <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
+ <label id="profileRow">Деталізація<select id="detailProfile" title="Змінює вигляд після оптимізації. Початкові дані залишаються в картках.">
+ <option value="detailed">Детальна</option><option value="balanced" selected>Збалансована</option><option value="presentation">Презентаційна</option></select></label>
  <button id="paperAdvice" hidden></button>
  <button id="optimizeLayout">Оптимізувати схему</button>
+ <div id="bestLayouts" hidden></div>
  <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
- <div class="layoutHint">Підбирає розміри карток і шрифтів та прокладає зв’язки. Перегляньте результат перед застосуванням.</div>
+ <div class="layoutHint">Для всіх полів виберіть «Детальна». Скорочення змінюють лише вигляд. Перегляньте результат перед застосуванням.</div>
  <button id="compare">Порівняти 6 варіантів</button>
  <details id="extraLayout"><summary>Додаткові параметри</summary>
+ <label id="codesRow" title="Однакові зв’язки біля однієї картки отримують спільний номер. Повний напис залишається на одній лінії.">Скорочувати повтори підписів<input type="checkbox" id="codes" checked></label>
  <label id="adaptiveRow">Адаптивне заповнення аркуша<input type="checkbox" id="adaptiveFill" checked aria-describedby="adaptiveHelp"></label>
  <small id="adaptiveHelp">У режимі «Автоматично» підбирає розмір карток і тексту під формат або пропорції полотна.</small>
  <label>Автопідбір тексту й ліній<input type="checkbox" id="fitLayout" aria-describedby="fitHelp"></label>
@@ -535,6 +578,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  };
  let generation=0;
  function clearChoices(){
+  $('bestLayouts').replaceChildren();$('bestLayouts').hidden=true;
   $('paperAdvice').hidden=true;$('paperAdvice').onclick=null;
   endHover();generation++;choices.hidden=true;figure.hidden=false;choices.replaceChildren();
   for(const src of urls)URL.revokeObjectURL(src);
@@ -564,13 +608,13 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  };
  const optimize=$('optimizeLayout');
  let busy=false,serial=0,optimized=false;
- const normalText='Оптимізувати схему';
+ const normalText='Створити оптимальну схему';
  const buttonLabel=document.createElement('span');
  buttonLabel.textContent=normalText;optimize.replaceChildren(buttonLabel);
  function cancel(){
   if(!busy)return;
   busy=false;serial++;buttonLabel.textContent=normalText;$('layoutBusy').hidden=true;
-  void window.atlasStudio.cancelLayout().catch(()=>{});
+  void window.atlasStudio.cancelLayout?.()?.catch(()=>{});
  }
  function printAdvice(result,next,info){
   const button=$('paperAdvice'),frame=next.printFrame;
@@ -579,7 +623,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const small=smallestText(result.svg);
   if(!Number.isFinite(small))return '';
   const current=frame?small*dimensions(frame)[0]*72/25.4/result.bounds.w:null;
-  const status=frame?frame.paper+' · мін. '+(Math.floor(current*10)/10).toFixed(1)+' pt':'';
+  const status=frame?frame.paper+' · мін. '+(current<printFloor&&current>8.95?8.9:current).toFixed(1)+' pt':'';
   const pick=suggestPaper(result,frame?.margin??10,frame?.landscape??true);
   const needsRepair=result.warnings.some(w=>/Caption overlap|overflow:|truncated:/.test(w));
   if(pick&&needsRepair)return [status,'Спершу усуньте накладання або обрізання тексту.'].filter(Boolean).join(' · ');
@@ -620,7 +664,9 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
-  if(info.method)messages[0]=info.method==='adaptive'?'Адаптивне заповнення':info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
+  const methodNames={rows:'За сусідніми зв’язками',dot:'Ієрархія · Graphviz',sfdp:'Мережа · Graphviz',cola:'Групи · WebCola',pack:'Компактні групи'};
+  if(methodNames[info.method])messages[0]=methodNames[info.method];
+  else if(info.method)messages[0]=info.method==='adaptive'?'Адаптивне заповнення':info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
   if(info.enlarged)messages.push('Збільшено текст у картках · '+info.enlarged);
   if(info.frame&&$('do').value==='auto')messages.push(info.frame.landscape?'Альбомна':'Книжкова');
   if(info.missing)messages.push('Резервні маршрути · '+info.missing);
@@ -650,10 +696,13 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   try{
    if($('dm').value==='keep')$('dm').value='auto';
    previousLayout=$('dm').value;
-   const {next:base}=compose('keep');
+   const {next:raw}=compose('keep');
+   const portfolio=$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page;
+   const base=portfolio?profiledSheet(raw,$('detailProfile').value,$('keep').checked,$('codes').checked):raw;
    const labels=new Map([...project.entities,...project.relations].map(e=>[e.id,e.label]));
    const facts=new Set();
    const elements=base.elements.filter(e=>['shape','connector','group','visual','component','rasterImage'].includes(e.kind)).map(e=>{
+    e=layoutCard(e);
     if(e.fact?.kind==='entity')facts.add(e.fact.id);
     return {kind:e.kind,id:e.id,layerId:e.layerId,label:e.labelOverride??labels.get(e.fact?.id)??e.label??'',
      geometry:e.geometry,shape:e.shape??e.legacy?.kind,style:{opacity:e.style?.opacity},parentGroupId:e.parentGroupId,collapsed:e.collapsed,
@@ -663,7 +712,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    });
    const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,tags,cardFields,confidence,sourceIds})=>({id,label,category,tags,cardFields,confidence,sourceIds}));
    const canvas=document.getElementById('canvas');
-   const request={compare:true,canvasRatio:canvas?.clientHeight?canvas.clientWidth/canvas.clientHeight:1.6,adaptive:$('adaptiveFill').checked&&$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
+   const request={portfolio,compare:true,canvasRatio:canvas?.clientHeight?canvas.clientWidth/canvas.clientHeight:1.6,adaptive:$('adaptiveFill').checked&&$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
     keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
     root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
    // Candidate previews need photo dimensions and layout, not repeated
@@ -686,18 +735,33 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     const conflicts=result.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
     return {next,info,result,conflicts,captions,quality:layoutQuality(result,info)};
    }
-   function choose(proposal){
+   const pool=[];
+   const links=elements.filter(e=>e.kind==='connector').length;
+   const goal=papers.includes(base.printFrame?.paper)?printFloor:16;
+   const compare=(a,b)=>portfolioRank(a.quality,b.quality,goal,links);
+   function remember(candidate){
+    if(portfolio)pool.push({quality:candidate.quality,info:candidate.info});
+    return candidate;
+   }
+   // Rendering labels is CPU intensive. Let input and cancellation run
+   // between previews; never apply an obsolete result after a new request.
+   async function checkpoint(){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(token!==serial||!d.open)throw Error('Обчислення скасовано');
+   }
+   async function choose(proposal){
     const {alternatives=[],...baseInfo}=proposal;
     if(!baseInfo.frame&&request.adaptive){
      baseInfo.canvasWidth=canvas?.clientWidth||1200;
      baseInfo.canvasHeight=canvas?.clientHeight||750;
     }
-    let current=evaluate(baseInfo,alternatives.length>0);
+    let current=remember(evaluate(baseInfo,alternatives.length>0));
     const baseline=current.quality,paper=papers.includes(baseInfo.frame?.paper);
     const flexible=alternatives.filter(o=>o.method==='adaptive');
     for(const option of alternatives.filter(o=>o.method!=='adaptive')){
+     await checkpoint();
      try{
-      const alt=evaluate({...baseInfo,...option},true);
+      const alt=remember(evaluate({...baseInfo,...option},true));
       if(preferLayout(alt.quality,baseline)&&rankLayout(alt.quality,current.quality,paper)<0)current=alt;
      }catch{baseInfo.errors.push(option.method);}
     }
@@ -705,16 +769,35 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     // compact / community proposals, before replacing it.
     const reference=current.quality;
     for(const option of flexible){
+     await checkpoint();
      try{
-      if(option.missing>reference.missing||option.crossings>reference.crossings||option.shared>reference.shared)continue;
-      const alt=evaluate({...baseInfo,...option},true),q=alt.quality;
+      if(option.missing>reference.missing)continue;
+      let alt=remember(evaluate({...baseInfo,...option},true));
+      // Browser font metrics can differ from worker estimates. Retry just
+      // the affected cards without moving ports or shrinking the rest.
+      if(portfolio&&alt.quality.cut&&!alt.quality.labels){
+       const ids=new Set(alt.result.warnings.filter(w=>/overflow:/.test(w)).map(w=>w.split(': ').at(-1)));
+       const changes=alt.info.changes.map(p=>{
+        if(!ids.has(p.id)||!p.geometry||!p.appearance?.fontSize)return p;
+        const e=base.elements.find(e=>e.id===p.id);
+        if(!e||e.designLocked||request.keepCustom&&e.designCustom)return p;
+        const a={...p.appearance,fontSize:Math.max(8,Math.floor(p.appearance.fontSize*.9))};
+        if(a.cardText)a.cardText=a.cardText.map(t=>({...t,size:Math.max(8,Math.floor(t.size*.9))}));
+        return {...p,appearance:a};
+       });
+       alt=remember(evaluate({...alt.info,changes},true));
+      }
+      const q=alt.quality;
       if(!preferLayout(q,reference)||q.mean<reference.mean||q.fill<reference.fill)continue;
       if(q.size>current.quality.size||q.size===current.quality.size&&q.fill>current.quality.fill)current=alt;
      }catch{baseInfo.errors.push(option.method);}
     }
+    const best=pool.slice().sort(compare)[0];
+    if(best&&compare(best,current)<0)current=evaluate(best.info,true);
     if(flexible.length){
      const winner=current;
      for(const expand of [false,true]){
+      await checkpoint();
       try{
        const input=expand?expandCards(winner.info,base,winner.captions,request.keepCustom):winner.info;
        const boosted=fillTypography(input,base,project,measure,request.keepCustom);
@@ -733,6 +816,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       // Retry only the captions that fit. A single crowded junction should
       // not force every other label back to the smallest font.
       for(const multiplier of [1.32,1.16,1.08,1.04]){
+       await checkpoint();
        const hold=new Set();
        for(let retry=0;retry<2;retry++){
         const changes=initial.info.changes.map(p=>{
@@ -755,18 +839,20 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       }
      }catch{baseInfo.errors.push('captions');}
     }
-    return alternatives.length?evaluate(current.info):current;
+    return current;
    }
    const proposal=await window.atlasStudio.optimizeLayout(request);
    if(token!==serial||!d.open)return;
-   let chosen=choose(proposal);
+   let chosen=await choose(proposal);
+   if(token!==serial||!d.open)return;
    if((chosen.quality.labels||chosen.quality.fallback)&&elements.length<=700){
     out.textContent='Перевіряємо підписи з більшими проміжками…';
     try{
      const second=await window.atlasStudio.optimizeLayout({...request,gap:request.gap+70});
      if(token!==serial||!d.open)return;
-     const alt=choose(second);
-     if(alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality)&&
+     const alt=await choose(second);
+     if(token!==serial||!d.open)return;
+     if(portfolio?compare(alt,chosen)<0:alt.conflicts<chosen.conflicts&&preferLayout(alt.quality,chosen.quality)&&
         (!request.adaptive||alt.quality.mean>=chosen.quality.mean&&alt.quality.fill>=chosen.quality.fill))chosen=alt;
      chosen.info.attempts=proposal.attempts+second.attempts;
     }catch{
@@ -774,11 +860,45 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      chosen.info.errors.push('Не вдалося перевірити більший інтервал');
     }
    }
-   const {info,result,next}=chosen;
-   if(url)URL.revokeObjectURL(url);
-   url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
-   out.textContent=[statusFor(result,info.frame,info),printAdvice(result,next,info)].filter(Boolean).join(" · ");optimized=true;
-   draft=next;$('designApply').disabled=false;
+   const tabs=$('bestLayouts');
+   const geometry=info=>JSON.stringify(info.changes.filter(e=>e.geometry).map(e=>[e.id,e.geometry.x,e.geometry.y,e.geometry.w,e.geometry.h]).sort());
+   const used=new Set([geometry(chosen.info)]),picks=[chosen.info];
+   // Offer a genuinely different tradeoff, not three near-identical
+   // interpolations. Exclude tiny and incomplete previews when possible.
+   const clear=pool.filter(({quality:q})=>!q.cut&&!q.labels&&!q.fallback&&!q.missing);
+   const readable=clear.filter(({quality:q})=>q.size>=Math.min(goal,chosen.quality.size*.8));
+   const titles=['Рекомендовано'];
+   const lineCost=q=>q.crossings+3*q.shared;
+   const simpler=readable.slice().sort((a,b)=>lineCost(a.quality)-lineCost(b.quality)||compare(a,b));
+   for(const entry of [...simpler.slice(0,1),...readable.sort(compare),...clear.sort(compare)]){
+    const {info,quality:q}=entry,key=geometry(info);
+    if(used.has(key))continue;
+    used.add(key);picks.push(info);
+    titles.push(entry===simpler[0]&&q.crossings<chosen.quality.crossings?'Менше перетинів':'Варіант '+picks.length);
+    if(picks.length===3)break;
+   }
+   function show(candidate,index){
+    const {info,result,next}=candidate;
+    if(url)URL.revokeObjectURL(url);
+    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
+    const count=next.elements.filter(e=>e.layoutDetail).length;
+    out.textContent=[statusFor(result,info.frame,info),count?'Скорочено карток · '+count:'',printAdvice(result,next,info)].filter(Boolean).join(' · ');
+    Array.from(tabs.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+    draft=next;optimized=true;$('designApply').disabled=false;
+   }
+   if(picks.length>1){
+    tabs.hidden=false;
+    picks.forEach((info,i)=>{
+     const b=document.createElement('button');
+     b.textContent=titles[i];
+     b.onclick=()=>{
+      if(token!==serial||busy)return;
+      try{show(evaluate(info),i);}catch(error){out.textContent=error.message;}
+     };
+     tabs.append(b);
+    });
+   }
+   show(evaluate(chosen.info),0);
   }catch(error){if(token===serial)out.textContent=error.message;}
   finally{if(token===serial){busy=false;$('layoutBusy').hidden=true;buttonLabel.textContent=normalText;}}
  };
@@ -804,16 +924,20 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  }
  function syncAdaptive(){
   const visible=!optimize.hidden&&!sheet.slideFrame&&!sheet.page&&['auto','keep'].includes($('dm').value)&&!$('ds').checked;
+  $('profileRow').hidden=!visible;
+  $('codesRow').hidden=!visible||$('detailProfile').value==='detailed';
   $('adaptiveRow').hidden=$('adaptiveHelp').hidden=!visible;
  }
  syncAdaptive();
  d.oninput=event=>{
   $('paperAdvice').hidden=true;
+  $('bestLayouts').hidden=true;
   syncAdaptive();
+  if(['detailProfile','codes'].includes(event.target.id)){cancel();optimize.click();return;}
   cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
   // Switch to manual preview immediately, before a second input can
   // replace the pending timer and revive a previous optimization.
-  if(!['df','do','dp','dm','dg','da','ds','adaptiveFill'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
+  if(!['df','do','dp','dm','dg','da','ds','adaptiveFill','detailProfile','codes'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
   timer=setTimeout(()=>{if(optimized)optimize.click();else preview()},130);
  };
  d.onchange=()=>{if(timer&&!optimized)preview()};

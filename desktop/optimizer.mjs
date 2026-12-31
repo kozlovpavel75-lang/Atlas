@@ -9,7 +9,7 @@ import RBush from 'rbush';
 import {openSync} from 'fontkit';
 import {arrangeGraph,dimensions,frameBounds,modes,screens} from '../src/core/composition.mjs';
 import {graphLayoutPins} from '../src/core/graph-layout.mjs';
-import {buildGraph} from '../src/core/graph-intelligence.mjs';
+import {buildGraph,analyzeGraph} from '../src/core/graph-intelligence.mjs';
 import {perimeter,boundsOf} from '../src/core/canvas.mjs';
 import {routeClear,routeLabelPosition,layoutStamp} from '../src/core/routing.mjs';
 import {cardSizer} from '../src/core/render.mjs';
@@ -102,7 +102,7 @@ function hubLayout(graph,nodes,gap,ratio,refine,groups,columns){
 }
 // Try several line lengths. Keep the neighbour ordering, but do not let
 // one unusually tall card set the height of every row on the sheet.
-function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space){
+function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks){
  const {nodes,styled,factor}=seed;
  const body=Math.max(21,Math.round(16*factor));
  const gap=Math.round(body*space);
@@ -123,7 +123,10 @@ function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space){
  });
  const avgH=cards.reduce((v,c)=>v+c.geometry.h,0)/cards.length;
  const maxW=Math.max(...cards.map(n=>n.geometry.w));
- const cols=Math.max(1,Math.min(cards.length,Math.round(Math.sqrt(cards.length*(avgH+gap)*ratio/(maxW+gap)))));
+ const meanW=cards.reduce((v,c)=>v+c.geometry.w,0)/cards.length;
+ const count=tracks==null?Math.sqrt(cards.length*(avgH+gap)*ratio/(maxW+gap)):
+  Math.sqrt(cards.length*(avgH*1.25+gap)*ratio/(meanW+gap))+tracks;
+ const cols=Math.max(1,Math.min(cards.length,Math.round(count)));
  const pos=hubLayout(graph,cards,gap,ratio,true,null,cols);
  const rows=new Map();
  for(const n of cards){
@@ -496,14 +499,54 @@ export async function optimize(input){
    }catch{errors.push(method);}
   }
  }
+ // Compare independent candidates, never run one engine on another's output.
+ if(input.portfolio&&mode==='auto'&&!scope&&!fixed.size&&edges.length===graph.edges.size&&
+    moving.length>=3&&moving.length<=200&&edges.length<=450){
+  const {nodes,styled,gap,factor}=seed;
+  const {components}=analyzeGraph(graph);
+  // Probe nearby row counts independently of the tallest card. A single
+  // long description otherwise forces a very wide grid for a large graph.
+  if(nodes.length>=24&&edges.length){
+   const cols=Math.round(Math.sqrt(nodes.length*ratio*.65));
+   for(const k of [cols-1,cols,cols+1]){
+    try{
+     const pos=hubLayout(graph,nodes,gap,ratio,true,null,k);
+     const boxes=deconflict(nodes,fixed,pos,gap);
+     alternatives.push({...assess(boxes,styled,nodes,gap,factor,'auto'),method:'rows'});
+    }catch{errors.push('rows');}
+   }
+  }
+  const engines=edges.length?['dot','sfdp','cola']:[];
+  if(components.length>1)engines.push('pack');
+  for(const method of engines){
+   try{
+    const lib=await import('./layout-options.mjs');
+    let pos;
+    if(method==='cola')pos=await lib.colaPositions(nodes,styled,gap,ratio,await lib.communityLabels(graph,nodes));
+    else if(method==='pack'){
+     const map=new Map(nodes.map(n=>[n.id,n]));
+     const positions=new Map();
+     for(const members of components){
+      const group=members.map(id=>map.get(id));
+      for(const [id,p] of hubLayout(graph,group,gap,ratio,true))positions.set(id,p);
+     }
+     pos=await lib.packBlocks(nodes,styled,positions,components,gap,ratio);
+    }else pos=await lib.graphvizPositions(nodes,styled,gap,method);
+    if(nodes.some(n=>!Number.isFinite(pos.get(n.id)?.x+pos.get(n.id)?.y)))throw Error('Invalid position');
+    const boxes=deconflict(nodes,fixed,pos,gap);
+    alternatives.push({...assess(boxes,styled,nodes,gap,factor,'auto'),method});
+   }catch{errors.push(method);}
+  }
+ }
  if(input.adaptive&&mode==='auto'&&!scope&&!fixed.size&&edges.length===graph.edges.size&&
     moving.length<=200&&edges.length<=450&&moving.every(n=>['rect','round','person','document'].includes(n.shape??'rect'))){
   const aspect=!frame&&Number.isFinite(input.canvasRatio)?Math.min(4,Math.max(.25,input.canvasRatio)):ratio;
   const density=Math.max(0.7,Math.min(1.6,(input.gap||48)/48));
   const plans=[[.85,3.5],[1,4.5],[1.22,5.5]];
-  for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space] of plans){
+  if(input.portfolio&&edges.length&&moving.length>=24)plans.push([.95,5.2,0],[1.1,6,1],[1,7.2,0],[.9,8.4,1]);
+  for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space,tracks] of plans){
    try{
-    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density);
+    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density,tracks);
     const alt=assess(r.boxes,r.links,r.adjusted,r.gap,r.scale,'auto');
     alternatives.push({...alt,method:'adaptive'});
    }catch{errors.push('adaptive');}

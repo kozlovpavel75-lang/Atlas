@@ -151,7 +151,7 @@ export function arrangePresentationGrid(h,{revision,sheetId,ids,columns=3,gap=52
 
 
 // Sheet variants contain presentation fields only. Never snapshot facts or media.
-const designKeys=['style','appearance','designLocked','designCustom'];
+const designKeys=['style','appearance','designLocked','designCustom','layoutDetail','layoutCodes'];
 const sheetKeys=['diagramTheme','printFrame','backgrounds'];
 const legendKeys=['fill','stroke','ink','title','columns','position','visible'];
 const take=(item,keys)=>Object.fromEntries(keys.filter(k=>item?.[k]!==undefined).map(k=>[k,structuredClone(item[k])]));

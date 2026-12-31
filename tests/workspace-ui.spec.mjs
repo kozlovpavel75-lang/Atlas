@@ -101,3 +101,48 @@ test('paper suggestion previews the smallest readable sheet without changing the
  await page.click('#designApply');
  expect(await page.evaluate(()=>window.applied.printFrame.paper)).toBe('A4');
 });
+
+test('portfolio previews are reversible and preserve detailed fields on apply',async({page})=>{
+ const {optimize}=await import('../desktop/optimizer.mjs');
+ await page.exposeFunction('runOptimizer',request=>optimize(request));
+ await page.route('http://atlas.test/blank',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
+ await page.goto('http://atlas.test/blank');
+ await page.evaluate(async()=>{
+  const {createProject,validateProject}=await import('/core/project.mjs');
+  const {openDesign}=await import('/studio/design.mjs');
+  const project=createProject('Options','LINK'),sheet=project.sheets[0],layerId=sheet.layers[0].id;
+  const nodes=Array.from({length:14},(_,i)=>({id:'n'+i,kind:'shape',shape:'rect',layerId,label:'Вузол '+i,resourceIds:[],
+   cardDisplay:{mode:'detailed',summary:'Додатковий запис',fields:[]},geometry:{x:i*400,y:0,w:300,h:200}}));
+  sheet.elements=[...nodes,...nodes.slice(1).map((n,i)=>({id:'l'+i,kind:'connector',layerId,from:nodes[0].id,to:n.id,
+   label:'Спільний підпис',connection:{mode:'straight',waypoints:[],arrow:'end'},resourceIds:[]}))];
+  window.atlasStudio={optimizeLayout:window.runOptimizer,cancelLayout:async()=>{}};
+  openDesign({project,sheet,selection:[],measure:t=>t.length*7,save:s=>{
+   validateProject({...project,sheets:[s]});window.saved=s;
+  }});
+ });
+ await expect(page.locator('#detailProfile')).toHaveValue('balanced');
+ await page.click('#optimizeLayout');
+ const ready=()=>expect(page.locator('#designApply')).toBeEnabled({timeout:40000});
+ await ready();
+ await expect(page.locator('#bestLayouts button')).toHaveCount(3);
+ await page.locator('#bestLayouts button').nth(1).click();
+ expect(await page.evaluate(()=>!!window.saved)).toBe(false);
+ // Cancel an in-flight request, then deliver its stale response.
+ await page.evaluate(()=>{
+  window.atlasStudio.optimizeLayout=()=>new Promise(resolve=>{window.releaseLayout=resolve;});
+ });
+ await page.selectOption('#detailProfile','presentation');
+ await expect(page.locator('#layoutBusy')).toBeVisible();
+ await page.evaluate(()=>{window.atlasStudio.optimizeLayout=window.runOptimizer;});
+ await page.selectOption('#detailProfile','detailed');
+ await page.evaluate(()=>window.releaseLayout({changes:[],errors:[],attempts:999}));
+ await ready();
+ await expect(page.locator('#atlasDesign output')).not.toContainText('Скорочено карток');
+ await expect(page.locator('#atlasDesign output')).not.toContainText('999');
+ await page.selectOption('#detailProfile','presentation');
+ await ready();
+ await page.click('#designApply');
+ await expect(page.locator('#atlasDesign')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.saved.elements[1].cardDisplay.summary)).toBe('Додатковий запис');
+ expect(await page.evaluate(()=>window.saved.elements[1].layoutDetail)).toBe('name');
+});

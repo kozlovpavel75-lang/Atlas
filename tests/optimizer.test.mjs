@@ -250,3 +250,58 @@ test('groups use actual page counts, with no fixed A2 default',async()=>{
   }
  }
 });
+
+test('independent engines return routable positions and keep user content intact',async()=>{
+ const p=sample(13),s=p.sheets[0];
+ s.elements=s.elements.filter(e=>e.kind==='shape'||e.to!==s.elements[12].id&&e.from!==s.elements[12].id);
+ const input={...job(p),portfolio:true},before=structuredClone(input);
+ const result=await optimize(input);
+ assert.deepEqual(input,before);
+ assert.deepEqual(result.errors,[]);
+ assert.deepEqual(result.alternatives.map(a=>a.method),['dot','sfdp','cola','pack']);
+ for(const option of result.alternatives){
+  const next=apply(p,option);
+  assert.deepEqual(next.sheets[0].elements.map(e=>e.label),s.elements.map(e=>e.label));
+  const boxes=option.changes.map(e=>e.geometry).filter(Boolean);
+  for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))
+   assert.ok(a.x+a.w<=b.x||a.y+a.h<=b.y||b.x+b.w<=a.x||b.y+b.h<=a.y);
+ }
+ s.elements[0].pinned=true;
+ assert.equal((await optimize({...job(p),portfolio:true})).alternatives.length,0);
+});
+
+test('profiles preserve data, protect pinned cards and restore full detail',async()=>{
+ const {profiledSheet}=await import('../src/studio/design.mjs');
+ const {layoutCard}=await import('../src/core/render.mjs');
+ const {rememberDesign,recallDesign}=await import('../src/core/presentation.mjs');
+ const p=sample(18),s=p.sheets[0];
+ s.elements[15].pinned=true;s.elements[16].designCustom=true;
+ const balanced=profiledSheet(s,'balanced',true,true),brief=profiledSheet(s,'presentation',true,true);
+ assert.ok(balanced.elements.some(e=>e.layoutDetail));
+ assert.ok(!balanced.elements[0].layoutDetail);
+ for(const index of [15,16])assert.equal(brief.elements[index],s.elements[index]);
+ assert.equal(layoutCard(brief.elements[17]).cardDisplay.mode,'compact');
+ assert.deepEqual(brief.elements[17].cardDisplay,s.elements[17].cardDisplay);
+ const restored=profiledSheet(brief,'detailed',true,true);
+ assert.deepEqual(restored,s);
+ const saved=rememberDesign(brief,'Short');
+ assert.equal(recallDesign({...restored,designVariants:saved.designVariants},0).elements[17].layoutDetail,'name');
+ validateProject({...p,sheets:[saved]});
+});
+test('shared captions separate direction and status and retain a full key',async()=>{
+ const {sharedCaptions}=await import('../src/core/render.mjs');
+ const rows=Array.from({length:6},(_,i)=>({from:'a',to:i,id:i,layoutCodes:true,confidence:i===4?'confirmed':'unverified'}));
+ rows[5].connection={arrow:'start'};
+ const group=list=>sharedCaptions(list,()=> 'same caption',e=>e);
+ assert.deepEqual([...group(rows).values()],['[1] same caption','[1]','[1]','[1]']);
+ assert.equal(group(rows.slice(1)).get(1),'[1] same caption');
+ assert.equal(group(rows.slice(2)).size,0);
+});
+
+test('portfolio weighs readability and shared segments but rejects lost content',async()=>{
+ const {portfolioRank}=await import('../src/studio/design.mjs');
+ const base={cut:0,missing:0,fallback:0,labels:0,size:4,mean:5.4,fill:.28,crossings:205,shared:0,cost:2000};
+ const larger={...base,size:4.8,mean:6.4,fill:.25,crossings:201,shared:2};
+ assert.ok(portfolioRank(larger,base,9,167)<0);
+ for(const issue of ['cut','missing','fallback','labels'])assert.ok(portfolioRank({...larger,[issue]:1},base,9,167)>0);
+});

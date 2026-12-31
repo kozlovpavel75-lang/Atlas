@@ -40,6 +40,8 @@ export function validateCard(card){
  return card;
 }
 export function validateObjectDetails(e,s){
+ if(e.layoutDetail!==undefined&&(e.kind!=='shape'||!['brief','portrait','name'].includes(e.layoutDetail)))throw Error('Invalid layout detail');
+ if(e.layoutCodes!==undefined&&(e.kind!=='connector'||typeof e.layoutCodes!=='boolean'))throw Error('Invalid caption grouping');
  if(e.cardDisplay!==undefined){
   if(e.kind!=='shape')throw Error('Card display requires a shape');
   validateCardDisplay(e.cardDisplay);
@@ -60,9 +62,10 @@ export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,pro
  if(new Set(card.fields.map(f=>f.name)).size!==card.fields.length)throw Error('Назви додаткових полів мають бути унікальними');
  const next={...e,shape};if(display===undefined&&e.cardDisplay)next.cardDisplay=cardDisplayForShape(e.cardDisplay,shape);if(process!==undefined){if(s.module!=='FLOW')throw Error('Invalid process card');next.process=process;}if(photo)next.photo=photo;else delete next.photo;
  if(display!==undefined){
+  delete next.layoutDetail;
   validateCardDisplay(display);
   if(display.mode!=='compact'&&!DETAILED_CARD_SHAPES.includes(shape))throw Error('Цей вигляд картки потребує прямокутної фігури');
-  if(display.mode==='detailed'&&e.cardDisplay?.mode!=='detailed'){
+  if(display.mode==='detailed'&&(e.layoutDetail||e.cardDisplay?.mode!=='detailed')){
    next.geometry={...e.geometry,w:Math.max(290,e.geometry.w),h:Math.max(176,e.geometry.h)};
   }
   next.cardDisplay={...display,...(display.fields?{fields:display.fields.filter(name=>card.fields.some(f=>f.name===name))}:{})};
@@ -78,6 +81,7 @@ export function saveObjectCard(h,{revision,sheetId,id,label,shape,card,photo,pro
 export function cardFormat(e,patch){
  const r={...e},g={...e.geometry};
  if(patch.card){
+  delete r.layoutDetail;
   const [mode,layout]=patch.card.split('.');
   const minimal=mode==='minimal';
   const old=e.cardDisplay??{summary:''};
