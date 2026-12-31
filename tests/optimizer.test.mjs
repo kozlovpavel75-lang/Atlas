@@ -325,6 +325,7 @@ test('local refinement uses the winning geometry and never edits the input or pi
  assert.deepEqual(result.alternatives[0].changes.filter(e=>e.geometry).map(e=>e.geometry),
   first.changes.filter(e=>e.geometry).map(e=>e.geometry));
  assert.ok(result.alternatives.some(a=>a.method==='local'));
+ assert.ok(result.alternatives.some(a=>a.method==='tight'));
  for(const option of result.alternatives){
   const next=apply(p,option),items=next.sheets[0].elements,shapes=items.filter(e=>e.kind==='shape');
   for(const [i,{geometry:a}] of shapes.entries())for(const {geometry:b} of shapes.slice(i+1))

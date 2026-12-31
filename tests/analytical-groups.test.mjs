@@ -94,3 +94,30 @@ test('A long incoming contact list continues under the same code without losing 
  assert.equal((svg.match(/→ [^<]*[0-9]{3}</g)??[]).length,84);
  assert.equal((svg.match(/Owner \d+ record/g)??[]).length,168);
 });
+
+test('Overview targets the correct detail sheets and includes selected fields only on request',async()=>{
+ const {groupBundle}=await import('../src/core/analytical-groups.mjs');
+ const {printDocument}=await import('../desktop/vector-pdf.mjs');
+ const p=sample(42,Array.from({length:41},(_,i)=>[i+1,i%2,'end','Контакт']));
+ const s=p.sheets[0],e=s.elements[0];
+ e.cardDisplay={mode:'detailed',summary:'Опис <приклад>',fields:['Місто']};
+ e.card={category:'Особа',confidence:'confirmed',fields:[{name:'Місто',value:'Київ'},{name:'Зайве',value:'Не показувати'}]};
+ const model=analyticalGroups(p,s),snapshot=structuredClone(model);
+ assert.doesNotMatch(groupPages(model,{measure})[0].svg,/Опис|Київ/);
+ for(const paper of ['A5','A4','A3','A2','A1','A0'])for(const landscape of [true,false]){
+  const pages=groupBundle(model,{measure,paper,landscape});
+  assert.doesNotThrow(()=>printDocument(pages));
+  const svg=pages.map(x=>x.svg).join('');
+  assert.match(svg,/Опис &lt;приклад&gt;/);assert.match(svg,/Київ/);
+  assert.doesNotMatch(svg,/Не показувати/);
+  assert.equal((svg.match(/[→←] (?:Example )?[0-9]{3}/g)??[]).length,82);
+  assert.ok([...svg.matchAll(/font-size="([\d.]+)"/g)].every(m=>Number(m[1])>=10));
+  const hits=pages.flatMap(p=>p.hits);
+  assert.ok(hits.some(h=>h.jump!=null));
+  for(const hit of hits.filter(h=>h.jump!=null)){
+   assert.ok(pages[hit.jump].hits.some(h=>h.group===hit.group&&h.id!=null&&h.jump==null));
+  }
+  assert.equal(new Set(hits.filter(h=>h.id!=null&&h.jump==null).map(h=>h.id)).size,42);
+ }
+ assert.deepEqual(model,snapshot);
+});

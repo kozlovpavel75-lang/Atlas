@@ -1,4 +1,4 @@
-import {analyticalGroups,groupPages,groupPaper} from '../core/analytical-groups.mjs';
+import {analyticalGroups,groupPages,groupPaper,groupBundle} from '../core/analytical-groups.mjs';
 import {papers} from '../core/composition.mjs';
 import {rasterize} from './export-panel.mjs';
 
@@ -10,7 +10,7 @@ async function thumbnail(data){
  return c.toDataURL('image/jpeg',.91);
 }
 
-export async function openGroups({project,sheet,save,closeDesign}){
+export async function openGroups({project,sheet,save,closeDesign,bundle=false,frame=sheet.printFrame}){
  const d=document.createElement('dialog');
  d.id='atlasGroups';
  d.innerHTML=`<style>
@@ -26,15 +26,18 @@ export async function openGroups({project,sheet,save,closeDesign}){
  #atlasGroups output{flex:1;min-width:200px}
  </style>
  <div class="bar"><b>Аналітичні групи</b>
+ <select id="edition" aria-label="Вміст друку"><option value="short">Стислий перелік</option><option value="full">Огляд + деталі</option></select>
  <select id="paper" aria-label="Папір"></select><select id="orient" aria-label="Орієнтація"><option value="wide">Альбомна</option><option value="tall">Книжкова</option></select>
  <button id="zoom">Збільшити</button><select id="page" aria-label="Сторінка"></select>
  <span style="flex:1"></span><button id="reset">Згрупувати заново</button><button id="close">Закрити</button></div>
  <div class="bar"><span>Перетягніть картку до групи або виберіть</span><select id="card" aria-label="Картка"></select> → <select id="target" aria-label="Група"></select><button id="move">Перенести</button>
  <button id="help" title="Зв’язок показано в обох картках. → від цієї картки, ← до неї, ↔ взаємний, — без напрямку. Номер вказує на іншу картку. Дружбу та партнерство показано як взаємні лише в цьому вигляді. PDF містить усі сторінки, SVG і PNG — поточну.">?</button></div>
  <div class="paper"><img draggable="false" alt="Аналітичні групи"></div>
- <div class="bar"><output aria-live="polite">Готуємо картки…</output><select id="format" aria-label="Формат експорту"><option>PDF</option><option>SVG</option><option>PNG</option></select><button id="export">Експортувати</button><button id="save" class="primary">Зберегти вигляд</button></div>`;
+ <div class="bar"><output aria-live="polite">Готуємо картки…</output><select id="format" aria-label="Формат експорту"><option>PDF</option><option>SVG</option><option>PNG</option></select><button id="export">Експортувати</button><button id="save" class="primary" title="Запам’ятати групи, формат та орієнтацію. Склад комплекту обирається перед друком.">Зберегти вигляд</button></div>`;
  document.body.append(d);
  const el=id=>d.querySelector('#'+id),img=d.querySelector('img'),out=d.querySelector('output');
+ const full=()=>el('edition').value==='full';
+ el('edition').value=bundle?'full':'short';
  const pref=sheet.analyticalView,photos=new Map(),moves=new Map(pref?.moves);
  for(const p of papers)el('paper').add(new Option(p,p));
  el('paper').value=pref?.paper??'A2';el('orient').value=pref?.landscape===false?'tall':'wide';
@@ -60,7 +63,7 @@ export async function openGroups({project,sheet,save,closeDesign}){
   page=pages[el('page').selectedIndex];if(!page)return;
   if(url)URL.revokeObjectURL(url);
   img.src=url=URL.createObjectURL(new Blob([page.svg],{type:'image/svg+xml'}));fit();
-  out.textContent='Карток '+model.nodes.size+'  ·  Зв’язків '+model.links.length+'  ·  Сторінок '+pages.length+'  ·  Від 10 пт. Початкова схема зберігається.';
+  out.textContent=(page.hits[0]?.jump!=null?'Натисніть групу для переходу. ':'')+'Карток '+model.nodes.size+'  ·  Зв’язків '+model.links.length+'  ·  Сторінок '+pages.length+'  ·  Від 10 пт. Початкова схема зберігається.';
  }
  function select(id){
   const n=model.nodes.get(id);if(!n)return;
@@ -77,13 +80,15 @@ export async function openGroups({project,sheet,save,closeDesign}){
     for(const n of g.members)el('card').add(new Option(n.code+' '+n.label,n.id));
    }
    select(model.nodes.has(id)?id:el('card').value);
-   pages=groupPages(model,{...config(),measure,photos});
-   el('page').replaceChildren(...pages.map((p,i)=>new Option('Сторінка '+(i+1)+' / '+pages.length)));
+   pages=(full()?groupBundle:groupPages)(model,{...config(),measure,photos});
+   let overviewCount=0;
+   while(pages[overviewCount]?.hits[0]?.jump!=null)overviewCount++;
+   el('page').replaceChildren(...pages.map((p,i)=>new Option(full()?(i<overviewCount?'Огляд '+(i+1):'Д'+(i+1-overviewCount)+' · Картки'):'Сторінка '+(i+1)+' / '+pages.length)));
    el('page').hidden=pages.length===1;
-   el('page').selectedIndex=Math.max(0,pages.findIndex(p=>p.hits.some(h=>h.id===id)));
+   el('page').selectedIndex=full()&&!id?0:Math.max(0,pages.findIndex(p=>p.hits.some(h=>h.id===id)));
    img.hidden=false;show();
    el('save').disabled=el('export').disabled=false;
-  }catch(e){page=null;img.hidden=true;out.textContent=e.message;}
+  }catch(e){page=null;pages=[];el('page').replaceChildren();img.hidden=true;out.textContent=e.message;}
  }
  function move(id,target){
   if(!model?.nodes.has(id)||target===undefined||model.nodes.get(id).group===target)return;
@@ -95,7 +100,9 @@ export async function openGroups({project,sheet,save,closeDesign}){
   return page.hits.find(h=>x>=h.x&&x<h.x+h.w&&y>=h.y&&y<h.y+h.h);
  }
  img.onpointerdown=e=>{
-  held=hit(e)?.id;
+  const target=hit(e);
+  if(target?.jump!=null){el('page').selectedIndex=target.jump;show();return;}
+  held=target?.id;
   if(held){select(held);img.setPointerCapture(e.pointerId);}
  };
  img.onpointercancel=()=>{held=null;};
@@ -104,7 +111,7 @@ export async function openGroups({project,sheet,save,closeDesign}){
  el('card').onchange=()=>select(el('card').value);
  el('reset').onclick=()=>{moves.clear();render();};
  el('page').onchange=show;
- el('paper').onchange=el('orient').onchange=()=>render();
+ el('edition').onchange=el('paper').onchange=el('orient').onchange=()=>render('');
  el('save').onclick=()=>{
   try{save({...sheet,analyticalView:config()});d.close();closeDesign();}catch(e){out.textContent=e.message;}
  };
@@ -126,7 +133,10 @@ export async function openGroups({project,sheet,save,closeDesign}){
  d.showModal();
  try{
   const initial=analyticalGroups(project,sheet,moves);
-  if(!pref){
+  if(bundle&&papers.includes(frame?.paper)){
+   el('paper').value=frame.paper;
+   el('orient').value=frame.landscape?'wide':'tall';
+  }else if(!pref){
    const suggestion=groupPaper(initial,measure);
    if(suggestion){
     el('paper').value=suggestion.paper;
@@ -137,6 +147,6 @@ export async function openGroups({project,sheet,save,closeDesign}){
    if(!d.open)return;
    if(n.photo)photos.set(n.id,await thumbnail(n.photo));
   }
-  if(d.open){ready=true;render();}
+  if(d.open){ready=true;render('');}
  }catch(e){out.textContent=e.message;}
 }

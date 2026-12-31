@@ -26,7 +26,14 @@ export function analyticalGroups(project,sheet,moves=[]){
  const confidence=e=>status[facts.get(e.fact?.id)?.confidence??e.card?.confidence]??'Без оцінки';
  if(!graph.nodes.size)throw Error('Немає видимих карток.');
  for(const [id,e] of graph.nodes){
-  nodes.set(id,{id,index:nodes.size,label:resolvedLabel(project,e).trim()||'Без назви',degree:graph.adjacency.get(id).size,
+  const display=e.cardDisplay,lines=[];
+  if(display?.mode==='detailed'){
+   const fields=facts.get(e.fact?.id)?.cardFields??e.card?.fields??[];
+   const selected=new Set(display.fields??[]);
+   for(const field of fields)if(selected.has(field.name)&&field.value)lines.push(field.name+': '+field.value);
+   if(display.summary?.trim())lines.push(display.summary.trim());
+  }
+  nodes.set(id,{id,lines,index:nodes.size,label:resolvedLabel(project,e).trim()||'Без назви',degree:graph.adjacency.get(id).size,
    photo:e.photo?.data,status:confidence(e),incoming:new Set(),links:[]});
  }
  for(const e of graph.edges.values()){
@@ -92,9 +99,10 @@ export function groupPaper(model,measure){
  }
  return fallback;
 }
-export function groupPages(model,{paper='A2',landscape=true,measure,photos=new Map(),countOnly=false}){
+export function groupPages(model,{paper='A2',landscape=true,measure,photos=new Map(),countOnly=false,section=''}){
  const [mmW,mmH]=dimensions({paper,landscape,margin:10}),pw=mmW*72/25.4,ph=mmH*72/25.4;
  const {nodes,links,groups,uniform}=model;
+ const overview=section==='overview',detail=section==='detail';
  const margin=29,top=pw>680?66:76,bottom=ph-36,gap=10,available=pw-2*margin;
  const text=(x,y,s,size=10,bold=false,color='#17344b')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" font-weight="'+(bold?700:400)+'" fill="'+color+'">'+esc(s)+'</text>';
  const rect=(x,y,w,h,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="2" fill="'+fill+'"/>';
@@ -120,6 +128,9 @@ export function groupPages(model,{paper='A2',landscape=true,measure,photos=new M
     if(!uniform)details.push({value:n.status,color});
     const inset=compact&&names.length>=2?8:x;
     const buckets=new Map(),space=width-inset-9;
+    if(section)for(const line of n.lines??[]){
+     for(const value of wrap(line,space,10))details.push({value,color:'#344f65'});
+    }
     for(const e of n.links){
      const key=JSON.stringify([e.arrow,e.label,e.status]);
      if(!buckets.has(key))buckets.set(key,[]);
@@ -210,9 +221,9 @@ export function groupPages(model,{paper='A2',landscape=true,measure,photos=new M
  const {columns,width,cols}=best,pages=[];
  for(let i=0;i<best.pages;i++){
   const hits=[];
-  let body=rect(0,0,pw,ph,'#eef3f6')+text(margin,42,'Аналітичні групи',17,true)+
-   text(margin,59,'Карток '+nodes.size+'   /   Зв’язків '+links.length+'   /   Сторінка '+(i+1)+' з '+best.pages,10);
-  body+=text(pw>680?260:margin,pw>680?42:70,'→ вихідний   ← вхідний   ↔ взаємний   — без напрямку',10);
+  let body=rect(0,0,pw,ph,'#eef3f6')+text(margin,42,overview?'Огляд груп':detail?'Картки та зв’язки':'Аналітичні групи',17,true)+
+   text(margin,59,'Карток '+nodes.size+'   /   Зв’язків '+links.length+'   /   Сторінка '+(detail?'Д':'')+(i+1)+' з '+best.pages,10);
+  body+=text(pw>680?260:margin,pw>680?42:70,overview?'Г — група    Д — сторінка з картками':'→ вихідний   ← вхідний   ↔ взаємний   — без напрямку',10);
   columns.slice(i*cols,(i+1)*cols).forEach((column,k)=>{
    const x=margin+k*(width+gap);
    for(const r of column){
@@ -238,11 +249,89 @@ export function groupPages(model,{paper='A2',landscape=true,measure,photos=new M
     }
    }
   });
-  const footer=uniform?'Статус усіх записів · '+nodes.values().next().value.status:'Статус зазначено в картках';
+  const footer=overview?'Число після × показує кількість зв’язків між групами.':uniform?'Статус усіх записів · '+nodes.values().next().value.status:'Статус зазначено в картках';
   body+=text(margin,ph-20,footer,10,true);
-  if(pw>=700)body+=text(267,ph-20,'Номер після стрілки вказує на іншу картку. Кожен зв’язок враховано один раз.',10);
+  if(!overview&&pw>=700)body+=text(267,ph-20,'Номер після стрілки вказує на іншу картку. Кожен зв’язок враховано один раз.',10);
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+mmW+'mm" height="'+mmH+'mm" viewBox="0 0 '+pw+' '+ph+'" font-family="Arial, sans-serif">'+body+'</svg>';
   pages.push({pw,ph,x:0,y:0,w:pw,h:ph,svg,hits,cols});
  }
  return pages;
+}
+
+// Use the same pagination and font measurements for the overview and
+// details. Page references are section-relative, even with a long index.
+export function groupBundle(model,options){
+ const detail=groupPages(model,{...options,section:'detail'});
+ const groups=model.groups.filter(g=>g.members.length);
+ const records=new Map(groups.map((g,i)=>[g.id,{id:g.id,code:'Г'+(i+1),inside:0,external:new Map(),pages:new Set()}]));
+ detail.forEach((p,i)=>{
+  for(const h of p.hits)if(h.id!=null)records.get(h.group).pages.add(i+1);
+ });
+ for(const edge of model.links){
+  const a=records.get(model.nodes.get(edge.from).group),b=records.get(model.nodes.get(edge.to).group);
+  if(a===b){a.inside++;continue;}
+  for(const [src,dst] of [[a,b],[b,a]])src.external.set(dst.code,(src.external.get(dst.code)??0)+1);
+ }
+ const index=groups.map(g=>{
+  const r=records.get(g.id),pages=[...r.pages];
+  const span=g.members[0].code+(g.members.length>1?'–'+g.members.at(-1).code:'');
+  const refs=[...r.external].sort((a,b)=>b[1]-a[1]).map(([code,count])=>code+' × '+count);
+  const n={id:r.code,code:r.code,links:[],label:'Картки '+span+'   /   '+pages.map(i=>'Д'+i).join(', '),
+   lines:['Карток '+g.members.length+'   ·   Зв’язків усередині '+r.inside,
+    refs.length?'З іншими групами   '+refs.join('   ·   '):'Без зовнішніх зв’язків']};
+  return {id:g.id,label:g.label,members:[n]};
+ });
+ const overview=overviewGrid(index,options,detail[0])??groupPages({...model,groups:index,uniform:true},{...options,photos:new Map(),section:'overview'});
+ if(overview.length+detail.length>48)throw Error('Комплект перевищує 48 сторінок. Виберіть більший формат.');
+ for(const page of overview)for(const hit of page.hits)hit.jump=overview.length+[...records.get(hit.group).pages][0]-1;
+ return [...overview,...detail];
+}
+// Lay out the overview independently of the dense directory. Maximize
+// measured body type and keep group numbers in reading order.
+function overviewGrid(groups,options,first){
+ const {measure}=options,{pw,ph}=first,margin=29;
+ const [mmW,mmH]=dimensions({paper:options.paper??'A2',landscape:options.landscape??true,margin:10});
+ const header=Math.min(30,Math.max(14,Math.floor(pw/44)));
+ const top=margin+header*2.7,area=pw-2*margin,high=ph-top-margin;
+ const gap=Math.min(17,Math.max(7,pw/100));
+ const text=(x,y,s,size,color,bold)=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" font-weight="'+(bold?700:400)+'" fill="'+color+'">'+esc(s)+'</text>';
+ const rect=(x,y,w,h,fill,r=0)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+fill+'"/>';
+ for(let fs=Math.min(34,Math.floor(Math.sqrt(area*high/groups.length/65)));fs>=10;fs--){
+  let best;
+  for(let cols=1;cols<=Math.min(groups.length,Math.floor(area/145));cols++){
+   const rows=Math.ceil(groups.length/cols),w=(area+gap)/cols-gap,h=(high+gap)/rows-gap;
+   if(h<6*fs||w<10*fs)continue;
+   const items=[];
+   for(const g of groups){
+    const n=g.members[0],lines=[];
+    let height=fs*.7;
+    for(const [i,v] of [n.code+'   '+g.label,n.label,...n.lines].entries()){
+     const size=i===0?fs*1.15:fs;
+     if(i)height+=fs*.27;
+     for(const line of wrapText(v,w-fs*1.55,s=>measure(s,size,i<2))){
+      height+=size*1.22;
+      lines.push({line,size,i,y:height-size*.2});
+     }
+    }
+    if(height+fs*.65>h)break;
+    items.push({g,lines});
+   }
+   if(items.length!==groups.length)continue;
+   const cost=(rows*cols-groups.length)/groups.length+Math.abs(Math.log(w/h/1.7))*.25;
+   if(!best||cost<best.cost)best={items,cost,cols,w,h};
+  }
+  if(!best)continue;
+  const {cols,w,h,items}=best,hits=[];
+  let body=rect(0,0,pw,ph,'#eef3f6')+text(margin,margin+header,'Огляд груп',header,'#14334c',true)+
+   text(margin,margin+header*1.95,'Д — сторінка з картками     × — кількість зв’язків',Math.max(10,header*.67),'#38556b',false);
+  items.forEach(({g,lines},i)=>{
+   const x=margin+(w+gap)*(i%cols),y=top+(h+gap)*Math.floor(i/cols),color=colors[i%colors.length];
+   body+=rect(x,y,w,h,'#fff',fs*.5)+rect(x,y,fs*.28,h,color,fs*.14);
+   for(const line of lines)body+=text(x+fs*.86,y+line.y,line.line,line.size,line.i===0?color:line.i===1?'#142f46':'#40566a',line.i<2);
+   hits.push({x,y,w,h,group:g.id});
+  });
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+mmW+'mm" height="'+mmH+'mm" viewBox="0 0 '+pw+' '+ph+'" font-family="Arial, sans-serif">'+body+'</svg>';
+  return [{pw,ph,x:0,y:0,w:pw,h:ph,svg,hits,cols}];
+ }
+ return null;
 }

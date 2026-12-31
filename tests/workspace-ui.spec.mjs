@@ -152,3 +152,26 @@ test('portfolio previews are reversible and preserve detailed fields on apply',a
  expect(await page.evaluate(()=>window.saved.elements[1].cardDisplay.summary)).toBe('Додатковий запис');
  expect(await page.evaluate(()=>window.saved.elements[1].layoutDetail)).toBe('name');
 });
+
+test('Print bundle switches between overview, detail pages and short list without a save',async({page})=>{
+ await page.route('http://atlas.test/blank',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
+ await page.goto('http://atlas.test/blank');
+ await page.evaluate(async()=>{
+  const {createProject}=await import('/core/project.mjs');
+  const {openGroups}=await import('/studio/analytical-groups.mjs');
+  const project=createProject('Друк','LINK'),sheet=project.sheets[0];
+  sheet.elements=[{id:'n',kind:'shape',shape:'rect',layerId:sheet.layers[0].id,label:'Картка',geometry:{x:0,y:0,w:310,h:190},resourceIds:[]}];
+  await openGroups({project,sheet,bundle:true,frame:{paper:'A4',landscape:true},save:()=>{window.saved=true;}});
+ });
+ await expect(page.locator('#atlasGroups #paper')).toHaveValue('A4');
+ await expect(page.locator('#atlasGroups #page option')).toHaveCount(2);
+ const img=page.locator('#atlasGroups img');
+ await img.evaluate(i=>i.decode());
+ const b=await img.boundingBox();
+ await img.click({position:{x:b.width*.1,y:b.height*.15}});
+ await expect(page.locator('#atlasGroups #page option:checked')).toContainText('Д1');
+ await page.selectOption('#atlasGroups #edition','short');
+ await expect(page.locator('#atlasGroups #page option')).toHaveCount(1);
+ await page.click('#atlasGroups #close');
+ expect(await page.evaluate(()=>!!window.saved)).toBe(false);
+});

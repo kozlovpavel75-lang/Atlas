@@ -438,6 +438,36 @@ function districts(graph,nodes,groups,ratio,gap){
  return out;
 }
 
+// Compact one axis at a time. Only rectangles sharing the perpendicular
+// corridor constrain each other. Average the earliest and latest legal
+// positions to keep short rows centred without changing their order.
+function tighten(boxes,pad,vertical){
+ const result=new Map([...boxes].map(([id,g])=>[id,{...g}]));
+ const rows=[...result.values()];
+ for(const y of [vertical,!vertical]){
+  const [x,w,t,h]=y?['y','h','x','w']:['x','w','y','h'];
+  rows.sort((a,b)=>a[x]+a[w]/2-b[x]-b[w]/2);
+  const left=[],right=[],after=rows.map(()=>[]);
+  let end=0;
+  for(const [i,a] of rows.entries()){
+   left[i]=0;
+   for(let j=0;j<i;j++){
+    const b=rows[j];
+    if(b[t]+b[h]+pad<=a[t]||a[t]+a[h]+pad<=b[t])continue;
+    after[j].push(i);
+    left[i]=Math.max(left[i],left[j]+b[w]+pad);
+   }
+   end=Math.max(end,left[i]+a[w]);
+  }
+  for(let i=rows.length-1;i>=0;i--){
+   const a=rows[i];
+   right[i]=Math.min(end,...after[i].map(j=>right[j]-pad))-a[w];
+   a[x]=(left[i]+right[i]-end)/2;
+  }
+ }
+ return result;
+}
+
 function grade(boxes,paths,edges,measure,ratio){
  const tree=new RBush(),area=boundsOf([...boxes.values()]);
  let crossings=0,shared=0,length=0,bends=0,collisions=0;
@@ -579,7 +609,22 @@ export async function optimize(input){
    propose(positions,'local');
   }
   if(groups)propose(deconflict(nodes,fixed,districts(graph,nodes,groups,ratio,gap*1.65),gap),'districts');
-  return {alternatives,attempts,errors,tested:refined.tested};
+  let tested=refined.tested;
+  if(nodes.length>=12){
+   const font=Math.max(14,styled[0].appearance?.fontSize??14);
+   const pad=Math.round(Math.max(56,Math.min(reserve,font*3.6)));
+   for(const vertical of [false,true])propose(tighten(boxes,pad,vertical),'tight');
+   propose(tighten(refined.boxes,pad,true),'tight');
+   if(groups){
+    const slots=hubLayout(graph,nodes,pad,ratio,true,groups);
+    const grouped=deconflict(nodes,fixed,slots,pad);
+    const trial=improvePlacement(graph,grouped,groups,pad-.1);
+    tested+=trial.tested;
+    propose(tighten(trial.boxes,pad,false),'neighbourhoods');
+    propose(tighten(trial.boxes,pad,true),'neighbourhoods');
+   }
+  }
+  return {alternatives,attempts,errors,tested};
  }
  for(let pass=0;pass<2;pass++){
   const factor=pass?Math.min(1.8,Math.max(1.13,(target===9?9:8.5)/best.pt)):1;

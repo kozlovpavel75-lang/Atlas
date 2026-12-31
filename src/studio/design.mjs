@@ -271,7 +271,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label id="cardSizeRow">Розмір карток<select id="cardSize" aria-describedby="cardSizeHelp"><option value="auto">За вмістом</option><option value="uniform">Однакові картки</option></select></label>
  <small id="cardSizeHelp" hidden>Спільна ширина й висота для вільних карток. Для великих схем показано назви й фото. Для всіх полів виберіть «Детальна». Закріплені й захищені картки та спеціальні фігури пропускаються.</small>
  <button id="paperAdvice" hidden></button>
- <button id="groupAdvice" hidden title="Друк за групами від 10 pt. Замість ліній показано посилання, додаткові поля приховано.">Переглянути друк за групами</button>
+ <button id="groupAdvice" hidden title="Огляд груп, вибрані поля й посилання на пов’язані картки.">Огляд + деталі · від 10 pt</button>
  <button id="optimizeLayout">Оптимізувати схему</button>
  <div id="bestLayouts" hidden></div>
  <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
@@ -644,7 +644,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   busy=false;serial++;buttonLabel.textContent=normalText;$('layoutBusy').hidden=true;
   void window.atlasStudio.cancelLayout?.()?.catch(()=>{});
  }
- $('groupAdvice').onclick=()=>openGroups({project,sheet:original,save,closeDesign:()=>d.close()});
+ $('groupAdvice').onclick=()=>openGroups({project,sheet:original,save,bundle:true,frame:draft?.printFrame,closeDesign:()=>d.close()});
  function printAdvice(result,next,info){
   $('groupAdvice').hidden=true;
   const button=$('paperAdvice'),frame=next.printFrame;
@@ -656,6 +656,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   const status=frame?frame.paper+' · мін. '+(current<printFloor&&current>8.95?8.9:current).toFixed(1)+' pt':'';
   const pick=suggestPaper(result,frame?.margin??10,frame?.landscape??true);
   const needsRepair=result.warnings.some(w=>/Caption overlap|overflow:|truncated:/.test(w));
+  $('groupAdvice').hidden=!(next.elements.some(e=>e.kind==='shape')&&(!pick||needsRepair||frame&&current<printFloor));
   if(pick&&needsRepair)return [status,'Спершу усуньте накладання або обрізання тексту.'].filter(Boolean).join(' · ');
   if(!pick){
    if(!next.elements.some(e=>e.kind==='shape'))return [status,'Друкуйте частинами.'].filter(Boolean).join(' · ');
@@ -666,7 +667,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    return [status,'Навіть на A0 менше 9 pt. Друкуйте частинами або перегляньте групи.'].filter(Boolean).join(' · ');
   }
   const f=pick.frame;
-  $('groupAdvice').hidden=!(frame&&current<printFloor&&['A0','A1'].includes(f.paper));
+
   if(frame?.paper===f.paper&&current>=printFloor)return status+' · найменший формат від 9 pt';
   button.textContent='Спробувати '+f.paper+' · '+(f.landscape?'альбомна':'книжкова')+' · '+pick.pt.toFixed(1)+' pt';
   button.title='Найменший формат із текстом від 9 pt. Змінює лише попередній перегляд.';
@@ -685,19 +686,32 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     if(url)URL.revokeObjectURL(url);
     img.src=url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));
     draft=candidate;
-    out.textContent=[info?statusFor(r,f,{...info,frame:f}):r.warnings.length?'Перевірте попередження · '+r.warnings.length:'',printAdvice(r,candidate,info)].filter(Boolean).join(' · ');
+    out.textContent=[info?statusFor(r,f,{...info,frame:f},candidate):r.warnings.length?'Перевірте попередження · '+r.warnings.length:'',printAdvice(r,candidate,info)].filter(Boolean).join(' · ');
    }catch(error){out.textContent=error.message;}
   };
   return [status,'Рекомендовано '+f.paper+' · від '+pick.pt.toFixed(1)+' pt'].filter(Boolean).join(' · ');
  }
- function statusFor(result,frame,info){
+ function statusFor(result,frame,info,preview){
   const small=screens[frame?.paper]?smallestText(result.svg):Infinity;
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
-  const methodNames={tracks:'Уточнені маршрути',local:'Локальний пошук',districts:'Групи та зв’язки',rows:'За сусідніми зв’язками',dot:'Ієрархія · Graphviz',sfdp:'Мережа · Graphviz',cola:'Групи · WebCola',pack:'Компактні групи'};
+  const methodNames={tight:'Щільні ряди',neighbourhoods:'Пов’язані групи',tracks:'Уточнені маршрути',local:'Локальний пошук',districts:'Групи та зв’язки',rows:'За сусідніми зв’язками',dot:'Ієрархія · Graphviz',sfdp:'Мережа · Graphviz',cola:'Групи · WebCola',pack:'Компактні групи'};
   if(methodNames[info.method])messages[0]=methodNames[info.method];
   else if(info.method)messages[0]=info.method==='adaptive'?'Адаптивне заповнення':info.method==='compact'?'Автоматично · ущільнено':'Автоматично · за зв’язками';
+  const q=layoutQuality(result,info);
+  if(q.fill>0&&q.fill<=1)messages.push('Картки займають '+Math.round(100*q.fill)+'% робочої площі');
+  if(papers.includes(frame?.paper)&&q.size<printFloor){
+   const floor=smallestText(result.svg);
+   const limiting=new Set();
+   const detailed=new Set(preview.elements.filter(e=>layoutCard(e).cardDisplay?.mode==='detailed').map(e=>e.id));
+   for(const patch of info.changes){
+    const a=patch.appearance;
+    if(a?.fontSize===floor)limiting.add(patch.geometry?'назви':'підписи зв’язків');
+    if(detailed.has(patch.id)&&a?.cardText?.some(t=>t.size===floor))limiting.add('поля карток');
+   }
+   messages.push('До 9 pt бракує '+(printFloor-q.size).toFixed(1)+' pt'+(limiting.size?' ('+[...limiting].join(', ')+')':''));
+  }
   if(result.branches)messages.push('Спільні відгалуження · '+result.branches);
   if(info.tested)messages.push('Перевірено переміщень · '+info.tested);
   if(info.enlarged)messages.push('Збільшено текст у картках · '+info.enlarged);
@@ -838,10 +852,15 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       for(const option of pass.alternatives){
        await checkpoint();
        if(option.missing>start.quality.missing)continue;
+       // A compact trial must not buy a small gain with a tangle of lines.
+       if(['tight','neighbourhoods'].includes(option.method)&&option.crossings+3*option.shared>
+          (start.quality.crossings+3*start.quality.shared)*1.18+2)continue;
        const alt=remember(evaluate({...start.info,...option},true));
        const q=alt.quality,b=start.quality;
-       if(q.size+.001>=b.size&&q.fill>=b.fill-.003&&q.crossings<=b.crossings&&
-          q.shared<=b.shared&&q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&compare(alt,current)<0)current=alt;
+       const cleaner=q.crossings<=b.crossings&&q.shared<=b.shared;
+       const larger=q.size>=b.size*1.12&&q.crossings<=b.crossings*1.08&&q.shared<=b.shared;
+       if(q.size+.001>=b.size&&q.fill>=b.fill-.003&&(cleaner||larger)&&
+          q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&compare(alt,current)<0)current=alt;
       }
       current.info.tested=pass.tested;
       current.info.attempts+=pass.attempts;
@@ -914,6 +933,57 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       }
      }catch{baseInfo.errors.push('captions');}
     }
+    // Raise the smallest type first. Allow some large labels to yield
+    // space if that increases the print floor without introducing defects.
+    if(portfolio&&flexible.length&&current.quality.size<goal){
+     const source=new Map(base.elements.map(e=>[e.id,e]));
+     const initial=current,low=smallestText(initial.result.svg);
+     const sign=q=>q.cut+q.labels+q.fallback+q.missing;
+     for(const scale of [1.24,1.12,1.04]){
+      await checkpoint();
+      const floor=Math.min(96,Math.ceil(low*scale));
+      if(!(floor>low))break;
+      const changes=initial.info.changes.map(p=>{
+       const e=source.get(p.id),a=p.appearance;
+       if(!a?.fontSize||!e||e.designLocked||request.keepCustom&&e.designCustom)return p;
+       if(p.layoutRoute)return {...p,appearance:{...a,fontSize:Math.max(floor,a.fontSize)}};
+       if(!p.geometry||!['rect','round','person','document'].includes(p.shape??e.shape??'rect'))return p;
+       const appearance={...a,fontSize:Math.max(a.fontSize,floor)};
+       if(a.cardText&&layoutCard(e).cardDisplay?.mode==='detailed')appearance.cardText=a.cardText.map(t=>({...t,size:Math.max(t.size,floor)}));
+       return {...p,appearance};
+      });
+      let alt=evaluate({...initial.info,changes},true);
+      if(alt.quality.labels&&!alt.quality.cut){
+       // Free only the neighbourhood of a crowded caption. Do not
+       // sacrifice large, readable labels elsewhere on the sheet.
+       const bad=new Set(alt.result.warnings.filter(w=>w.startsWith('Caption overlap: ')).map(w=>w.slice(17)));
+       const zones=alt.captions.filter(c=>bad.has(c.id));
+       const nearby=new Set(alt.captions.filter(c=>zones.some(o=>Math.max(o.x-c.x-c.w,c.x-o.x-o.w,o.y-c.y-c.h,c.y-o.y-o.h)<140)).map(c=>c.id));
+       const retry=changes.map(p=>{
+        const e=source.get(p.id);
+        if(!p.layoutRoute||!nearby.has(p.id)||!p.appearance?.fontSize||e.designLocked||request.keepCustom&&e.designCustom)return p;
+        return {...p,appearance:{...p.appearance,fontSize:floor}};
+       });
+       await checkpoint();
+       alt=evaluate({...initial.info,changes:retry},true);
+      }
+      const q=alt.quality,b=initial.quality;
+      // A single long field or busy route should not stop the other
+      // small labels from growing. Roll back the conflicting areas only.
+      if(!uniform&&(q.cut||q.labels)&&!sign(b)&&scale===1.12){
+       const keep=new Set(alt.result.warnings.filter(w=>/overflow:|truncated:|Caption overlap:/.test(w)).map(w=>w.split(': ').at(-1)));
+       const obstacles=initial.captions.filter(c=>keep.has(c.id));
+       for(const c of alt.captions)if(obstacles.some(o=>Math.max(o.x-c.x-c.w,c.x-o.x-o.w,o.y-c.y-c.h,c.y-o.y-o.h)<90))keep.add(c.id);
+       const retry=changes.map((p,i)=>keep.has(p.id)?initial.info.changes[i]:p);
+       await checkpoint();
+       const partial=evaluate({...initial.info,changes:retry},true);
+       const v=partial.quality;
+       if(!sign(v)&&v.size>=current.quality.size&&v.mean>current.quality.mean)current=partial;
+      }
+      if(sign(q)||q.size<=b.size+.01||q.mean<b.mean*.97)continue;
+      current=alt;break;
+     }
+    }
     if(portfolio&&base.elements.some(e=>e.layoutCodes)){
      await checkpoint();
      const changes=current.info.changes.map(p=>p.layoutRoute?{...p,layoutRoute:{...p.layoutRoute,fan:true}}:p);
@@ -968,7 +1038,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     if(url)URL.revokeObjectURL(url);
     url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
     const count=next.elements.filter(e=>e.layoutDetail).length;
-    out.textContent=[request.uniform?'Однакові картки':'',statusFor(result,info.frame,info),count?'Скорочено карток · '+count:'',printAdvice(result,next,info)].filter(Boolean).join(' · ');
+    out.textContent=[request.uniform?'Однакові картки':'',statusFor(result,info.frame,info,next),count?'Скорочено карток · '+count:'',printAdvice(result,next,info)].filter(Boolean).join(' · ');
     Array.from(tabs.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
     draft=next;optimized=true;$('designApply').disabled=false;
    }
