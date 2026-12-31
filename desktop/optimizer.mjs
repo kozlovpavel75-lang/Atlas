@@ -383,6 +383,7 @@ export async function optimize(input){
  if(!moving.length)throw Error('Немає вільних карток для оптимізації');
  const font=metric(),measure=font??(s=>Array.from(s).length*7.5);
  const [w,h]=frame?dimensions(frame):[16,10],margin=frame?.margin??0;
+ const target=frame&&/^A[0-5]$/.test(frame.paper)?9:8;
  const ratio=(w-2*margin)/(h-2*margin);
  const size=cardSizer({entities:input.entities},measure);
  const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
@@ -399,7 +400,7 @@ export async function optimize(input){
      const page=f?frameBounds(area,f):area;
      const pt=f&&screens[f.paper]?14*factor*screens[f.paper][f.landscape?1:2]/page.w*8/12:
       f&&/^A[0-5]$/.test(f.paper)?14*factor*dimensions(f)[0]*72/(25.4*page.w):Infinity;
-     const cost=score/factor+Math.max(0,8-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
+     const cost=score/factor+Math.max(0,target-pt)*4500+Math.sqrt(page.w*page.h)/factor+Math.max(page.w,page.h)*2/factor;
      if(candidate&&candidate.cost<=cost)continue;
      const changes=nodes.map(n=>({id:n.id,geometry:boxes.get(n.id),...(converted.has(n.id)?{shape:'round'}:{}),...(n.appearance?{appearance:n.appearance}:{})}));
      for(const e of styled){
@@ -414,7 +415,7 @@ export async function optimize(input){
  let best,seed,attempts=0;
  const errors=[];
  for(let pass=0;pass<2;pass++){
-  const factor=pass?Math.min(1.8,Math.max(1.13,8.5/best.pt)):1;
+  const factor=pass?Math.min(1.8,Math.max(1.13,(target===9?9:8.5)/best.pt)):1;
   const gap=Math.round((Math.max(60,input.gap||48)+28)*factor);
   const nodes=moving.map(e=>{
    if(!canStyle(e))return e;
@@ -459,7 +460,7 @@ export async function optimize(input){
    }catch(err){errors.push(type+' · '+err.message);if(mode!=='auto'&&!best)throw err;}
   }
   if(!best)throw Error(errors[0]??'Оптимізація недоступна');
-  if(best.pt>=8)break;
+  if(best.pt>=target)break;
  }
  // Only compare whole-sheet automatic layouts. A manual route, locked
  // obstacle or partial selection stays with the existing constrained engine.
@@ -484,7 +485,7 @@ export async function optimize(input){
     if(method==='compact'&&nodes.length>=35){
      // Interpolation preserves the seed's separating inequalities while
      // leaving wider channels for labels than the minimum-distance solution.
-     for(const t of [.25,.5,.75]){
+     for(const t of [.25,.5,.75,.85,.95]){
       const blend=new Map([...boxes].map(([id,b])=>{
        const q=pos.get(id);
        return [id,{x:b.x+t*(q.x-b.x),y:b.y+t*(q.y-b.y)}];
@@ -500,9 +501,9 @@ export async function optimize(input){
   const aspect=!frame&&Number.isFinite(input.canvasRatio)?Math.min(4,Math.max(.25,input.canvasRatio)):ratio;
   const density=Math.max(0.7,Math.min(1.6,(input.gap||48)/48));
   const plans=[[.85,3.5],[1,4.5],[1.22,5.5]];
-  for(const [width,space] of plans){
+  for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space] of plans){
    try{
-    const r=adaptiveGrid(graph,seed,size,canStyle,aspect,width,(edges.length?space:1.3)*density);
+    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density);
     const alt=assess(r.boxes,r.links,r.adjusted,r.gap,r.scale,'auto');
     alternatives.push({...alt,method:'adaptive'});
    }catch{errors.push('adaptive');}

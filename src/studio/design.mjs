@@ -2,9 +2,31 @@ import {layoutStamp} from '../core/routing.mjs';
 import {openGroups} from './analytical-groups.mjs';
 import {cardFormat} from '../core/object-card.mjs';
 import {SHAPE_NAMES} from '../core/canvas.mjs';
-import {arrangeGraph,modes,formats,dimensions,papers,screens,sizeLabel} from '../core/composition.mjs';
+import {arrangeGraph,modes,formats,dimensions,frameBounds,papers,screens,sizeLabel} from '../core/composition.mjs';
 import {applyDiagramTheme,DIAGRAM_THEMES,personalTheme,rememberDesign,recallDesign} from '../core/presentation.mjs';
 import {renderSheet,cardSizer} from '../core/render.mjs';
+
+const printFloor=9;
+function smallestText(svg){
+ let size=Infinity;
+ for(const m of svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g))size=Math.min(size,Number(m[1]));
+ return size;
+}
+// Use the unframed artwork. Re-scaling a framed SVG would count its margins twice.
+export function suggestPaper(result,margin=10,preferred=true){
+ const size=smallestText(result.svg);
+ if(!result.contentBounds||!Number.isFinite(size)||size<=0)return null;
+ for(const paper of papers){
+  let best;
+  for(const landscape of [preferred,!preferred]){
+   const frame={paper,margin,landscape};
+   const pt=size*dimensions(frame)[0]*72/25.4/frameBounds(result.contentBounds,frame).w;
+   if(pt>=printFloor&&(!best||pt>best.pt+1e-6))best={frame,pt};
+  }
+  if(best)return best;
+ }
+ return null;
+}
 
 // Compare the rendered sheet, including badges, long captions and real margins.
 export function layoutQuality(result,info){
@@ -112,7 +134,7 @@ export function fillTypography(info,sheet,project,measure,keepCustom){
   if(!e||!a?.fontSize||!patch.geometry||e.designLocked||keepCustom&&e.designCustom||
      !['rect','round','person','document'].includes(patch.shape??e.shape??'rect'))return patch;
   const card={...e,...patch},g=patch.geometry;
-  for(const k of [1.32,1.2,1.12,1.06]){
+  for(const k of [1.8,1.6,1.45,1.32,1.26,1.2,1.16,1.12,1.09,1.06,1.03]){
    const grow=v=>Math.min(96,Math.max(v,Math.round(v*k)));
    const appearance={...a,fontSize:grow(a.fontSize)};
    if(a.cardText)appearance.cardText=a.cardText.map(t=>({...t,size:grow(t.size)}));
@@ -158,6 +180,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  #atlasDesign figure.enlarged{display:block;overflow:auto}
  #atlasDesign figure.enlarged img{width:300%;height:300%;max-width:none;max-height:none;cursor:zoom-out}
  #atlasDesign #optimizeLayout{background:#185963;color:white;width:100%;max-width:100%;padding:10px;font-weight:600}
+ #atlasDesign #paperAdvice{width:100%;max-width:100%;margin:4px 0 8px;background:#e2f2ef;color:#144f50}
  #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
  #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
  #atlasDesign #choices button{max-width:100%;display:grid;grid-template-rows:150px auto;gap:6px;text-align:left}
@@ -179,6 +202,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Розміщення<select id="dm"></select></label>
  <label>Формат<select id="df"><option value="">Без рамки</option></select></label>
  <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
+ <button id="paperAdvice" hidden></button>
  <button id="optimizeLayout">Оптимізувати схему</button>
  <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
  <div class="layoutHint">Підбирає розміри карток і шрифтів та прокладає зв’язки. Перегляньте результат перед застосуванням.</div>
@@ -511,6 +535,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  };
  let generation=0;
  function clearChoices(){
+  $('paperAdvice').hidden=true;$('paperAdvice').onclick=null;
   endHover();generation++;choices.hidden=true;figure.hidden=false;choices.replaceChildren();
   for(const src of urls)URL.revokeObjectURL(src);
   urls.length=0;$('compare').textContent='Порівняти 6 варіантів';
@@ -547,9 +572,51 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   busy=false;serial++;buttonLabel.textContent=normalText;$('layoutBusy').hidden=true;
   void window.atlasStudio.cancelLayout().catch(()=>{});
  }
+ function printAdvice(result,next,info){
+  const button=$('paperAdvice'),frame=next.printFrame;
+  button.hidden=true;
+  if(!canArrange||sheet.slideFrame||sheet.page||frame&&!papers.includes(frame.paper))return '';
+  const small=smallestText(result.svg);
+  if(!Number.isFinite(small))return '';
+  const current=frame?small*dimensions(frame)[0]*72/25.4/result.bounds.w:null;
+  const status=frame?frame.paper+' · мін. '+(Math.floor(current*10)/10).toFixed(1)+' pt':'';
+  const pick=suggestPaper(result,frame?.margin??10,frame?.landscape??true);
+  const needsRepair=result.warnings.some(w=>/Caption overlap|overflow:|truncated:/.test(w));
+  if(pick&&needsRepair)return [status,'Спершу усуньте накладання або обрізання тексту.'].filter(Boolean).join(' · ');
+  if(!pick){
+   if(!next.elements.some(e=>e.kind==='shape'))return [status,'Друкуйте частинами.'].filter(Boolean).join(' · ');
+   button.textContent='Аналітичні групи · від 10 pt';
+   button.title='Окремий список карток із посиланнями замість ліній, без додаткових полів. Схема зберігається.';
+   button.onclick=()=>openGroups({project,sheet:original,save,closeDesign:()=>d.close()});
+   button.hidden=false;
+   return [status,'Навіть на A0 менше 9 pt. Друкуйте частинами або перегляньте групи.'].filter(Boolean).join(' · ');
+  }
+  const f=pick.frame;
+  if(frame?.paper===f.paper&&current>=printFloor)return status+' · найменший формат від 9 pt';
+  button.textContent='Спробувати '+f.paper+' · '+(f.landscape?'альбомна':'книжкова')+' · '+pick.pt.toFixed(1)+' pt';
+  button.title='Найменший формат із текстом від 9 pt. Змінює лише попередній перегляд.';
+  button.hidden=false;
+  button.onclick=()=>{
+   if(draft!==next||busy)return;
+   try{
+    // Keep optimized positions, routes, and manual overrides intact.
+    const candidate={...next,printFrame:f};
+    const r=renderSheet({...project,sheets:project.sheets.map(s=>s.id===sheet.id?candidate:s)},sheet.id,{target:'export',measure});
+    const issues=res=>res.warnings.filter(w=>/Caption overlap|Route fallback|overflow:|truncated:/.test(w)).length;
+    if(issues(r)>issues(result)||smallestText(r.svg)*dimensions(f)[0]*72/25.4/r.bounds.w<printFloor){
+     out.textContent='Після зміни формату є конфлікти. Збережено попередній вигляд. Спробуйте оптимізацію.';return;
+    }
+    $('df').value=f.paper;$('do').value=f.landscape?'wide':'tall';$('dp').value=f.margin;syncFrame();
+    if(url)URL.revokeObjectURL(url);
+    img.src=url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));
+    draft=candidate;
+    out.textContent=[info?statusFor(r,f,{...info,frame:f}):r.warnings.length?'Перевірте попередження · '+r.warnings.length:'',printAdvice(r,candidate,info)].filter(Boolean).join(' · ');
+   }catch(error){out.textContent=error.message;}
+  };
+  return [status,'Рекомендовано '+f.paper+' · від '+pick.pt.toFixed(1)+' pt'].filter(Boolean).join(' · ');
+ }
  function statusFor(result,frame,info){
-  const text=[...result.svg.matchAll(/<text\b[^>]*?\sfont-size="([\d.]+)"/g)].map(m=>Number(m[1]));
-  const small=text.reduce((v,n)=>Math.min(v,n),Infinity);
+  const small=screens[frame?.paper]?smallestText(result.svg):Infinity;
   const collisions=result.warnings.filter(w=>w.startsWith('Caption overlap:')).length;
   const cut=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
   const messages=[modes[info.type],'Варіантів · '+info.attempts,'Конфлікти підписів · '+collisions,'Перетини ≈ '+info.crossings];
@@ -564,18 +631,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   if(info.errors.length)messages.push('Пропущено варіантів · '+info.errors.length);
   if(!info.fonts)messages.push('Оцінка шрифту приблизна');
   if(frame&&Number.isFinite(small)){
-   if(papers.includes(frame.paper)){
-    const pt=small*dimensions(frame)[0]*72/25.4/result.bounds.w;
-    messages.push(frame.paper+' · мін. '+pt.toFixed(1)+' pt');
-    if(pt<8){
-     const next=papers.find(id=>{
-      const f={...frame,paper:id},[w,h]=dimensions(f);
-      return small*72/25.4*Math.min((w-2*f.margin)/result.bounds.w,(h-2*f.margin)/result.bounds.h)>=8;
-     });
-     if(canArrange&&frame.paper==='A2')messages.push('Для деталей виберіть «Аналітичні групи» або друк частинами.');
-     else messages.push(next?'Для читання спробуйте '+next:'Дрібний текст. Розділіть на аркуші або друкуйте частинами.');
-    }
-   }else if(screens[frame.paper]){
+   if(screens[frame.paper]){
     const px=small*screens[frame.paper][frame.landscape?1:2]/result.bounds.w;
     messages.push(frame.paper+' · мін. '+px.toFixed(1)+' px'+(px<12?' · збільште розмір екрана':''));
    }
@@ -673,14 +729,30 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
      // Allow a larger caption only after the renderer checks all labels.
      try{
       const byId=new Map(base.elements.map(e=>[e.id,e]));
-      const changes=current.info.changes.map(p=>{
-       const e=byId.get(p.id),a=p.appearance;
-       if(!p.layoutRoute||!a?.fontSize||e.designLocked||request.keepCustom&&e.designCustom)return p;
-       return {...p,appearance:{...a,fontSize:Math.min(96,Math.ceil(a.fontSize*1.08)),
-        strokeWidth:Math.min(30,Math.round(a.fontSize*1.6)/10),tipSize:105}};
-      });
-      const alt=evaluate({...current.info,changes},true),q=alt.quality,b=current.quality;
-      if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&q.size>=b.size&&q.mean>b.mean)current=alt;
+      const initial=current;
+      // Retry only the captions that fit. A single crowded junction should
+      // not force every other label back to the smallest font.
+      for(const multiplier of [1.32,1.16,1.08,1.04]){
+       const hold=new Set();
+       for(let retry=0;retry<2;retry++){
+        const changes=initial.info.changes.map(p=>{
+         const e=byId.get(p.id),a=p.appearance;
+         if(hold.has(p.id)||!p.layoutRoute||!a?.fontSize||e.designLocked||request.keepCustom&&e.designCustom)return p;
+         const fontSize=Math.min(96,Math.ceil(a.fontSize*multiplier));
+         return {...p,appearance:{...a,fontSize,
+          strokeWidth:Math.min(30,Math.round(fontSize*1.5)/10),tipSize:105}};
+        });
+        const alt=evaluate({...initial.info,changes},true),q=alt.quality,b=current.quality;
+        if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&(q.size>b.size&&q.mean>=initial.quality.mean||q.size===b.size&&q.mean>b.mean))current=alt;
+        const before=hold.size;
+        for(const warning of alt.result.warnings){
+         const m=/^(?:Caption overlap|Connector label truncated): (.+)$/.exec(warning);
+         if(m)hold.add(m[1]);
+        }
+        if(hold.size===before)break;
+       }
+       if(current!==initial&&current.quality.size>initial.quality.size)break;
+      }
      }catch{baseInfo.errors.push('captions');}
     }
     return alternatives.length?evaluate(current.info):current;
@@ -705,7 +777,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    const {info,result,next}=chosen;
    if(url)URL.revokeObjectURL(url);
    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
-   out.textContent=statusFor(result,info.frame,info);optimized=true;
+   out.textContent=[statusFor(result,info.frame,info),printAdvice(result,next,info)].filter(Boolean).join(" · ");optimized=true;
    draft=next;$('designApply').disabled=false;
   }catch(error){if(token===serial)out.textContent=error.message;}
   finally{if(token===serial){busy=false;$('layoutBusy').hidden=true;buttonLabel.textContent=normalText;}}
@@ -719,10 +791,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    if(url)URL.revokeObjectURL(url);
    url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
    if(Object.hasOwn(screens,paper))notes.push(sizeLabel(paper,next.printFrame.landscape));
-   if(/^A/.test(paper)){
-    const sizes=next.elements.filter(e=>e.kind==='shape').map(e=>e.appearance?.fontSize??14);
-    if(sizes.length){const pt=Math.min(...sizes)*dimensions(next.printFrame)[0]*72/25.4/result.bounds.w;notes.push('Заголовки ≈ '+pt.toFixed(1)+' pt'+(pt<8?' · дрібний друк!':''));}
-   }
+   const advice=printAdvice(result,next);
+   if(advice)notes.push(advice);
    const overflow=result.warnings.filter(w=>/overflow:|truncated:/.test(w)).length;
    const blocked=result.warnings.filter(w=>w.startsWith('Route fallback:')).length;
    if(overflow)notes.push('Текст не вмістився · '+overflow);
@@ -738,6 +808,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  }
  syncAdaptive();
  d.oninput=event=>{
+  $('paperAdvice').hidden=true;
   syncAdaptive();
   cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
   // Switch to manual preview immediately, before a second input can

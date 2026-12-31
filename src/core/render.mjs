@@ -40,8 +40,10 @@ function connectionLabel(points,text,confidence,score,{measure,viewport,obstacle
  if(!text)return '';
  const size=paint.fontSize??12,weight=paint.fontWeight??600,step=size*1.25,metric=fontMeasure(measure,size,weight),limit=Math.min(340,Math.max(176,size*12));
  const badge=certaintyBadge[confidence],short0={confirmed:'Підтв.',hypothesis:'Гіпотеза',disputed:'Спірне',unverified:'Не перев.'}[confidence],short=short0?(short0+(Number.isFinite(score)?' · '+score.toFixed(2):'')):'';
- const badgeSize=extended?Math.max(10,Math.round(size*.9)):10;
- const bw=short?Math.max(46,short.length*badgeSize*.6+14):0;
+ // Status is as important as the link text in print. Measure its real
+ // width instead of reserving a wide, fixed character cell per letter.
+ const badgeSize=extended?Math.max(10,size):10;
+ const bw=short?Math.max(46,(extended?fontMeasure(measure,badgeSize,650)(short):short.length*badgeSize*.6)+14):0;
  let placement;
  // A tall gutter sometimes has room for a wrapped caption only. A long
  // horizontal run may instead need a single line. Keep the complete text.
@@ -52,7 +54,8 @@ function connectionLabel(points,text,confidence,score,{measure,viewport,obstacle
   const position=routeLabelPosition(points,{w,h:total},{viewport,obstacles,extended});
   if(!position)return '';
   const {x,y}=position;
-  const conflict=extended&&obstacles(position).some(o=>o.x<x+w-.01&&o.x+o.w>x+.01&&o.y<y+total-.01&&o.y+o.h>y+.01);
+  const outside=viewport&&(x<viewport.x-.01||y<viewport.y-.01||x+w>viewport.x+viewport.w+.01||y+total>viewport.y+viewport.h+.01);
+  const conflict=extended&&(outside||obstacles(position).some(o=>o.x<x+w-.01&&o.x+o.w>x+.01&&o.y<y+total-.01&&o.y+o.h>y+.01));
   if(!placement||!conflict||placement.overflow)placement={position,lines,w,h,conflict,overflow:fit.overflow};
   if(!conflict&&!fit.overflow)break;
  }
@@ -526,7 +529,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
   if(editor)for(const id of selection){const b=shapeMap.get(id)??groups.get(id);if(b)parts.push(`<g pointer-events="none" data-editor="true">${box({x:b.x-4,y:b.y-4,w:b.w+8,h:b.h+8},{fill:'none',stroke:'#0d9b9f','stroke-width':2,'stroke-dasharray':'6 3'})}</g>`);}
   if(editor&&edgeHandles.length)parts.push('<g data-editor="true">'+edgeHandles.join('')+'</g>');
   const paper=editor&&!sheet.page&&!sheet.backgrounds?.screen?{'data-editor-paper':'true'}:{};
-  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
+  return {contentBounds:exportArea,svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x} ${g.y} ${g.w} ${g.h}" width="${g.w}" height="${g.h}"><defs>${defs.join('')}</defs>${box(g,{fill:bg.fill,...paper})}${parts.join('')}</svg>`,bounds:g,warnings};
 }
 
 function renderSlideFrame(project,sheet,{measure,viewport,boundsOnly,componentContext,geoSnapshot,geoSnapshots}){

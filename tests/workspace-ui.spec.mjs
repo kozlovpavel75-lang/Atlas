@@ -74,3 +74,30 @@ test('readout on zoom',async({page})=>{
  await page.mouse.move(1,1);
  await expect(page.locator('#atlasReadout')).toBeHidden();
 });
+
+test('paper suggestion previews the smallest readable sheet without changing the project',async({page})=>{
+ await page.route('http://atlas.test/blank',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
+ await page.goto('http://atlas.test/blank');
+ await page.evaluate(async()=>{
+  const {createProject}=await import('/core/project.mjs');
+  const {openDesign}=await import('/studio/design.mjs');
+  const project=createProject('Paper','LINK'),sheet=project.sheets[0];
+  sheet.printFrame={paper:'A0',margin:10,landscape:true};
+  sheet.elements.push({id:'one',kind:'shape',layerId:sheet.layers[0].id,label:'Назва',shape:'rect',resourceIds:[],geometry:{x:0,y:0,w:200,h:380}});
+  window.source=sheet;
+  openDesign({project,sheet,selection:[],measure:t=>t.length*7,save:s=>{window.applied=s;}});
+ });
+ const advice=page.locator('#paperAdvice');
+ await expect(advice).toContainText('A5');
+ await expect(page.locator('#df')).toHaveValue('A0');
+ await advice.click();
+ await expect(page.locator('#df')).toHaveValue('A5');
+ await expect(page.locator('#do')).toHaveValue('tall');
+ expect(await page.evaluate(()=>[window.source.printFrame.paper,!!window.applied])).toEqual(['A0',false]);
+ await page.selectOption('#df','4K');
+ await expect(advice).toBeHidden();
+ await page.selectOption('#df','A4');
+ await expect(page.locator('#designApply')).toBeEnabled();
+ await page.click('#designApply');
+ expect(await page.evaluate(()=>window.applied.printFrame.paper)).toBe('A4');
+});

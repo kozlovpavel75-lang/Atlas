@@ -1,4 +1,4 @@
-import {analyticalGroups,groupPages} from '../core/analytical-groups.mjs';
+import {analyticalGroups,groupPages,groupPaper} from '../core/analytical-groups.mjs';
 import {papers} from '../core/composition.mjs';
 import {rasterize} from './export-panel.mjs';
 
@@ -125,7 +125,14 @@ export async function openGroups({project,sheet,save,closeDesign}){
  el('save').disabled=el('export').disabled=true;
  d.showModal();
  try{
-  const initial=analyticalGroups(project,sheet);
+  const initial=analyticalGroups(project,sheet,moves);
+  if(!pref){
+   const suggestion=groupPaper(initial,measure);
+   if(suggestion){
+    el('paper').value=suggestion.paper;
+    el('orient').value=suggestion.landscape?'wide':'tall';
+   }
+  }
   for(const n of initial.nodes.values()){
    if(!d.open)return;
    if(n.photo)photos.set(n.id,await thumbnail(n.photo));

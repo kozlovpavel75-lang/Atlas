@@ -1,7 +1,7 @@
 import {buildGraph} from './graph-intelligence.mjs';
 import {detectCommunities} from './graph-layout.mjs';
 import {resolvedLabel} from './project.mjs';
-import {dimensions} from './composition.mjs';
+import {dimensions,papers} from './composition.mjs';
 import {wrapText} from './text-fit.mjs';
 
 const status={unverified:'Не перевірено',confirmed:'Підтверджено',disputed:'Спірне',hypothesis:'Гіпотеза'};
@@ -80,7 +80,19 @@ export function analyticalGroups(project,sheet,moves=[]){
  return {nodes,links,groups:[...groups.values()],uniform};
 }
 
-export function groupPages(model,{paper='A2',landscape=true,measure,photos=new Map()}){
+// Search with the actual line wrapping, without generating SVG or copying photos.
+export function groupPaper(model,measure){
+ let fallback;
+ for(const paper of papers){
+  for(const landscape of [true,false]){
+   const count=groupPages(model,{paper,landscape,measure,countOnly:true});
+   if(count===1)return {paper,landscape,count};
+   if(count<=48&&(!fallback||count<fallback.count))fallback={paper,landscape,count};
+  }
+ }
+ return fallback;
+}
+export function groupPages(model,{paper='A2',landscape=true,measure,photos=new Map(),countOnly=false}){
  const [mmW,mmH]=dimensions({paper,landscape,margin:10}),pw=mmW*72/25.4,ph=mmH*72/25.4;
  const {nodes,links,groups,uniform}=model;
  const margin=29,top=pw>680?66:76,bottom=ph-36,gap=10,available=pw-2*margin;
@@ -192,6 +204,7 @@ export function groupPages(model,{paper='A2',landscape=true,measure,photos=new M
   }
  }
  const best=options.sort((a,b)=>a.pages-b.pages||Number(!!a.compact)-Number(!!b.compact)||Math.abs(a.width-308)-Math.abs(b.width-308))[0];
+ if(countOnly)return best?.pages??Infinity;
  if(!best)throw Error('Картка з усіма підписами не вміщується. Виберіть більший формат.');
  if(best.pages>48)throw Error('Понад 48 сторінок. Виберіть більший формат або приховайте зайві шари.');
  const {columns,width,cols}=best,pages=[];

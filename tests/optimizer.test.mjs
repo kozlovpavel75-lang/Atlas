@@ -1,4 +1,4 @@
-import {layoutQuality,fillTypography,expandCards} from '../src/studio/design.mjs';
+import {suggestPaper,layoutQuality,fillTypography,expandCards} from '../src/studio/design.mjs';
 import {parseDatabasePackage,insertDatabasePackage} from '../src/core/package-import.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -161,6 +161,8 @@ test('Adaptive page sizing is opt-in at worker boundary and leaves manual layout
  const p=sample(9),input={...job(p),adaptive:true,compare:true},before=structuredClone(input);
  const proposals=(await optimize(input)).alternatives.filter(a=>a.method==='adaptive');
  assert.equal(proposals.length,3);
+ const rotate=await optimize({...input,autoOrientation:true});
+ assert.equal(rotate.alternatives.filter(a=>a.method==='adaptive').length,6);
  for(const option of proposals){
   const sheet=apply(p,option).sheets[0],captions=[];
   renderSheet({...p,sheets:[sheet]},sheet.id,{target:'export',onCaption:b=>captions.push(b)});
@@ -204,4 +206,47 @@ test('Adaptive cards fill spare print space and respect screen orientation and c
  const custom=(await optimize(input)).alternatives[0].changes.find(e=>e.id===s.elements[0].id);
  assert.equal(custom.geometry.w,s.elements[0].geometry.w);
  assert.equal(custom.geometry.h,s.elements[0].geometry.h);
+});
+
+test('smallest readable paper uses actual captions, one margin and both orientations',()=>{
+ const result={bounds:{w:5000,h:5000},contentBounds:{x:0,y:0,w:500,h:260},svg:'<text font-size="30">A</text><text font-size="10">B</text>'};
+ for(const [width,paper] of [[500,'A5'],[700,'A4'],[1100,'A3'],[1500,'A2'],[2200,'A1'],[3200,'A0'],[4000,undefined]]){
+  result.contentBounds.w=width;
+  const pick=suggestPaper(result,10,false);
+  assert.equal(pick?.frame.paper,paper);
+  if(pick){assert.ok(pick.pt>=9);assert.equal(pick.frame.landscape,true);}
+ }
+ result.contentBounds={x:30,y:-100,w:260,h:500};
+ assert.deepEqual(suggestPaper(result).frame,{paper:'A5',landscape:false,margin:10});
+ assert.equal(suggestPaper(result,20).frame.paper,'A4');
+ assert.equal(suggestPaper({...result,svg:'<svg/>'}),null);
+});
+
+test('paper suggestion survives actual SVG export with same geometry',()=>{
+ for(const count of [1,4,12,30]){
+  const p=sample(count),s=p.sheets[0];
+  const render=()=>renderSheet(p,s.id,{target:'export'});
+  const r=render(),pick=suggestPaper(r);
+  if(!pick){assert.ok(count>=12);continue;}
+  s.printFrame=pick.frame;
+  const q=layoutQuality(render(),{frame:pick.frame});
+  assert.ok(Math.abs(q.size-pick.pt)<1e-6);
+  assert.deepEqual(suggestPaper(render()),pick);
+ }
+});
+
+test('groups use actual page counts, with no fixed A2 default',async()=>{
+ const {analyticalGroups,groupPaper,groupPages}=await import('../src/core/analytical-groups.mjs');
+ const measure=(t,size)=>t.length*size*.55;
+ for(const count of [2,22,56]){
+  const p=sample(count),model=analyticalGroups(p,p.sheets[0]);
+  const choice=groupPaper(model,measure);
+  assert.equal(choice.count,1);
+  if(count===2)assert.equal(choice.paper,'A5');
+  assert.equal(groupPages(model,{...choice,measure}).length,1);
+  for(const paper of ['A5','A4','A3','A2','A1','A0']){
+   if(paper===choice.paper)break;
+   for(const landscape of [true,false])assert.ok(groupPages(model,{paper,landscape,measure}).length>1);
+  }
+ }
 });
