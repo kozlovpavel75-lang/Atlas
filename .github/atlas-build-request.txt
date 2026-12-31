@@ -3,3 +3,4 @@ Standard + Portable x64
 Uniform cards, network layout refinement and overview with linked detail sheets.
 Preserve minimal portrait shapes at low zoom.
 Keep small-network photos visible in the desktop overview.
+Preserve all small-sheet card presentations while editing at fit zoom.

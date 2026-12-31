@@ -559,8 +559,8 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
        const lines=(fact?.cardFields??original.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value).map(f=>f.name+': '+f.value);
        return esc([name,original.cardDisplay.summary,...lines].filter(Boolean).join('\n').slice(0,1400));
       };
-      // A small network still has room for its portraits at fit-to-window zoom.
-      const overview=e.cardDisplay?.mode!=='minimal'&&!(e.photo&&shapes.length<=12)&&sheet.module==='LINK'&&editor&&z>0&&z<1&&!selectedIds.has(e.id)&&
+      // Keep small sheets editable at fit-to-window zoom, including unselected cards.
+      const overview=e.cardDisplay?.mode!=='minimal'&&(shapes.length>12||(!e.photo&&z<.3))&&sheet.module==='LINK'&&editor&&z>0&&z<1&&!selectedIds.has(e.id)&&
        DETAILED_CARD_SHAPES.includes(k)&&(titlePx<12||b.w*z<160&&shapes.length>=80);
       if(overview){
         const title=String(getLabel(e)).slice(0,500);
