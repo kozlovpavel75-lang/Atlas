@@ -367,3 +367,45 @@ test('a smaller readable paper wins over slight cosmetic gains, never over clipp
  assert.ok(portfolioRank(a,b,9,12)<0);
  assert.ok(portfolioRank({...a,cut:1},b,9,12)>0);
 });
+
+test('Uniform cards reflow long titles before routing, including alternative layouts',async()=>{
+ const p=sample(14),s=p.sheets[0];
+ s.elements[1].shape='person';
+ s.elements[2].label='Регіональне управління міжнародного транспортного сполучення';
+ s.elements[3].cardDisplay={mode:'compact',summary:''};
+ const input={...job(p),uniform:true,adaptive:true,portfolio:true,compare:true},before=structuredClone(input);
+ const result=await optimize(input);
+ assert.deepEqual(input,before);
+ const pass=await optimize({...input,refine:result.changes});
+ assert.ok(pass.alternatives.length&&result.alternatives.some(a=>a.method==='adaptive'));
+ for(const candidate of [result,...result.alternatives,...pass.alternatives]){
+  const cards=candidate.changes.filter(e=>e.geometry);
+  assert.equal(cards.length,14);
+  assert.equal(new Set(cards.map(e=>[e.geometry.w,e.geometry.h,e.shape,e.appearance.fontSize].join())).size,1);
+  assert.equal(cards[0].shape,'round');
+  const out=apply(p,candidate);
+  assert.equal(out.sheets[0].elements[2].label,s.elements[2].label);
+  assert.ok(!renderSheet(out,s.id,{target:'export'}).warnings.some(w=>w.startsWith('Card title overflow')));
+ }
+});
+
+test('Uniform layout preserves fixed geometry, custom designs and source fields',async()=>{
+ const {profiledSheet}=await import('../src/studio/design.mjs');
+ const p=sample(15),s=p.sheets[0];
+ s.elements[1].pinned=true;s.elements[2].designCustom=true;s.elements[3].designLocked=true;
+ const preview=profiledSheet(s,'balanced',true,true,true);
+ assert.equal(preview.elements[0].layoutDetail,'name');
+ assert.deepEqual(profiledSheet(preview,'detailed',true,true,true),s);
+ const result=await optimize({...job(p),uniform:true,keepCustom:true});
+ const out=apply(p,result).sheets[0];
+ assert.deepEqual(out.elements[1],s.elements[1]);
+ for(const i of [2,3])for(const key of ['w','h'])assert.equal(out.elements[i].geometry[key],s.elements[i].geometry[key]);
+ assert.equal(out.elements[4].shape,'round');
+});
+
+test('Editor reveals shortened card summaries without embedding them in the simplified export',()=>{
+ const p=sample(2),s=p.sheets[0],n=s.elements[0];
+ n.cardDisplay.summary='Контроль <деталей>';n.layoutDetail='name';
+ for(const pixelsPerUnit of [.12,1])assert.match(renderSheet(p,s.id,{pixelsPerUnit}).svg,/Контроль &lt;деталей&gt;/);
+ assert.doesNotMatch(renderSheet(p,s.id,{target:'export'}).svg,/Контроль/);
+});

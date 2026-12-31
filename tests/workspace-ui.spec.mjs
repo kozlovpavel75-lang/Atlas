@@ -141,8 +141,14 @@ test('portfolio previews are reversible and preserve detailed fields on apply',a
  await expect(page.locator('#atlasDesign output')).not.toContainText('999');
  await page.selectOption('#detailProfile','presentation');
  await ready();
+ await page.selectOption('#cardSize','uniform');
+ await ready();
+ await expect(page.locator('#atlasDesign output')).toContainText('Однакові картки');
+ await expect(page.locator('#bestLayouts button').first()).toContainText('Збалансований');
+ await page.locator('#bestLayouts button').last().click();
  await page.click('#designApply');
  await expect(page.locator('#atlasDesign')).toHaveCount(0);
+ expect(await page.evaluate(()=>new Set(window.saved.elements.filter(e=>e.kind==='shape').map(e=>[e.geometry.w,e.geometry.h,e.shape,e.appearance.fontSize].join())).size)).toBe(1);
  expect(await page.evaluate(()=>window.saved.elements[1].cardDisplay.summary)).toBe('Додатковий запис');
  expect(await page.evaluate(()=>window.saved.elements[1].layoutDetail)).toBe('name');
 });

@@ -8,7 +8,7 @@ import {buildGraph,graphBrokers} from '../core/graph-intelligence.mjs';
 import {graphLayoutPins} from '../core/graph-layout.mjs';
 import {renderSheet,cardSizer,layoutCard} from '../core/render.mjs';
 
-export function profiledSheet(sheet,profile,keepCustom,codes){
+export function profiledSheet(sheet,profile,keepCustom,codes,uniform=false){
  const graph=buildGraph(sheet),pins=graphLayoutPins(sheet,graph);
  const {articulation}=graphBrokers(graph),locked=new Set(sheet.layers.filter(l=>l.locked).map(l=>l.id));
  const simple=profile==='presentation',full=profile==='detailed'||(!simple&&graph.nodes.size<=12);
@@ -25,6 +25,10 @@ export function profiledSheet(sheet,profile,keepCustom,codes){
   delete card.layoutDetail;
   if(full)return card;
   const hub=degree>=Math.max(4,top*.4);
+  if(uniform){
+   card.layoutDetail=e.photo&&(!simple||hub)?'portrait':'name';
+   return card;
+  }
   if(!simple&&hub)return card;
   if(hub||!simple&&(articulation.has(e.id)||degree>=3))card.layoutDetail='brief';
   else if(e.photo&&(!simple||degree>=2))card.layoutDetail='portrait';
@@ -165,8 +169,26 @@ export function expandCards(info,sheet,captions,keepCustom,growth=1,hold=new Set
 
 // Refine only inside the winning boxes. A change of type size cannot
 // invalidate a route stamp. Use the same measurement as the export.
-export function fillTypography(info,sheet,project,measure,keepCustom){
+export function fillTypography(info,sheet,project,measure,keepCustom,uniform=false){
  const items=new Map(sheet.elements.map(e=>[e.id,e])),size=cardSizer(project,measure);
+ // For equal cards use the largest common increment that fits every
+ // editable title, including the space reserved for its real photograph.
+ if(uniform){
+  const editable=info.changes.filter(p=>p.geometry&&p.shape==='round'&&p.appearance?.fontSize);
+  if(!editable.length)return info;
+  const start=editable[0].appearance.fontSize;
+  for(let fontSize=Math.min(96,Math.floor(start*1.8));fontSize>start;fontSize--){
+   const updates=new Map();
+   for(const p of editable){
+    const patch={...p,appearance:{...p.appearance,fontSize}};
+    const fit=size({...items.get(p.id),...patch});
+    if(fit.w>p.geometry.w||fit.h>p.geometry.h)break;
+    updates.set(p.id,patch);
+   }
+   if(updates.size===editable.length)return {...info,enlarged:updates.size,changes:info.changes.map(p=>updates.get(p.id)??p)};
+  }
+  return info;
+ }
  let enlarged=0;
  const changes=info.changes.map(patch=>{
   const e=items.get(patch.id),a=patch.appearance;
@@ -220,7 +242,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  #atlasDesign figure.enlarged img{width:300%;height:300%;max-width:none;max-height:none;cursor:zoom-out}
  #atlasDesign #optimizeLayout{background:#185963;color:white;width:100%;max-width:100%;padding:10px;font-weight:600}
  #atlasDesign #bestLayouts{margin:6px 0;display:flex;gap:4px;flex-wrap:wrap}
- #atlasDesign #bestLayouts button{padding:6px;font-size:13px}
+ #atlasDesign #bestLayouts button{padding:6px;font-size:13px;width:100%;max-width:none;text-align:left}
+ #atlasDesign #bestLayouts small{display:block;color:inherit;font-size:12px}
  #atlasDesign #paperAdvice{width:100%;max-width:100%;margin:4px 0 8px;background:#e2f2ef;color:#144f50}
  #atlasDesign #compare{max-width:100%;width:100%;margin:6px 0;background:#edf5f7}
  #atlasDesign #choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:14px;background:#e0e7ef;align-content:start}
@@ -245,7 +268,10 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  <label>Орієнтація<select id="do"><option value="wide">Альбомна</option><option value="tall">Книжкова</option><option value="auto">Автоматична</option></select></label>
  <label id="profileRow">Деталізація<select id="detailProfile" title="Змінює вигляд після оптимізації. Початкові дані залишаються в картках.">
  <option value="detailed">Детальна</option><option value="balanced" selected>Збалансована</option><option value="presentation">Презентаційна</option></select></label>
+ <label id="cardSizeRow">Розмір карток<select id="cardSize" aria-describedby="cardSizeHelp"><option value="auto">За вмістом</option><option value="uniform">Однакові картки</option></select></label>
+ <small id="cardSizeHelp" hidden>Спільна ширина й висота для вільних карток. Для великих схем показано назви й фото. Для всіх полів виберіть «Детальна». Закріплені й захищені картки та спеціальні фігури пропускаються.</small>
  <button id="paperAdvice" hidden></button>
+ <button id="groupAdvice" hidden title="Друк за групами від 10 pt. Замість ліній показано посилання, додаткові поля приховано.">Переглянути друк за групами</button>
  <button id="optimizeLayout">Оптимізувати схему</button>
  <div id="bestLayouts" hidden></div>
  <progress id="layoutBusy" hidden aria-label="Триває оптимізація"></progress>
@@ -581,7 +607,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  let generation=0;
  function clearChoices(){
   $('bestLayouts').replaceChildren();$('bestLayouts').hidden=true;
-  $('paperAdvice').hidden=true;$('paperAdvice').onclick=null;
+  $('groupAdvice').hidden=$('paperAdvice').hidden=true;$('paperAdvice').onclick=null;
   endHover();generation++;choices.hidden=true;figure.hidden=false;choices.replaceChildren();
   for(const src of urls)URL.revokeObjectURL(src);
   urls.length=0;$('compare').textContent='Порівняти 6 варіантів';
@@ -618,7 +644,9 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   busy=false;serial++;buttonLabel.textContent=normalText;$('layoutBusy').hidden=true;
   void window.atlasStudio.cancelLayout?.()?.catch(()=>{});
  }
+ $('groupAdvice').onclick=()=>openGroups({project,sheet:original,save,closeDesign:()=>d.close()});
  function printAdvice(result,next,info){
+  $('groupAdvice').hidden=true;
   const button=$('paperAdvice'),frame=next.printFrame;
   button.hidden=true;
   if(!canArrange||sheet.slideFrame||sheet.page||frame&&!papers.includes(frame.paper))return '';
@@ -638,6 +666,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    return [status,'Навіть на A0 менше 9 pt. Друкуйте частинами або перегляньте групи.'].filter(Boolean).join(' · ');
   }
   const f=pick.frame;
+  $('groupAdvice').hidden=!(frame&&current<printFloor&&['A0','A1'].includes(f.paper));
   if(frame?.paper===f.paper&&current>=printFloor)return status+' · найменший формат від 9 pt';
   button.textContent='Спробувати '+f.paper+' · '+(f.landscape?'альбомна':'книжкова')+' · '+pick.pt.toFixed(1)+' pt';
   button.title='Найменший формат із текстом від 9 pt. Змінює лише попередній перегляд.';
@@ -694,6 +723,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
   if(busy){cancel();preview();return;}
   clearTimeout(timer);clearChoices();figure.classList.remove('enlarged');
   const token=++serial;
+  $('groupAdvice').hidden=$('paperAdvice').hidden=true;
   busy=true;$('layoutBusy').hidden=false;draft=null;$('designApply').disabled=true;
   buttonLabel.textContent='Скасувати обчислення';
   out.textContent='Підбираємо розмір карток, маршрути та підписи…';
@@ -702,7 +732,8 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    previousLayout=$('dm').value;
    const {next:raw}=compose('keep');
    const portfolio=$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page;
-   const base=portfolio?profiledSheet(raw,$('detailProfile').value,$('keep').checked,$('codes').checked):raw;
+   const uniform=portfolio&&$('cardSize').value==='uniform';
+   const base=portfolio?profiledSheet(raw,$('detailProfile').value,$('keep').checked,$('codes').checked,uniform):raw;
    const labels=new Map([...project.entities,...project.relations].map(e=>[e.id,e.label]));
    const facts=new Set();
    const elements=base.elements.filter(e=>['shape','connector','group','visual','component','rasterImage'].includes(e.kind)).map(e=>{
@@ -716,7 +747,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    });
    const entities=project.entities.filter(e=>facts.has(e.id)).map(({id,label,category,tags,cardFields,confidence,sourceIds})=>({id,label,category,tags,cardFields,confidence,sourceIds}));
    const canvas=document.getElementById('canvas');
-   const request={portfolio,compare:true,canvasRatio:canvas?.clientHeight?canvas.clientWidth/canvas.clientHeight:1.6,adaptive:$('adaptiveFill').checked&&$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
+   const request={portfolio,uniform,compare:true,canvasRatio:canvas?.clientHeight?canvas.clientWidth/canvas.clientHeight:1.6,adaptive:$('adaptiveFill').checked&&$('dm').value==='auto'&&!$('ds').checked&&!sheet.slideFrame&&!sheet.page,sheet:{layers:sheet.layers,elements},entities,frame:base.printFrame,mode:$('dm').value,
     keepCustom:$('keep').checked,autoOrientation:$('do').value==='auto',gap:+$('dg').value,angle:+$('da').value,
     root:selection.find(e=>e.kind==='shape')?.id,ids:$('ds').checked?[...selected]:null};
    // Candidate previews need photo dimensions and layout, not repeated
@@ -779,7 +810,7 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
       let alt=remember(evaluate({...baseInfo,...option},true));
       // Browser font metrics can differ from worker estimates. Retry just
       // the affected cards without moving ports or shrinking the rest.
-      if(portfolio&&alt.quality.cut&&!alt.quality.labels){
+      if(portfolio&&!request.uniform&&alt.quality.cut&&!alt.quality.labels){
        const ids=new Set(alt.result.warnings.filter(w=>/overflow:/.test(w)).map(w=>w.split(': ').at(-1)));
        const changes=alt.info.changes.map(p=>{
         if(!ids.has(p.id)||!p.geometry||!p.appearance?.fontSize)return p;
@@ -823,11 +854,11 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
     if(flexible.length){
      const winner=current;
      const hold=new Set();
-     for(const expand of portfolio?[0,4.2,3.5,2.2,1]:[0,1]){
+     for(const expand of uniform?[0]:portfolio?[0,4.2,3.5,2.2,1]:[0,1]){
       await checkpoint();
       try{
        const input=expand?expandCards(winner.info,base,winner.captions,request.keepCustom,expand,hold):winner.info;
-       const boosted=fillTypography(input,base,project,measure,request.keepCustom);
+       const boosted=fillTypography(input,base,project,measure,request.keepCustom,uniform);
        if(!boosted.enlarged&&boosted===winner.info)continue;
        const alt=evaluate(boosted,true),q=alt.quality,b=current.quality;
        if(q.cut<=b.cut&&q.labels<=b.labels&&q.fallback<=b.fallback&&q.size>=b.size-1e-6&&
@@ -914,35 +945,45 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
    }
    const tabs=$('bestLayouts');
    const geometry=info=>JSON.stringify(info.changes.filter(e=>e.geometry).map(e=>[e.id,e.geometry.x,e.geometry.y,e.geometry.w,e.geometry.h]).sort());
-   const used=new Set([geometry(chosen.info)]),picks=[chosen.info];
-   // Offer a genuinely different tradeoff, not three near-identical
-   // interpolations. Exclude tiny and incomplete previews when possible.
+   // Keep the recommendation selected. Compare only complete, rendered
+   // alternatives, with consistent units and no repeated geometry.
+   const picks=[chosen],titles=['Збалансований'];
+   const used=new Set([geometry(chosen.info)]);
    const clear=pool.filter(({quality:q})=>!q.cut&&!q.labels&&!q.fallback&&!q.missing);
-   const readable=clear.filter(({quality:q})=>q.size>=Math.min(goal,chosen.quality.size*.8));
-   const titles=['Рекомендовано'];
-   const lineCost=q=>q.crossings+3*q.shared;
-   const simpler=readable.filter(a=>a.quality.crossings<chosen.quality.crossings).sort((a,b)=>lineCost(a.quality)-lineCost(b.quality)||compare(a,b));
-   for(const entry of [...simpler.slice(0,1),...readable.sort(compare),...clear.sort(compare)]){
-    const {info,quality:q}=entry,key=geometry(info);
-    if(used.has(key))continue;
-    used.add(key);picks.push(info);
-    titles.push(entry===simpler[0]&&q.crossings<chosen.quality.crossings?'Менше перетинів':'Варіант '+picks.length);
-    if(picks.length===3)break;
+   const largest=(a,b)=>b.quality.size-a.quality.size||b.quality.mean-a.quality.mean||compare(a,b);
+   const compact=(a,b)=>a.quality.paperRank-b.quality.paperRank||b.quality.fill-a.quality.fill||compare(a,b);
+   for(const [title,sort] of [['Максимальна читабельність',largest],['Компактний',compact]]){
+    const entry=clear.sort(sort).find(o=>!used.has(geometry(o.info))&&
+     (sort===largest||o.quality.size>=Math.min(goal,chosen.quality.size*.8)));
+    if(!entry)continue;
+    used.add(geometry(entry.info));
+    const better=sort===largest?entry.quality.size>chosen.quality.size+.001:entry.quality.paperRank<chosen.quality.paperRank||entry.quality.paperRank===chosen.quality.paperRank&&entry.quality.fill>chosen.quality.fill;
+    if(!better&&sort===largest)titles[0]+=' · найбільший текст';
+    picks.push(entry);
+    titles.push(better?title:entry.quality.crossings<chosen.quality.crossings?'Менше перетинів':'Варіант '+picks.length);
    }
    function show(candidate,index){
     const {info,result,next}=candidate;
+    if(info.frame){$('df').value=info.frame.paper;if($('do').value!=='auto')$('do').value=info.frame.landscape?'wide':'tall';syncFrame();}
     if(url)URL.revokeObjectURL(url);
     url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));img.src=url;
     const count=next.elements.filter(e=>e.layoutDetail).length;
-    out.textContent=[statusFor(result,info.frame,info),count?'Скорочено карток · '+count:'',printAdvice(result,next,info)].filter(Boolean).join(' · ');
+    out.textContent=[request.uniform?'Однакові картки':'',statusFor(result,info.frame,info),count?'Скорочено карток · '+count:'',printAdvice(result,next,info)].filter(Boolean).join(' · ');
     Array.from(tabs.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
     draft=next;optimized=true;$('designApply').disabled=false;
    }
    if(picks.length>1){
     tabs.hidden=false;
-    picks.forEach((info,i)=>{
+    picks.forEach(({info,quality:q},i)=>{
      const b=document.createElement('button');
+     const unit=papers.includes(info.frame?.paper)?' pt':' px';
+     const format=!q.labels&&!q.cut&&!q.missing&&!q.fallback&&papers[q.paperRank]&&unit===' pt'?' · від '+papers[q.paperRank]:'';
+     const min=Number.isFinite(q.size)&&(info.frame?unit===' pt'||screens[info.frame.paper]:info.canvasWidth)?(unit===' pt'&&q.size<printFloor&&q.size>8.95?8.9:q.size).toFixed(1)+unit:'';
      b.textContent=titles[i];
+     const note=document.createElement('small');
+     note.textContent=[min,'Перетини ≈ '+q.crossings].filter(Boolean).join(' · ')+format;
+     b.append(note);
+     b.title=unit===' pt'?'Найменший текст, перетини та найменший формат для друку від 9 pt':'Оцінка для поточного розміру зображення';
      b.onclick=()=>{
       if(token!==serial||busy)return;
       try{show(evaluate(info),i);}catch(error){out.textContent=error.message;}
@@ -976,20 +1017,21 @@ export function openDesign({project,sheet,selection,measure,save,initial=sheet})
  }
  function syncAdaptive(){
   const visible=!optimize.hidden&&!sheet.slideFrame&&!sheet.page&&['auto','keep'].includes($('dm').value)&&!$('ds').checked;
-  $('profileRow').hidden=!visible;
+  $('cardSizeRow').hidden=$('profileRow').hidden=!visible;
+  $('cardSizeHelp').hidden=!visible||$('cardSize').value!=='uniform';
   $('codesRow').hidden=!visible||$('detailProfile').value==='detailed';
   $('adaptiveRow').hidden=$('adaptiveHelp').hidden=!visible;
  }
  syncAdaptive();
  d.oninput=event=>{
-  $('paperAdvice').hidden=true;
+  $('groupAdvice').hidden=$('paperAdvice').hidden=true;
   $('bestLayouts').hidden=true;
   syncAdaptive();
-  if(['detailProfile','codes'].includes(event.target.id)){cancel();optimize.click();return;}
+  if(['detailProfile','cardSize','codes'].includes(event.target.id)){cancel();optimize.click();return;}
   cancel();draft=null;clearTimeout(timer);$('designApply').disabled=true;
   // Switch to manual preview immediately, before a second input can
   // replace the pending timer and revive a previous optimization.
-  if(!['df','do','dp','dm','dg','da','ds','adaptiveFill','detailProfile','codes'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
+  if(!['df','do','dp','dm','dg','da','ds','adaptiveFill','detailProfile','cardSize','codes'].includes(event.target.id)||$('dm').value==='keep')optimized=false;
   timer=setTimeout(()=>{if(optimized)optimize.click();else preview()},130);
  };
  d.onchange=()=>{if(timer&&!optimized)preview()};

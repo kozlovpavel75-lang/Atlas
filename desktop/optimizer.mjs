@@ -100,9 +100,37 @@ function hubLayout(graph,nodes,gap,ratio,refine,groups,columns){
  }
  return pos;
 }
+// Measure the whole set at a common width before routing. Reflow the
+// longest entry at the winning width instead of combining unrelated maxima.
+function equalize(nodes,size,eligible,widthFactor=1){
+ const cards=nodes.filter(eligible);
+ if(!cards.length)return;
+ const em=Math.max(...cards.map(n=>n.appearance.fontSize));
+ const detailed=cards.some(n=>n.cardDisplay?.mode==='detailed');
+ let best;
+ for(const units of detailed?[14,18,22,26,840/em/widthFactor]:[9,12,15,18,840/em/widthFactor]){
+  const w=Math.min(840,Math.max(detailed?300:160,Math.round(em*units*widthFactor)));
+  // Keep width fixed while testing height. Otherwise a short starting
+  // box makes the title fitter widen every card before it can wrap.
+  let h=Math.max(detailed?150:68,Math.ceil(w*.44));
+  for(const n of cards){
+   while(h<960){
+    const need=size({...n,geometry:{...n.geometry,w,h}});
+    if(need.w<=w&&need.h<=h)break;
+    h=Math.min(960,Math.ceil(h*1.16));
+   }
+   if(h===960)break;
+  }
+  if(h===960&&w<840)continue;
+  const cost=w*h*(1+.18*Math.abs(Math.log(w/h/1.8)));
+  if(!best||cost<best.cost)best={w,h,cost};
+ }
+ best??={w:840,h:960};
+ for(const n of cards)n.geometry={...n.geometry,w:best.w,h:best.h};
+}
 // Try several line lengths. Keep the neighbour ordering, but do not let
 // one unusually tall card set the height of every row on the sheet.
-function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,print=false){
+function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,print=false,uniform=false){
  const {nodes,styled,factor}=seed;
  // For the print candidate reserve three drawing units per point before
  // measuring and packing. The final physical size is checked after render.
@@ -111,7 +139,7 @@ function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,pr
  const resize=(n,scale=1)=>{
   if(!canStyle(n))return n;
   const detailed=n.cardDisplay?.mode==='detailed';
-  const a={...n.appearance,fontSize:Math.round(body*scale*(print?1.2:detailed?1.32:1.15))};
+  const a={...n.appearance,fontSize:Math.round(body*scale*(print?1.2:uniform||detailed?1.32:1.15))};
   if(detailed)a.cardText=a.cardText.map(t=>({...t,size:Math.round(body*scale)}));
   return {...n,appearance:a};
  };
@@ -123,6 +151,7 @@ function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,pr
   card.geometry=size(card);
   return card;
  });
+ if(uniform)equalize(cards,size,canStyle,widthFactor);
  const avgH=cards.reduce((v,c)=>v+c.geometry.h,0)/cards.length;
  const maxW=Math.max(...cards.map(n=>n.geometry.w));
  const meanW=cards.reduce((v,c)=>v+c.geometry.w,0)/cards.length;
@@ -151,7 +180,7 @@ function adaptiveGrid(graph,seed,size,canStyle,ratio,widthFactor,space,tracks,pr
   let x=(targetW-line.w-extraW*line.row.length)/2;
   for(const n of line.row){
    const b=n.geometry;
-   const flexible=canStyle(n);
+   const flexible=!uniform&&canStyle(n);
    const width=flexible?Math.min(10000,b.w+extraW):b.w;
    const height=flexible?Math.min(line.h+extraH,b.h*1.45):b.h;
    const g={...b,x:x+(b.w+extraW-width)/2,y:y+(line.h+extraH-height)/2,w:width,h:height};
@@ -472,7 +501,7 @@ export async function optimize(input){
   graph.nodes.set(id,{...n,shape:'round'});
   converted.add(id);
  }
- const moving=[...graph.nodes.values()].filter(n=>!pins.has(n.id));
+ const moving=[...graph.nodes.values()].filter(n=>!pins.has(n.id)).map(n=>({...n}));
  if(!moving.length)throw Error('Немає вільних карток для оптимізації');
  const font=metric(),measure=font??(s=>Array.from(s).length*7.5);
  const [w,h]=frame?dimensions(frame):[16,10],margin=frame?.margin??0;
@@ -480,6 +509,13 @@ export async function optimize(input){
  const ratio=(w-2*margin)/(h-2*margin);
  const size=cardSizer({entities:input.entities},measure);
  const canStyle=e=>!e.designLocked&&!(keepCustom&&e.designCustom);
+ const uniform=input.uniform===true&&mode==='auto'&&!scope;
+ const accepts=n=>canStyle(n)&&['rect','round','person','document'].includes(n.shape??'rect');
+ if(uniform)for(const n of moving)if(accepts(n)){
+  converted.add(n.id);
+  n.shape='round';
+  graph.nodes.set(n.id,n);
+ }
  const variants=mode==='auto'?['hub',...(moving.length>=4&&moving.length<=200?['neighbors']:[]),'tree','side','force','grid','cluster','wrapped']:mode==='tree'||mode==='side'?[mode,'wrapped']:[mode];
  await (loading??=AvoidLib.load());
  function assess(boxes,styled,nodes,gap,factor,type,polish=false){
@@ -551,7 +587,7 @@ export async function optimize(input){
   const nodes=moving.map(e=>{
    if(!canStyle(e))return e;
    const detailed=e.cardDisplay?.mode==='detailed';
-   const a={...e.appearance,fontSize:Math.round((detailed?19:17)*factor)};
+   const a={...e.appearance,fontSize:Math.round((uniform||detailed?19:17)*factor)};
    if(detailed){
     const styles=new Map((a.cardText??[]).map(t=>[t.part,t]));
     for(const part of ['summary','category','badge','sources',...(e.cardDisplay.fields??[]).map(k=>'field:'+k)]){
@@ -569,6 +605,7 @@ export async function optimize(input){
    const card={...e,geometry:b,appearance:a};
    card.geometry=size(card);return card;
   });
+  if(uniform)equalize(nodes,size,accepts);
   const styled=edges.map(e=>canStyle(e)&&(!scope||scope.has(e.id)||scope.has(e.from)&&scope.has(e.to))?
    {...e,appearance:{...e.appearance,fontSize:Math.round(14*factor),strokeWidth:Math.round(22*factor)/10,tipSize:100}}:e);
   const map=new Map(nodes.map(n=>[n.id,n]));
@@ -675,7 +712,7 @@ export async function optimize(input){
   if(input.portfolio&&edges.length&&moving.length>=24)plans.push([.95,5.2,0],[1.1,6,1],[1,7.2,0],[.9,8.4,1]);
   for(const ratioHint of frame&&autoOrientation?[aspect,1/aspect]:[aspect])for(const [width,space,tracks,print] of plans){
    try{
-    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density,tracks,print);
+    const r=adaptiveGrid(graph,seed,size,canStyle,ratioHint,width,(edges.length?space:1.3)*density,tracks,print,uniform);
     const alt=assess(r.boxes,r.links,r.adjusted,r.gap,r.scale,'auto');
     alternatives.push({...alt,method:'adaptive',print:!!print});
    }catch{errors.push('adaptive');}

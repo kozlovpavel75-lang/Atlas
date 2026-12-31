@@ -211,7 +211,7 @@ export function cardSizer(project,measure=s=>Array.from(s).length*7.5){
  };
 }
 
-function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
+function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings,tooltip){
  const layout=e.cardDisplay.layout??'standard',photo=layout==='minimal'?null:e.photo,backdrop=photo?.layout==='background',banner=layout==='banner'&&photo&&!backdrop;
  const category=String(fact?.category??e.card?.category??'').trim().slice(0,200);
  const symbol=!photo&&layout==='standard'&&b.w>=290&&['Особа','Організація','Транспорт','Місце','Документ','Об’єкт'].includes(category);
@@ -222,7 +222,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  const width=b.x+b.w-padding-x;
  const ink=backdrop?'#ffffff':safeColor(e.style?.ink,'#142b40');
  const accent=backdrop?'#f4cf9a':safeColor(e.style?.stroke,'#547492');
- let out='<title>'+esc(title)+'</title>';
+ let out='<title>'+(tooltip??esc(title))+'</title>';
  if(photo){
   const p=backdrop?b:banner?{x:b.x+padding,y:b.y+padding,w:b.w-2*padding,h:bannerHeight}:{x:b.x+padding,y,w:size,h:size};
   const clip=id+'-portrait';
@@ -254,7 +254,7 @@ function detailedCard(e,b,id,title,fact,measure,editor,defs,warnings){
  // Title sizes are respected up to the amount of space the card can actually offer.
  const titleSize=Math.min(e.appearance?.fontSize??18,Math.max(12,(bodyEnd-y)/1.35));
  const titleWeight=e.appearance?.fontWeight??700,titleMetric=fontMeasure(measure,titleSize,titleWeight),titleStep=titleSize*1.18;
- const titleFit=boundedText(title,width,titleMetric,Math.min(2,Math.max(0,Math.floor((bodyEnd-y)/titleStep))));
+ const titleFit=boundedText(title,width,titleMetric,Math.min(4,Math.max(0,Math.floor((bodyEnd-y)/titleStep))));
  out+=titleFit.lines.map((line,i)=>label(x,y+titleSize+i*titleStep,line,{...fontExtras(e.appearance,editor),'font-size':titleSize,'font-weight':titleWeight,fill:ink})).join('');
  if(titleFit.overflow)warnings.push('Card title overflow: '+e.id);
  let start=y+titleFit.lines.length*titleStep+5;
@@ -549,12 +549,22 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
         ?shape({x:b.x-7,y:b.y-7,w:b.w+14,h:b.h+14},k,{fill:'none',stroke:'#b68b45','stroke-width':2.3,'stroke-opacity':.68,'pointer-events':'none'}):'';
       const z=pixelsPerUnit;
       const titlePx=(e.appearance?.fontSize??14)*z;
+      // Only expose user-selected fields, and only inside the editor.
+      // A simplified export must not contain a hidden copy of the details.
+      const hint=()=>{
+       const name=String(getLabel(e));
+       if(!editor||original.cardDisplay?.mode!=='detailed')return esc(name);
+       const fact=original.fact?facts.get(original.fact.kind+':'+original.fact.id):undefined;
+       const selected=new Set(original.cardDisplay.fields??[]);
+       const lines=(fact?.cardFields??original.card?.fields??[]).filter(f=>selected.has(f.name)&&f.value).map(f=>f.name+': '+f.value);
+       return esc([name,original.cardDisplay.summary,...lines].filter(Boolean).join('\n').slice(0,1400));
+      };
       const overview=sheet.module==='LINK'&&editor&&z>0&&z<1&&!selectedIds.has(e.id)&&
        DETAILED_CARD_SHAPES.includes(k)&&(titlePx<12||b.w*z<160&&shapes.length>=80);
       if(overview){
         const title=String(getLabel(e)).slice(0,500);
         const content=overviewTitle(e,b,title,z,measure,style.fill);
-        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview','aria-label':title,opacity:opacity(e.style?.opacity)})}>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${content}</g>`);
+        layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'overview','aria-label':title,opacity:opacity(e.style?.opacity)})}><title>${hint()}</title>${hubMark}${shape(b,k,{fill:style.fill,stroke:style.stroke})}${content}</g>`);
         continue;
       }
       if(e.cardDisplay?.mode==='minimal'&&DETAILED_CARD_SHAPES.includes(k)){
@@ -572,7 +582,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
         const clip=pid+'-detail';
         const fact=e.fact?facts.get(e.fact.kind+':'+e.fact.id):undefined;
         defs.push(`<clipPath id="${clip}">${shape(b,k,{})}</clipPath>`);
-        const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs,warnings);
+        const content=detailedCard(e,b,pid,String(getLabel(e)).slice(0,500),fact,measure,editor,defs,warnings,editor&&original.layoutDetail?hint():undefined);
         layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'detailed',opacity:opacity(e.style?.opacity)})}>${hubMark}${shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'})}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${content}${stripe}</g></g>`);
         continue;
       }
@@ -591,7 +601,7 @@ export function renderSheet(project,sheetId,{onCaption,target='screen',selection
       const contour=k==='text'&&!photo?(sheet.module==='LINK'
         ?{stroke:contrastOutline(ink),'stroke-width':Math.min(4,fontSize*.18),'stroke-linejoin':'round','paint-order':'stroke fill'}
         :textContour(ink,sheet.backgrounds,target,fontSize)):{};
-      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${esc(String(getLabel(e)))}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${stripe}${(title?[title]:visibleLines).map((s,i,all)=>label(textX,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':align,fill:ink,'font-weight':fontWeight,'font-size':fontSize,...fontExtras(e.appearance,editor),...contour})).join('')}</g></g>`);
+      layer.push(`<g${attrs({...selectAttrs(e),'data-card-view':'compact',opacity:opacity(e.style?.opacity)})}><title>${hint()}</title>${hubMark}${['rect','round','person'].includes(k)&&!e.appearance?.shadow&&!e.appearance?.halo?shape({...b,x:b.x+1,y:b.y+3},k,{fill:'#142b40',stroke:'none',opacity:.075,'pointer-events':'none'}):''}${shape(b,k,paint.attrs)}<g clip-path="url(#${clip})">${image}${stripe}${(title?[title]:visibleLines).map((s,i,all)=>label(textX,b.y+b.h/2+(i-(all.length-1)/2)*lineHeight+fontSize*.34,s,{'text-anchor':align,fill:ink,'font-weight':fontWeight,'font-size':fontSize,...fontExtras(e.appearance,editor),...contour})).join('')}</g></g>`);
     }
     if(sheet.module==='LINK'&&layer.length>cardStart)
       cardLayers.push('<g opacity="'+opacity(l.opacity)+'">'+layer.splice(cardStart).join('')+'</g>');
