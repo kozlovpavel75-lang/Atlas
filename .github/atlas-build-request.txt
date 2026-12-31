@@ -1,3 +1,4 @@
 ATLAS Engineering dev.61
 Standard + Portable x64
 Uniform cards, network layout refinement and overview with linked detail sheets.
+Preserve minimal portrait shapes at low zoom.
